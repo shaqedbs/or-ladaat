@@ -7,8 +7,8 @@ InstallDir "$LOCALAPPDATA\OrLaDaat"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-!define MUI_ICON "icon.ico"
-!define MUI_UNICON "icon.ico"
+!define MUI_ICON "../build-resources/icon.ico"
+!define MUI_UNICON "../build-resources/icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\OrLaDaat.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "הפעל את אור לדעת עכשיו"
@@ -26,7 +26,7 @@ SetCompressor /SOLID lzma
 Section "Install"
   SetOutPath "$INSTDIR"
   File /r "../release/win-unpacked/*.*"
-  File "icon.ico"
+  File "../build-resources/icon.ico"
 
   ; Desktop shortcut with custom icon
   CreateShortCut "$DESKTOP\אור לדעת.lnk" "$INSTDIR\OrLaDaat.exe" "" "$INSTDIR\icon.ico" 0
