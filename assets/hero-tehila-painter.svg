@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#F3E8FF"/>
+    </linearGradient>
+    <linearGradient id="dress" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <radialGradient id="skin" cx="46%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#FFE6D4"/>
+      <stop offset="100%" stop-color="#F6C4A2"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFDE0" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#FFD166" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#5a3820" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="200" cy="185" r="155" fill="url(#glow)" opacity="0.55"/>
+  <!-- Soft pastel hills -->
+  <ellipse cx="90" cy="375" rx="180" ry="70" fill="#B9E9A6"/>
+  <ellipse cx="320" cy="382" rx="190" ry="75" fill="#9EDB8C"/>
+  
+          <!-- Soft rainbow arc in background -->
+          <path d="M35 230 A165 165 0 0 1 365 230" fill="none" stroke="#FDA4AF" stroke-width="14" opacity="0.7"/>
+          <path d="M49 230 A151 151 0 0 1 351 230" fill="none" stroke="#FDE047" stroke-width="14" opacity="0.7"/>
+          <path d="M63 230 A137 137 0 0 1 337 230" fill="none" stroke="#86EFAC" stroke-width="14" opacity="0.7"/>
+          <path d="M77 230 A123 123 0 0 1 323 230" fill="none" stroke="#93C5FD" stroke-width="14" opacity="0.7"/>
+        
+  <!-- Back hair & pigtails -->
+  <g filter="url(#softShadow)">
+    <circle cx="114" cy="154" r="36" fill="#5C361E"/>
+    <circle cx="286" cy="154" r="36" fill="#5C361E"/>
+    <!-- Ribbons on pigtails -->
+    <ellipse cx="129" cy="138" rx="16" ry="9" transform="rotate(-28 129 138)" fill="#FB7185"/>
+    <ellipse cx="271" cy="138" rx="16" ry="9" transform="rotate(28 271 138)" fill="#FB7185"/>
+    <circle cx="131" cy="140" r="6" fill="#FFF"/>
+    <circle cx="269" cy="140" r="6" fill="#FFF"/>
+    <!-- Body / modest long-sleeve dress -->
+    <path d="M135 268 Q200 245 265 268 L286 385 Q200 402 114 385 Z" fill="url(#dress)"/>
+    <!-- Sleeves -->
+    <path d="M138 272 Q102 296 98 334 Q112 346 130 332 L148 302 Z" fill="#A78BFA"/>
+    <path d="M262 272 Q298 296 302 334 Q288 346 270 332 L252 302 Z" fill="#A78BFA"/>
+    <!-- Cute white scalloped collar -->
+    <path d="M162 260 Q180 282 200 272 Q220 282 238 260 Q200 250 162 260 Z" fill="#FFFDF8" stroke="#E9D8C8" stroke-width="2"/>
+    <!-- Neck -->
+    <rect x="187" y="232" width="26" height="32" rx="12" fill="#F2BE9C"/>
+    <!-- Head -->
+    <ellipse cx="200" cy="176" rx="68" ry="66" fill="url(#skin)"/>
+    <!-- Ears -->
+    <circle cx="132" cy="182" r="12" fill="#F6C4A2"/>
+    <circle cx="268" cy="182" r="12" fill="#F6C4A2"/>
+    <!-- Hair bangs -->
+    <path d="M130 168 Q132 104 200 104 Q268 104 270 168 Q250 132 222 146 Q204 126 184 146 Q152 130 130 168 Z" fill="#5C361E"/>
+    <circle cx="176" cy="112" r="10" fill="#FB7185"/><circle cx="200" cy="106" r="11" fill="#FDE047"/><circle cx="224" cy="112" r="10" fill="#60A5FA"/>
+    <!-- Big sparkling storybook eyes -->
+    <ellipse cx="174" cy="180" rx="11.5" ry="13.5" fill="#4A2B18"/>
+    <ellipse cx="226" cy="180" rx="11.5" ry="13.5" fill="#4A2B18"/>
+    <circle cx="170" cy="175" r="4.5" fill="#FFF"/>
+    <circle cx="222" cy="175" r="4.5" fill="#FFF"/>
+    <circle cx="177" cy="185" r="2.2" fill="#FFF" opacity="0.85"/>
+    <circle cx="229" cy="185" r="2.2" fill="#FFF" opacity="0.85"/>
+    <!-- Eyebrows -->
+    <path d="M161 160 Q174 154 186 160" fill="none" stroke="#5A331C" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M214 160 Q226 154 239 160" fill="none" stroke="#5A331C" stroke-width="3.5" stroke-linecap="round"/>
+    <!-- Rosy cheeks -->
+    <ellipse cx="152" cy="198" rx="14" ry="8" fill="#FF8FA3" opacity="0.48"/>
+    <ellipse cx="248" cy="198" rx="14" ry="8" fill="#FF8FA3" opacity="0.48"/>
+    <!-- Cute nose & bright joyful smile -->
+    <ellipse cx="200" cy="192" rx="4.5" ry="3.2" fill="#E89D7A"/>
+    <path d="M179 208 Q200 227 221 208 Q200 214 179 208 Z" fill="#D95D67"/>
+    <path d="M185 210 Q200 218 215 210" fill="#FFF"/>
+    <!-- Little hands -->
+    <circle cx="110" cy="336" r="14" fill="#FAD0B5"/>
+    <circle cx="290" cy="336" r="14" fill="#FAD0B5"/>
+  </g>
+  
+          <!-- Wooden artist palette in left hand -->
+          <ellipse cx="104" cy="322" rx="44" ry="32" transform="rotate(-14 104 322)" fill="#E9C48E" stroke="#B78446" stroke-width="3"/>
+          <circle cx="85" cy="316" r="8" fill="#EF4444"/>
+          <circle cx="104" cy="304" r="8" fill="#FACC15"/>
+          <circle cx="123" cy="312" r="8" fill="#22C55E"/>
+          <circle cx="118" cy="334" r="8" fill="#3B82F6"/>
+          <circle cx="94" cy="336" r="7" fill="#EC4899"/>
+          <!-- Paintbrush in right hand -->
+          <line x1="286" y1="336" x2="334" y2="274" stroke="#B45309" stroke-width="8" stroke-linecap="round"/>
+          <path d="M332 276 Q346 254 356 262 Q350 280 336 280 Z" fill="#EC4899"/>
+        
+  <!-- Golden sparkles -->
+  <g fill="#FFE066">
+    <path d="M62 66 L66 78 L78 82 L66 86 L62 98 L58 86 L46 82 L58 78 Z"/>
+    <path d="M338 74 L341 83 L350 86 L341 89 L338 98 L335 89 L326 86 L335 83 Z"/>
+    <circle cx="92" cy="245" r="4.5" fill="#FFF"/>
+    <circle cx="318" cy="230" r="5" fill="#FFF"/>
+  </g>
+</svg>

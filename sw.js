@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v5';
+const CACHE_NAME = 'or-ladaat-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -14,10 +14,24 @@ const STATIC_ASSETS = [
   './assets/hero-inventor.jpg',
   './assets/hero-navigator.jpg',
   './assets/hero-captain.jpg',
+  './assets/hero-eliav-inventor.jpg',
+  './assets/hero-eliav-astro.jpg',
+  './assets/hero-hodaya-detective.jpg',
+  './assets/hero-hodaya-navigator.jpg',
+  './assets/hero-hodaya-artist.jpg',
+  './assets/hero-hodaya-captain.jpg',
+  './assets/hero-tehila-butterfly.jpg',
+  './assets/hero-tehila-letters.svg',
+  './assets/hero-tehila-painter.svg',
+  './assets/hero-tehila-shabbat.svg',
+  './assets/hero-tehila-rainbow.svg',
   './assets/world-space-hq.jpg',
+  './assets/world-inventor-lab.jpg',
   './assets/world-jerusalem-citadel.jpg',
   './assets/world-nature-sanctuary.jpg',
+  './assets/world-starlight-conservatory.jpg',
   './assets/world-kinder-meadow.jpg',
+  './assets/world-kinder-palace.jpg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -40,12 +54,14 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Never cache cloud sync or external API requests
+  // Never cache cloud sync, external AI API, or Whisper speech model CDN requests
   if (
     url.hostname.includes('firebaseio.com') ||
     url.hostname.includes('firebasedatabase.app') ||
     url.hostname.includes('supabase.co') ||
-    url.hostname.includes('generativelanguage.googleapis.com')
+    url.hostname.includes('generativelanguage.googleapis.com') ||
+    url.hostname.includes('huggingface.co') ||
+    url.hostname.includes('cdn.jsdelivr.net')
   ) {
     return;
   }
