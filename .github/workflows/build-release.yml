@@ -1,4 +1,4 @@
-name: Build Or LaDaat (Web PWA + Windows EXE + Android APK)
+name: Build & Release Or LaDaat (Web PWA + Windows EXE + Android APK)
 
 on:
   push:
@@ -7,24 +7,8 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 jobs:
-  build-web-pwa:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: or-ladaat-web-pwa
-          path: dist
-
   build-windows-exe:
     runs-on: windows-latest
     steps:
@@ -33,7 +17,6 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npm run build
       - run: npm run dist:win
       - uses: actions/upload-artifact@v4
         with:
@@ -54,8 +37,30 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - run: cd android && ./gradlew assembleRelease
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk OrLaDaat-Android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: or-ladaat-android-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: OrLaDaat-Android.apk
+
+  publish-release:
+    needs: [build-windows-exe, build-android-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create or update GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          else
+            gh release create v1.0.0 \
+              artifacts/or-ladaat-windows-exe/*.exe \
+              artifacts/or-ladaat-android-apk/*.apk \
+              --title "אור לדעת v1.0.0 — קבצי התקנה ל-Windows ול-Android" \
+              --notes "קבצי ההתקנה הרשמיים של **אור לדעת** לאליאב (כיתה ו׳) ולהודיה (כיתה ד׳) + גרסת Web/PWA פעילה ב-https://shaqedbs.github.io/or-ladaat/ (קוד הורים ראשוני: 1234)."
+          fi
