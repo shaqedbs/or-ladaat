@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">אור לדעת</string>
+    <string name="title_activity_main">אור לדעת</string>
+    <string name="package_name">il.family.orladaat</string>
+    <string name="custom_url_scheme">il.family.orladaat</string>
+</resources>

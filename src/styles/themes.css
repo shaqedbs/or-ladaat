@@ -1,0 +1,138 @@
+/* Default / Welcome theme: Warm Ivory + Sapphire Teal + Golden Honey */
+:root,
+[data-theme='space-explorer'] {
+  --bg-canvas: #F3F7FB;
+  --bg-canvas-accent: radial-gradient(circle at 12% 10%, rgba(28, 124, 168, 0.10), transparent 42%),
+    radial-gradient(circle at 88% 82%, rgba(235, 168, 52, 0.12), transparent 44%);
+  --surface: #FFFFFF;
+  --surface-soft: #EEF4F9;
+  --surface-tint: #E3EFF8;
+  --border-soft: #D3E2EE;
+  --text-main: #162B3D;
+  --text-muted: #4E677D;
+  --primary: #145B82;
+  --primary-hover: #0E4868;
+  --primary-soft: #DDEEF9;
+  --accent: #E0921B;
+  --accent-soft: #FDF1DA;
+  --secondary: #1E8A7A;
+  --secondary-soft: #DFF4F0;
+  --hero-gradient: linear-gradient(135deg, #134E73 0%, #1C759A 58%, #218B82 100%);
+  --hero-text: #FFFFFF;
+}
+
+/* Hodaya default: Botanical Nature & Warm Meadow */
+[data-theme='botanical-nature'] {
+  --bg-canvas: #FAF8F2;
+  --bg-canvas-accent: radial-gradient(circle at 85% 12%, rgba(61, 148, 114, 0.10), transparent 42%),
+    radial-gradient(circle at 15% 84%, rgba(235, 138, 102, 0.11), transparent 44%);
+  --surface: #FFFFFF;
+  --surface-soft: #F3F5EC;
+  --surface-tint: #E9F2EA;
+  --border-soft: #D9E2D2;
+  --text-main: #1E3328;
+  --text-muted: #536B5D;
+  --primary: #2D7D5F;
+  --primary-hover: #22634B;
+  --primary-soft: #E0F2EA;
+  --accent: #D96B43;
+  --accent-soft: #FDECE4;
+  --secondary: #D49A2A;
+  --secondary-soft: #FCF3DD;
+  --hero-gradient: linear-gradient(135deg, #276E54 0%, #3A8E6E 55%, #55A37B 100%);
+  --hero-text: #FFFFFF;
+}
+
+/* Unlockable: Jerusalem of Gold */
+[data-theme='jerusalem-gold'] {
+  --bg-canvas: #FBF7EE;
+  --bg-canvas-accent: radial-gradient(circle at 18% 12%, rgba(198, 147, 45, 0.13), transparent 44%),
+    radial-gradient(circle at 85% 82%, rgba(30, 82, 138, 0.10), transparent 44%);
+  --surface: #FFFFFF;
+  --surface-soft: #F6EFE0;
+  --surface-tint: #EFE4CA;
+  --border-soft: #E3D6B8;
+  --text-main: #2A241B;
+  --text-muted: #6B5D4A;
+  --primary: #1F558A;
+  --primary-hover: #17426C;
+  --primary-soft: #E1ECF7;
+  --accent: #C7891C;
+  --accent-soft: #FBF0D7;
+  --secondary: #5C7A46;
+  --secondary-soft: #E8F0E1;
+  --hero-gradient: linear-gradient(135deg, #1E4D7B 0%, #2D6898 52%, #B98324 100%);
+  --hero-text: #FFFFFF;
+}
+
+/* Unlockable: Ocean Breeze */
+[data-theme='ocean-breeze'] {
+  --bg-canvas: #F2FAFB;
+  --bg-canvas-accent: radial-gradient(circle at 80% 14%, rgba(14, 148, 168, 0.11), transparent 42%),
+    radial-gradient(circle at 20% 85%, rgba(240, 165, 68, 0.10), transparent 42%);
+  --surface: #FFFFFF;
+  --surface-soft: #E8F5F7;
+  --surface-tint: #D9EFF3;
+  --border-soft: #C6E3E8;
+  --text-main: #12333D;
+  --text-muted: #456D78;
+  --primary: #0E7A8E;
+  --primary-hover: #0A6172;
+  --primary-soft: #D9F1F5;
+  --accent: #E28730;
+  --accent-soft: #FCEFE0;
+  --secondary: #1E6FA8;
+  --secondary-soft: #E1EFF9;
+  --hero-gradient: linear-gradient(135deg, #0D677A 0%, #148C9E 58%, #2BA6A2 100%);
+  --hero-text: #FFFFFF;
+}
+
+/* Unlockable: Desert Sunset (Negev & Ein Gedi) */
+[data-theme='desert-sunset'] {
+  --bg-canvas: #FBF6F1;
+  --bg-canvas-accent: radial-gradient(circle at 15% 15%, rgba(206, 102, 58, 0.11), transparent 44%),
+    radial-gradient(circle at 85% 85%, rgba(92, 134, 82, 0.10), transparent 44%);
+  --surface: #FFFFFF;
+  --surface-soft: #F6ECE3;
+  --surface-tint: #F1DFCE;
+  --border-soft: #E4CEBA;
+  --text-main: #332219;
+  --text-muted: #725546;
+  --primary: #B8522E;
+  --primary-hover: #964021;
+  --primary-soft: #FBE7DF;
+  --accent: #D68E23;
+  --accent-soft: #FCF1DA;
+  --secondary: #4E7A4B;
+  --secondary-soft: #E6F1E5;
+  --hero-gradient: linear-gradient(135deg, #A34525 0%, #CA6937 56%, #DC9332 100%);
+  --hero-text: #FFFFFF;
+}
+
+/* Unlockable: Calm Starry Night (Warm Navy + Soft Gold — crisp, readable, zero purple cliché) */
+[data-theme='starry-calm'] {
+  --bg-canvas: #132234;
+  --bg-canvas-accent: radial-gradient(circle at 18% 12%, rgba(242, 188, 76, 0.12), transparent 38%),
+    radial-gradient(circle at 85% 84%, rgba(56, 152, 174, 0.14), transparent 42%);
+  --surface: #1B2F46;
+  --surface-soft: #223A55;
+  --surface-tint: #284566;
+  --border-soft: #315072;
+  --text-main: #F3F7FB;
+  --text-muted: #B6CADF;
+  --primary: #3FA6BE;
+  --primary-hover: #338FA5;
+  --primary-soft: rgba(63, 166, 190, 0.22);
+  --accent: #F0B642;
+  --accent-soft: rgba(240, 182, 66, 0.2);
+  --secondary: #58B894;
+  --secondary-soft: rgba(88, 184, 148, 0.2);
+  --hero-gradient: linear-gradient(135deg, #193A58 0%, #24567A 58%, #277385 100%);
+  --hero-text: #FFFFFF;
+  --ok-bg: rgba(54, 158, 107, 0.22);
+  --ok-text: #9CE8C0;
+  --learn-bg: rgba(229, 169, 60, 0.20);
+  --learn-text: #F9D88D;
+  --hint-bg: rgba(74, 156, 209, 0.22);
+  --hint-text: #B4E0FA;
+}

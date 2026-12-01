@@ -1,0 +1,1779 @@
+import type { GradeLevel, Question } from '../types';
+
+let qSeq = 1;
+const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${qSeq++}`;
+
+const randInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
+const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    [x, y] = [y, x % y];
+  }
+  return x || 1;
+}
+
+function simplifyFrac(n: number, d: number): [number, number] {
+  const g = gcd(n, d);
+  return [n / g, d / g];
+}
+
+function makeNumericOptions(correct: number, deltas: number[], suffix = ''): string[] {
+  const set = new Set<string>([`${correct}${suffix}`]);
+  for (const delta of deltas) {
+    const cand = correct + delta;
+    if (cand >= 0 && !set.has(`${cand}${suffix}`)) {
+      set.add(`${cand}${suffix}`);
+    }
+    if (set.size >= 4) break;
+  }
+  let bump = 1;
+  while (set.size < 4) {
+    const cand = correct + bump++;
+    set.add(`${cand}${suffix}`);
+  }
+  return shuffle(Array.from(set));
+}
+
+function makeSignedOptions(correct: number, deltas: number[]): string[] {
+  const set = new Set<string>([String(correct)]);
+  for (const d of deltas) {
+    set.add(String(correct + d));
+    if (set.size >= 4) break;
+  }
+  let k = 1;
+  while (set.size < 4) set.add(String(correct + k++));
+  return shuffle(Array.from(set));
+}
+
+export function generateMathQuestion(topicId: string, subSkillHint?: string): Question {
+  switch (topicId) {
+    case 'math-add-sub-2':
+      return genAddSub2(subSkillHint);
+    case 'math-mul-div-3':
+      return genMulDiv3(subSkillHint);
+    case 'math-place-value-4':
+      return genPlaceValue4(subSkillHint);
+    case 'math-vertical-ops-4':
+      return genVerticalOps4(subSkillHint);
+    case 'math-order-ops-4':
+      return genOrderOps4(subSkillHint);
+    case 'math-divisibility-5':
+      return genDivisibility5(subSkillHint);
+    case 'math-powers-6':
+      return genPowers6(subSkillHint);
+    case 'math-frac-intro-4':
+      return genFracIntro4(subSkillHint);
+    case 'math-frac-addsub-5':
+      return genFracAddSub5(subSkillHint);
+    case 'math-decimals-5':
+      return genDecimals5(subSkillHint);
+    case 'math-frac-muldiv-6':
+      return genFracMulDiv6(subSkillHint);
+    case 'math-dec-muldiv-6':
+      return genDecMulDiv6(subSkillHint);
+    case 'math-percent-6':
+      return genPercent6(subSkillHint);
+    case 'math-ratio-6':
+      return genRatio6(subSkillHint);
+    case 'geo-shapes-3':
+      return genGeoShapes3(subSkillHint);
+    case 'geo-angles-4':
+      return genGeoAngles4(subSkillHint);
+    case 'geo-rect-area-4':
+      return genGeoRectArea4(subSkillHint);
+    case 'geo-triangles-5':
+      return genGeoTriangles5(subSkillHint);
+    case 'geo-quads-5':
+      return genGeoQuads5(subSkillHint);
+    case 'geo-units-5':
+      return genGeoUnits5(subSkillHint);
+    case 'geo-circle-6':
+      return genGeoCircle6(subSkillHint);
+    case 'geo-solids-6':
+      return genGeoSolids6(subSkillHint);
+    case 'math-word-4':
+      return genWord4(subSkillHint);
+    case 'math-stats-5':
+      return genStats5(subSkillHint);
+    case 'math-word-6':
+      return genWord6(subSkillHint);
+    case 'math-enrich-7':
+      return genEnrich7(subSkillHint);
+    default:
+      return genOrderOps4();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// STRAND 1: NUMBERS & OPERATIONS
+// ---------------------------------------------------------------------------
+
+function genAddSub2(subSkill?: string): Question {
+  const mode = subSkill || pick(['add', 'sub']);
+  if (mode === 'add') {
+    const a = randInt(125, 489);
+    const b = randInt(117, 398);
+    const ans = a + b;
+    return {
+      id: uid('m2'),
+      topicId: 'math-add-sub-2',
+      subject: 'math',
+      grade: 2,
+      strand: 'numbers',
+      kind: 'numeric-input',
+      subSkill: 'add',
+      promptHe: 'חשבו את סכום שני המספרים (אפשר להיעזר במבנה המאונך או בלוח הטיוטה):',
+      stimulus: `${a} + ${b} = ?`,
+      stimulusDir: 'ltr',
+      diagram: { type: 'vertical-op', data: { a, b, op: '+' } },
+      correctAnswer: String(ans),
+      hints: [
+        `חברו קודם את ספרות האחדות: ${a % 10} + ${b % 10} = ${(a % 10) + (b % 10)}. אל תשכחו המרה אם יש 10 או יותר!`,
+        `אפשר גם לפרק: (${Math.floor(a / 100) * 100} + ${Math.floor(b / 100) * 100}) + (${a % 100} + ${b % 100}).`,
+      ],
+      explanationSteps: [
+        `נפרק למאות, עשרות ואחדות ונחבר:`,
+        `אחדות: ${a % 10} + ${b % 10} = ${(a % 10) + (b % 10)}`,
+        `עשרות: ${Math.floor((a % 100) / 10) * 10} + ${Math.floor((b % 100) / 10) * 10} = ${(Math.floor((a % 100) / 10) + Math.floor((b % 100) / 10)) * 10}`,
+        `מאות: ${Math.floor(a / 100) * 100} + ${Math.floor(b / 100) * 100} = ${(Math.floor(a / 100) + Math.floor(b / 100)) * 100}`,
+        `ובסך הכול: ${a} + ${b} = ${ans}.`,
+      ],
+    };
+  }
+  const b = randInt(118, 365);
+  const ans = randInt(115, 420);
+  const a = b + ans;
+  return {
+    id: uid('m2s'),
+    topicId: 'math-add-sub-2',
+    subject: 'math',
+    grade: 2,
+    strand: 'numbers',
+    kind: 'numeric-input',
+    subSkill: 'sub',
+    promptHe: 'חשבו את ההפרש (שימו לב לפריטה במידת הצורך):',
+    stimulus: `${a} - ${b} = ?`,
+    stimulusDir: 'ltr',
+    diagram: { type: 'vertical-op', data: { a, b, op: '-' } },
+    correctAnswer: String(ans),
+    hints: [
+      `אם ספרת האחדות למעלה (${a % 10}) קטנה מספרת האחדות למטה (${b % 10}), פורטים עשרת אחת לעשר אחדות.`,
+      `אפשר לבדוק: מה צריך להוסיף ל-${b} כדי להגיע ל-${a}?`,
+    ],
+    explanationSteps: [
+      `מחסירים מאות, עשרות ואחדות עם פריטה היכן שנדרש.`,
+      `${a} - ${Math.floor(b / 100) * 100} = ${a - Math.floor(b / 100) * 100}`,
+      `נמשיך לחסר את העשרות והאחדות (${b % 100}): התוצאה היא ${ans}.`,
+      `בדיקה בחיבור: ${ans} + ${b} = ${a} ✓`,
+    ],
+  };
+}
+
+function genMulDiv3(subSkill?: string): Question {
+  const mode = subSkill || pick(['mul', 'div', 'mul10']);
+  if (mode === 'mul') {
+    const a = randInt(3, 9);
+    const b = randInt(4, 9);
+    const ans = a * b;
+    return {
+      id: uid('m3m'),
+      topicId: 'math-mul-div-3',
+      subject: 'math',
+      grade: 3,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      subSkill: 'mul',
+      promptHe: 'כמה הם:',
+      stimulus: `${a} × ${b} = ?`,
+      stimulusDir: 'ltr',
+      options: makeNumericOptions(ans, [a, -a, b, -b, 2, -2]),
+      correctAnswer: String(ans),
+      hints: [
+        `חשבו על ${a} קבוצות שבכל אחת יש ${b}.`,
+        `אפשר לפרק: ${a} × ${b} = (${a} × ${b - 1}) + ${a} = ${a * (b - 1)} + ${a}.`,
+      ],
+      explanationSteps: [
+        `כפל הוא חיבור חוזר: ${a} פעמים ${b}.`,
+        `${a} × ${b} = ${ans}.`,
+      ],
+    };
+  }
+  if (mode === 'div') {
+    const b = randInt(3, 9);
+    const ans = randInt(3, 9);
+    const a = b * ans;
+    return {
+      id: uid('m3d'),
+      topicId: 'math-mul-div-3',
+      subject: 'math',
+      grade: 3,
+      strand: 'numbers',
+      kind: 'numeric-input',
+      subSkill: 'div',
+      promptHe: 'פתרו את תרגיל החילוק:',
+      stimulus: `${a} ÷ ${b} = ?`,
+      stimulusDir: 'ltr',
+      correctAnswer: String(ans),
+      hints: [
+        `שאלו את עצמכם: איזה מספר כפול ${b} שווה ל-${a}?`,
+        `${b} × ${ans - 1} = ${b * (ans - 1)}, עוד ${b} אחד ומגיעים ל-${a}!`,
+      ],
+      explanationSteps: [
+        `חילוק הוא ההפך מכפל.`,
+        `מכיוון ש-${ans} × ${b} = ${a}, אז ${a} ÷ ${b} = ${ans}.`,
+      ],
+    };
+  }
+  const n = randInt(12, 89);
+  const factor = pick([10, 100]);
+  const ans = n * factor;
+  return {
+    id: uid('m3t'),
+    topicId: 'math-mul-div-3',
+    subject: 'math',
+    grade: 3,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    subSkill: 'mul10',
+    promptHe: 'פתרו בעל פה:',
+    stimulus: `${n} × ${factor} = ?`,
+    stimulusDir: 'ltr',
+    options: shuffle([String(ans), String(n * (factor === 10 ? 100 : 10)), String(ans + factor), String(n + factor)]),
+    correctAnswer: String(ans),
+    hints: [
+      `בכפל ב-${factor} פשוט מצרפים את האפסים של ${factor} לסוף המספר!`,
+      `למספר ${factor} יש ${factor === 10 ? 'אפס אחד' : 'שני אפסים'}.`,
+    ],
+    explanationSteps: [
+      `כופלים ${n} ב-1 ומצרפים ${factor === 10 ? '0 אחד' : 'שני אפסים (00)'}.`,
+      `לכן ${n} × ${factor} = ${ans}.`,
+    ],
+  };
+}
+
+function genPlaceValue4(subSkill?: string): Question {
+  const mode = subSkill || pick(['digit-val', 'round']);
+  if (mode === 'digit-val') {
+    const tenTh = randInt(1, 8);
+    const th = randInt(1, 9);
+    const hun = randInt(1, 9);
+    const ten = randInt(1, 9);
+    const one = randInt(1, 9);
+    const digits = [tenTh, th, hun, ten, one];
+    // ensure unique digit for picked slot
+    const used = new Set<number>();
+    for (let i = 0; i < digits.length; i++) {
+      while (used.has(digits[i])) digits[i] = (digits[i] % 9) + 1;
+      used.add(digits[i]);
+    }
+    const num = digits[0] * 10000 + digits[1] * 1000 + digits[2] * 100 + digits[3] * 10 + digits[4];
+    const slot = pick([0, 1, 2]);
+    const places = [10000, 1000, 100];
+    const placeNames = ['עשרות אלפים', 'אלפים', 'מאות'];
+    const targetDigit = digits[slot];
+    const ans = targetDigit * places[slot];
+    return {
+      id: uid('m4pv'),
+      topicId: 'math-place-value-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      subSkill: 'digit-val',
+      promptHe: `מהו הערך של הספרה ${targetDigit} במספר הבא?`,
+      stimulus: num.toLocaleString('en-US'),
+      stimulusDir: 'ltr',
+      options: shuffle([
+        ans.toLocaleString('en-US'),
+        String(targetDigit),
+        (targetDigit * (places[slot] / 10)).toLocaleString('en-US'),
+        (targetDigit * (places[slot] * 10)).toLocaleString('en-US'),
+      ]),
+      correctAnswer: ans.toLocaleString('en-US'),
+      hints: [
+        `ספרו את המיקום של הספרה ${targetDigit} מימין לשמאל: אחדות, עשרות, מאות, אלפים, עשרות אלפים.`,
+        `הספרה ${targetDigit} נמצאת במקום ה${placeNames[slot]}.`,
+      ],
+      explanationSteps: [
+        `במספר ${num.toLocaleString('en-US')}, הספרה ${targetDigit} נמצאת בעמודת ה${placeNames[slot]}.`,
+        `לכן ערכה הוא ${targetDigit} × ${places[slot].toLocaleString('en-US')} = ${ans.toLocaleString('en-US')}.`,
+      ],
+    };
+  }
+  const base = randInt(12, 88) * 100;
+  const rem = randInt(12, 89);
+  const num = base + rem;
+  const rounded = rem >= 50 ? base + 100 : base;
+  return {
+    id: uid('m4rd'),
+    topicId: 'math-place-value-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    subSkill: 'round',
+    promptHe: 'עגלו את המספר למאות הקרובות:',
+    stimulus: num.toLocaleString('en-US'),
+    stimulusDir: 'ltr',
+    options: shuffle([
+      rounded.toLocaleString('en-US'),
+      (rem >= 50 ? base : base + 100).toLocaleString('en-US'),
+      (base + 200).toLocaleString('en-US'),
+      (Math.max(100, base - 100)).toLocaleString('en-US'),
+    ]),
+    correctAnswer: rounded.toLocaleString('en-US'),
+    hints: [
+      `כדי לעגל למאות, מסתכלים על ספרת העשרות (${Math.floor(rem / 10)}).`,
+      `אם ספרת העשרות היא 5 ומעלה — מעגלים כלפי מעלה; אם 0–4 — מעגלים כלפי מטה.`,
+    ],
+    explanationSteps: [
+      `המספר ${num.toLocaleString('en-US')} נמצא בין ${base.toLocaleString('en-US')} ל-${(base + 100).toLocaleString('en-US')}.`,
+      `ספרת העשרות היא ${Math.floor(rem / 10)}, שהיא ${Math.floor(rem / 10) >= 5 ? '5 או יותר, ולכן מעגלים למעלה' : 'קטנה מ-5, ולכן מעגלים למטה'}.`,
+      `התוצאה: ${rounded.toLocaleString('en-US')}.`,
+    ],
+  };
+}
+
+function genVerticalOps4(subSkill?: string): Question {
+  const mode = subSkill || pick(['mul2', 'div-rem']);
+  if (mode === 'mul2') {
+    const a = randInt(14, 38);
+    const b = randInt(12, 24);
+    const ans = a * b;
+    return {
+      id: uid('m4vo'),
+      topicId: 'math-vertical-ops-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'numbers',
+      kind: 'numeric-input',
+      subSkill: 'mul2',
+      promptHe: 'פתרו בעזרת כפל במאונך או חוק הפילוג (מומלץ להיעזר בלוח הטיוטה!):',
+      stimulus: `${a} × ${b} = ?`,
+      stimulusDir: 'ltr',
+      diagram: { type: 'vertical-op', data: { a, b, op: '×' } },
+      correctAnswer: String(ans),
+      hints: [
+        `פרקו את ${b} ל-${Math.floor(b / 10) * 10} + ${b % 10}.`,
+        `${a} × ${Math.floor(b / 10) * 10} = ${a * Math.floor(b / 10) * 10}, וכעת הוסיפו את ${a} × ${b % 10} = ${a * (b % 10)}.`,
+      ],
+      explanationSteps: [
+        `נשתמש בחוק הפילוג (או כפל במאונך):`,
+        `${a} × ${Math.floor(b / 10) * 10} = ${a * Math.floor(b / 10) * 10}`,
+        `${a} × ${b % 10} = ${a * (b % 10)}`,
+        `נחבר את שתי המכפלות: ${a * Math.floor(b / 10) * 10} + ${a * (b % 10)} = ${ans}.`,
+      ],
+    };
+  }
+  const divisor = randInt(4, 8);
+  const quotient = randInt(6, 15);
+  const rem = randInt(1, divisor - 1);
+  const dividend = divisor * quotient + rem;
+  return {
+    id: uid('m4dr'),
+    topicId: 'math-vertical-ops-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    subSkill: 'div-rem',
+    promptHe: `מחלקים ${dividend} עוגיות שבת שווה בשווה ל-${divisor} צלחות. כמה עוגיות יהיו בכל צלחת וכמה יישארו בשארית?`,
+    stimulus: `${dividend} ÷ ${divisor} = ?`,
+    stimulusDir: 'ltr',
+    options: shuffle([
+      `${quotient} (שארית ${rem})`,
+      `${quotient - 1} (שארית ${rem + 1})`,
+      `${quotient + 1} (שארית ${Math.max(1, rem - 1)})`,
+      `${quotient} (שארית ${rem === 1 ? 2 : 1})`,
+    ]),
+    correctAnswer: `${quotient} (שארית ${rem})`,
+    hints: [
+      `מהי הכפולה הגדולה ביותר של ${divisor} שקטנה או שווה ל-${dividend}?`,
+      `${divisor} × ${quotient} = ${divisor * quotient}. כמה נשאר עד ${dividend}?`,
+    ],
+    explanationSteps: [
+      `נחפש כמה פעמים ${divisor} נכנס ב-${dividend}: ${divisor} × ${quotient} = ${divisor * quotient}.`,
+      `השארית היא ${dividend} - ${divisor * quotient} = ${rem} (קטנה מ-${divisor} ✓).`,
+      `לכן המנה היא ${quotient} ושארית ${rem}.`,
+    ],
+  };
+}
+
+function genOrderOps4(subSkill?: string): Question {
+  const mode = subSkill || pick(['no-paren', 'with-paren']);
+  if (mode === 'no-paren') {
+    const a = randInt(4, 18);
+    const b = randInt(2, 8);
+    const c = randInt(3, 9);
+    const ans = a + b * c;
+    const trap = (a + b) * c;
+    return {
+      id: uid('m4oo'),
+      topicId: 'math-order-ops-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      subSkill: 'no-paren',
+      promptHe: 'חשבו לפי סדר פעולות חשבון:',
+      stimulus: `${a} + ${b} × ${c} = ?`,
+      stimulusDir: 'ltr',
+      options: shuffle(Array.from(new Set([String(ans), String(trap), String(ans + b), String(Math.max(1, ans - c))]))),
+      correctAnswer: String(ans),
+      hints: [
+        'זוכרים את כלל הזהב? כפל וחילוק קודמים לחיבור וחיסור!',
+        `פתרו קודם את ${b} × ${c} = ${b * c}, ורק אחר כך הוסיפו ${a}.`,
+      ],
+      explanationSteps: [
+        `שלב 1 (כפל קודם): ${b} × ${c} = ${b * c}.`,
+        `שלב 2 (חיבור): ${a} + ${b * c} = ${ans}.`,
+      ],
+    };
+  }
+  const a = randInt(3, 12);
+  const b = randInt(2, 9);
+  const c = randInt(2, 6);
+  const d = randInt(3, 15);
+  const ans = (a + b) * c - d;
+  return {
+    id: uid('m4op'),
+    topicId: 'math-order-ops-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'numbers',
+    kind: 'numeric-input',
+    subSkill: 'with-paren',
+    promptHe: 'חשבו לפי סדר פעולות חשבון (שימו לב לסוגריים!):',
+    stimulus: `(${a} + ${b}) × ${c} - ${d} = ?`,
+    stimulusDir: 'ltr',
+    correctAnswer: String(ans),
+    hints: [
+      `תמיד מתחילים במה שבתוך הסוגריים: ${a} + ${b} = ${a + b}.`,
+      `אחרי הסוגריים כופלים ב-${c} (${(a + b) * c}), ובסוף מחסירים ${d}.`,
+    ],
+    explanationSteps: [
+      `שלב 1 (סוגריים): ${a} + ${b} = ${a + b}.`,
+      `שלב 2 (כפל): ${a + b} × ${c} = ${(a + b) * c}.`,
+      `שלב 3 (חיסור): ${(a + b) * c} - ${d} = ${ans}.`,
+    ],
+  };
+}
+
+function genDivisibility5(subSkill?: string): Question {
+  const mode = subSkill || pick(['div3', 'prime']);
+  if (mode === 'div3') {
+    const good = pick([126, 243, 351, 417, 528, 612, 735, 846]);
+    const bads = [124, 245, 352, 418, 529, 614, 737, 848];
+    const distractors = shuffle(bads).slice(0, 3);
+    const digits = String(good).split('').map(Number);
+    const sum = digits.reduce((s, d) => s + d, 0);
+    return {
+      id: uid('m5dv'),
+      topicId: 'math-divisibility-5',
+      subject: 'math',
+      grade: 5,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      subSkill: 'div3',
+      promptHe: 'איזה מהמספרים הבאים מתחלק ב-3 ללא שארית?',
+      options: shuffle([String(good), ...distractors.map(String)]),
+      correctAnswer: String(good),
+      hints: [
+        'סימן ההתחלקות ב-3: מחברים את כל הספרות של המספר!',
+        'אם סכום הספרות נמצא בלוח הכפל של 3 (כמו 9, 12, 15, 18) — המספר מתחלק ב-3.',
+      ],
+      explanationSteps: [
+        `נבדוק את סכום הספרות של ${good}: ${digits.join(' + ')} = ${sum}.`,
+        `מכיוון ש-${sum} מתחלק ב-3 (${sum} ÷ 3 = ${sum / 3}), המספר ${good} מתחלק ב-3 ללא שארית!`,
+      ],
+    };
+  }
+  const prime = pick([11, 13, 17, 19, 23, 29, 31, 37]);
+  const composites = shuffle([15, 21, 27, 33, 35, 39, 45, 49]).slice(0, 3);
+  return {
+    id: uid('m5pr'),
+    topicId: 'math-divisibility-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    subSkill: 'prime',
+    promptHe: 'איזה מהמספרים הבאים הוא מספר ראשוני?',
+    options: shuffle([String(prime), ...composites.map(String)]),
+    correctAnswer: String(prime),
+    hints: [
+      'מספר ראשוני מתחלק רק ב-1 ובעצמו.',
+      'בדקו אם המספרים האחרים מתחלקים ב-3, ב-5 או ב-7!',
+    ],
+    explanationSteps: [
+      `המספרים ${composites.join(', ')} הם פריקים (יש להם מחלקים נוספים כמו 3, 5 או 7).`,
+      `למספר ${prime} יש בדיוק שני מחלקים: 1 ו-${prime}, ולכן הוא ראשוני!`,
+    ],
+  };
+}
+
+function genPowers6(subSkill?: string): Question {
+  const mode = subSkill || pick(['pow', 'sqrt', 'pow-ops']);
+  if (mode === 'pow') {
+    const pairs: [number, number][] = [
+      [2, 4],
+      [2, 5],
+      [3, 3],
+      [4, 3],
+      [5, 3],
+      [10, 3],
+      [6, 2],
+    ];
+    const [base, exp] = pick(pairs);
+    const ans = Math.pow(base, exp);
+    const sup = exp === 2 ? '²' : exp === 3 ? '³' : exp === 4 ? '⁴' : '⁵';
+    return {
+      id: uid('m6pw'),
+      topicId: 'math-powers-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      subSkill: 'pow',
+      promptHe: 'מהו הערך של החזקה הבאה?',
+      stimulus: `${base}${sup} = ?`,
+      stimulusDir: 'ltr',
+      options: shuffle(Array.from(new Set([String(ans), String(base * exp), String(ans + base), String(Math.max(1, ans - base))]))),
+      correctAnswer: String(ans),
+      hints: [
+        `זהירות: ${base}${sup} אינו ${base} × ${exp}, אלא כפל של ${base} בעצמו ${exp} פעמים!`,
+        `כתבו את התרגיל המלא: ${Array(exp).fill(base).join(' × ')}.`,
+      ],
+      explanationSteps: [
+        `הבסיס הוא ${base} והמעריך הוא ${exp}.`,
+        `לכן: ${Array(exp).fill(base).join(' × ')} = ${ans}.`,
+      ],
+    };
+  }
+  if (mode === 'sqrt') {
+    const r = randInt(4, 12);
+    const sq = r * r;
+    return {
+      id: uid('m6sq'),
+      topicId: 'math-powers-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'numbers',
+      kind: 'numeric-input',
+      subSkill: 'sqrt',
+      promptHe: 'חשבו את השורש הריבועי:',
+      stimulus: `√${sq} = ?`,
+      stimulusDir: 'ltr',
+      correctAnswer: String(r),
+      hints: [
+        `איזה מספר כפול עצמו שווה ל-${sq}?`,
+        `בדקו: ${r - 1} × ${r - 1} = ${(r - 1) * (r - 1)} — קרוב מאוד!`,
+      ],
+      explanationSteps: [`מכיוון ש-${r} × ${r} = ${sq}, השורש הריבועי √${sq} שווה ל-${r}.`],
+    };
+  }
+  const a = randInt(2, 5);
+  const b = randInt(2, 4);
+  const c = randInt(3, 12);
+  const ans = a * a + b * c;
+  return {
+    id: uid('m6po'),
+    topicId: 'math-powers-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'numbers',
+    kind: 'numeric-input',
+    subSkill: 'pow-ops',
+    promptHe: 'פתרו לפי סדר פעולות (חזקה קודמת לכפל וחיבור!):',
+    stimulus: `${a}² + ${b} × ${c} = ?`,
+    stimulusDir: 'ltr',
+    correctAnswer: String(ans),
+    hints: [
+      `שלב ראשון — חשבו את החזקה: ${a}² = ${a} × ${a} = ${a * a}.`,
+      `שלב שני — חשבו את הכפל: ${b} × ${c} = ${b * c}, ובסוף חברו.`,
+    ],
+    explanationSteps: [
+      `שלב 1 (חזקה): ${a}² = ${a * a}.`,
+      `שלב 2 (כפל): ${b} × ${c} = ${b * c}.`,
+      `שלב 3 (חיבור): ${a * a} + ${b * c} = ${ans}.`,
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// STRAND 2: FRACTIONS, DECIMALS & PERCENTAGES
+// ---------------------------------------------------------------------------
+
+function genFracIntro4(subSkill?: string): Question {
+  const mode = subSkill || pick(['visual-pie', 'compare', 'equiv']);
+  if (mode === 'visual-pie') {
+    const den = pick([4, 5, 6, 8]);
+    const num = randInt(1, den - 1);
+    const ans = `${num}/${den}`;
+    const opts = new Set<string>([ans]);
+    opts.add(`${den - num}/${den}`);
+    opts.add(`${num}/${den + 2}`);
+    opts.add(`${Math.min(den, num + 1)}/${den}`);
+    while (opts.size < 4) opts.add(`${randInt(1, den - 1)}/${den + 1}`);
+    return {
+      id: uid('m4fp'),
+      topicId: 'math-frac-intro-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'fractions',
+      kind: 'multiple-choice',
+      subSkill: 'visual-pie',
+      promptHe: 'איזה שבר מייצג את החלק הצבוע בעיגול?',
+      diagram: { type: 'fraction-pie', data: { num, den } },
+      options: shuffle(Array.from(opts)),
+      correctAnswer: ans,
+      hints: [
+        `ספרו לכמה חלקים שווים מחולק העיגול (זה המכנה — למטה).`,
+        `ספרו כמה חלקים צבועים (זה המונה — למעלה).`,
+      ],
+      explanationSteps: [
+        `העיגול מחולק ל-${den} חלקים שווים → המכנה הוא ${den}.`,
+        `צבועים ${num} חלקים → המונה הוא ${num}.`,
+        `לכן השבר הצבוע הוא ${num}/${den}.`,
+      ],
+    };
+  }
+  if (mode === 'compare') {
+    const num = randInt(1, 3);
+    const d1 = pick([4, 5, 6]);
+    const d2 = d1 + pick([2, 3]);
+    const leftBigger = Math.random() > 0.5;
+    const fLeft = leftBigger ? `${num}/${d1}` : `${num}/${d2}`;
+    const fRight = leftBigger ? `${num}/${d2}` : `${num}/${d1}`;
+    const ans = leftBigger ? '>' : '<';
+    return {
+      id: uid('m4fc'),
+      topicId: 'math-frac-intro-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'fractions',
+      kind: 'multiple-choice',
+      subSkill: 'compare',
+      promptHe: 'איזה סימן מתאים בין שני השברים? (קוראים משמאל לימין)',
+      stimulus: `${fLeft}   ☐   ${fRight}`,
+      stimulusDir: 'ltr',
+      diagram: {
+        type: 'fraction-bar',
+        data: {
+          left: { num, den: leftBigger ? d1 : d2 },
+          right: { num, den: leftBigger ? d2 : d1 },
+        },
+      },
+      options: ['>', '<', '='],
+      correctAnswer: ans,
+      hints: [
+        'לשני השברים יש אותו מונה! השוו את גודל החלקים (המכנים).',
+        'ככל שהמכנה קטן יותר, כל פרוסה גדולה יותר!',
+      ],
+      explanationSteps: [
+        `לשני השברים אותו מונה (${num}).`,
+        `חלוקה ל-${d1} חלקים נותנת חלקים גדולים יותר מחלוקה ל-${d2} חלקים.`,
+        `לכן ${fLeft} ${ans} ${fRight}.`,
+      ],
+    };
+  }
+  const basePairs: [number, number][] = [
+    [1, 2],
+    [1, 3],
+    [2, 3],
+    [3, 4],
+    [2, 5],
+  ];
+  const [n, d] = pick(basePairs);
+  const k = randInt(2, 4);
+  const ans = `${n * k}/${d * k}`;
+  return {
+    id: uid('m4fe'),
+    topicId: 'math-frac-intro-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'fractions',
+    kind: 'multiple-choice',
+    subSkill: 'equiv',
+    promptHe: `איזה מהשברים הבאים שווה בערכו לשבר ${n}/${d}?`,
+    stimulus: `${n}/${d} = ?`,
+    stimulusDir: 'ltr',
+    options: shuffle([ans, `${n * k}/${d}`, `${n + k}/${d + k}`, `${n}/${d * k}`]),
+    correctAnswer: ans,
+    hints: [
+      'כדי לקבל שבר שווה (הרחבה), כופלים גם את המונה וגם את המכנה באותו מספר!',
+      `נסו לכפול את המונה (${n}) ואת המכנה (${d}) ב-${k}.`,
+    ],
+    explanationSteps: [
+      `נרחיב את השבר ${n}/${d} פי ${k}:`,
+      `מונה: ${n} × ${k} = ${n * k} | מכנה: ${d} × ${k} = ${d * k}.`,
+      `לכן ${n}/${d} = ${ans}.`,
+    ],
+  };
+}
+
+function genFracAddSub5(subSkill?: string): Question {
+  const mode = subSkill || pick(['same-den', 'diff-den']);
+  if (mode === 'same-den') {
+    const den = pick([6, 8, 9, 10, 12]);
+    const n1 = randInt(1, Math.floor(den / 2));
+    const n2 = randInt(1, den - n1 - 1);
+    const sumN = n1 + n2;
+    const [sn, sd] = simplifyFrac(sumN, den);
+    const ans = sd === 1 ? String(sn) : `${sumN}/${den}`;
+    const accepted = [ans, `${sn}/${sd}`];
+    return {
+      id: uid('m5fa'),
+      topicId: 'math-frac-addsub-5',
+      subject: 'math',
+      grade: 5,
+      strand: 'fractions',
+      kind: 'multiple-choice',
+      subSkill: 'same-den',
+      promptHe: 'חשבו את סכום השברים:',
+      stimulus: `${n1}/${den} + ${n2}/${den} = ?`,
+      stimulusDir: 'ltr',
+      options: shuffle([ans, `${sumN}/${den * 2}`, `${Math.max(1, sumN - 1)}/${den}`, `${sumN + 1}/${den}`]),
+      correctAnswer: ans,
+      acceptedAnswers: accepted,
+      hints: [
+        'המכנים כבר שווים! מחברים רק את המונים והמכנה נשאר זהה.',
+        `חברו ${n1} + ${n2} מעל המכנה ${den}.`,
+      ],
+      explanationSteps: [
+        `מכיוון שהמכנה המשותף הוא ${den}, מחברים את המונים בלבד: ${n1} + ${n2} = ${sumN}.`,
+        `מתקבל ${sumN}/${den}${sn !== sumN ? ` (ואחרי צמצום: ${sn}/${sd})` : ''}.`,
+      ],
+    };
+  }
+  const cases: { n1: number; d1: number; n2: number; d2: number; lcm: number }[] = [
+    { n1: 1, d1: 2, n2: 1, d2: 4, lcm: 4 },
+    { n1: 1, d1: 2, n2: 1, d2: 6, lcm: 6 },
+    { n1: 1, d1: 3, n2: 1, d2: 6, lcm: 6 },
+    { n1: 2, d1: 3, n2: 1, d2: 6, lcm: 6 },
+    { n1: 1, d1: 4, n2: 3, d2: 8, lcm: 8 },
+    { n1: 2, d1: 5, n2: 3, d2: 10, lcm: 10 },
+    { n1: 1, d1: 2, n2: 1, d2: 3, lcm: 6 },
+  ];
+  const c = pick(cases);
+  const e1 = c.n1 * (c.lcm / c.d1);
+  const e2 = c.n2 * (c.lcm / c.d2);
+  const sumN = e1 + e2;
+  const [sn, sd] = simplifyFrac(sumN, c.lcm);
+  const ans = `${sn}/${sd}`;
+  const raw = `${sumN}/${c.lcm}`;
+  const displayAns = raw;
+  return {
+    id: uid('m5fd'),
+    topicId: 'math-frac-addsub-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'fractions',
+    kind: 'multiple-choice',
+    subSkill: 'diff-den',
+    promptHe: 'מצאו מכנה משותף וחברו את השברים:',
+    stimulus: `${c.n1}/${c.d1} + ${c.n2}/${c.d2} = ?`,
+    stimulusDir: 'ltr',
+    options: shuffle(
+      Array.from(
+        new Set([
+          displayAns,
+          `${c.n1 + c.n2}/${c.d1 + c.d2}`,
+          `${sumN + 1}/${c.lcm}`,
+          `${Math.max(1, sumN - 1)}/${c.lcm}`,
+        ])
+      )
+    ),
+    correctAnswer: displayAns,
+    acceptedAnswers: [displayAns, ans],
+    hints: [
+      `המכנים שונים (${c.d1} ו-${c.d2}). מצאו מכנה משותף — למשל ${c.lcm}!`,
+      `הרחיבו: ${c.n1}/${c.d1} = ${e1}/${c.lcm} ו-${c.n2}/${c.d2} = ${e2}/${c.lcm}.`,
+    ],
+    explanationSteps: [
+      `מכנה משותף ל-${c.d1} ול-${c.d2} הוא ${c.lcm}.`,
+      `נרחיב: ${c.n1}/${c.d1} = ${e1}/${c.lcm}, ו-${c.n2}/${c.d2} = ${e2}/${c.lcm}.`,
+      `נחבר: ${e1}/${c.lcm} + ${e2}/${c.lcm} = ${sumN}/${c.lcm}${sn !== sumN ? ` (= ${ans})` : ''}.`,
+    ],
+  };
+}
+
+function genDecimals5(subSkill?: string): Question {
+  const mode = subSkill || pick(['add', 'numberline']);
+  if (mode === 'add') {
+    const a = randInt(12, 68) / 10;
+    const b = randInt(15, 45) / 100 + randInt(1, 3);
+    const ans = Number((a + b).toFixed(2));
+    return {
+      id: uid('m5dc'),
+      topicId: 'math-decimals-5',
+      subject: 'math',
+      grade: 5,
+      strand: 'fractions',
+      kind: 'numeric-input',
+      subSkill: 'add',
+      promptHe: 'חשבו את הסכום (זכרו ליישר נקודה מתחת לנקודה!):',
+      stimulus: `${a.toFixed(1)} + ${b.toFixed(2)} = ?`,
+      stimulusDir: 'ltr',
+      correctAnswer: String(ans),
+      acceptedAnswers: [ans.toFixed(2), String(ans)],
+      hints: [
+        `אפשר לכתוב את ${a.toFixed(1)} בתור ${a.toFixed(2)} (אפס בסוף לא משנה את הערך).`,
+        `חברו קודם שלמים (${Math.floor(a)} + ${Math.floor(b)}) ואחר כך את החלק שאחרי הנקודה.`,
+      ],
+      explanationSteps: [
+        `נכתוב ${a.toFixed(1)} כ-${a.toFixed(2)} ונחבר נקודה מתחת לנקודה.`,
+        `${a.toFixed(2)} + ${b.toFixed(2)} = ${ans.toFixed(2)}.`,
+      ],
+    };
+  }
+  const start = randInt(1, 5);
+  const tenths = randInt(2, 8);
+  const val = Number((start + tenths / 10).toFixed(1));
+  return {
+    id: uid('m5nl'),
+    topicId: 'math-decimals-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'fractions',
+    kind: 'multiple-choice',
+    subSkill: 'numberline',
+    promptHe: 'איזה מספר עשרוני מסומן בנקודה המודגשת על ציר המספרים?',
+    diagram: { type: 'number-line', data: { min: start, max: start + 1, value: val, steps: 10 } },
+    options: shuffle([
+      val.toFixed(1),
+      (start + ((tenths + 1) % 9 || 1) / 10).toFixed(1),
+      (start + Math.max(1, tenths - 1) / 10).toFixed(1),
+      `${start}.0${tenths}`,
+    ]),
+    correctAnswer: val.toFixed(1),
+    hints: [
+      `הקטע שבין ${start} ל-${start + 1} מחולק ל-10 קפיצות שוות — כל קפיצה היא עשירית (0.1).`,
+      `ספרו כמה קפיצות יש מ-${start} עד לנקודה המודגשת.`,
+    ],
+    explanationSteps: [
+      `כל שנתה קטנה על הציר היא 0.1.`,
+      `הנקודה נמצאת ${tenths} קפיצות מימין ל-${start}, ולכן הערך שלה הוא ${val.toFixed(1)}.`,
+    ],
+  };
+}
+
+function genFracMulDiv6(subSkill?: string): Question {
+  const mode = subSkill || pick(['mul', 'div']);
+  if (mode === 'mul') {
+    const n1 = randInt(1, 4);
+    const d1 = randInt(n1 + 1, 6);
+    const n2 = randInt(1, 4);
+    const d2 = randInt(n2 + 1, 7);
+    const [sn, sd] = simplifyFrac(n1 * n2, d1 * d2);
+    const ans = `${sn}/${sd}`;
+    const raw = `${n1 * n2}/${d1 * d2}`;
+    return {
+      id: uid('m6fm'),
+      topicId: 'math-frac-muldiv-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'fractions',
+      kind: 'multiple-choice',
+      subSkill: 'mul',
+      promptHe: 'חשבו את מכפלת השברים (וצמצמו במידת האפשר):',
+      stimulus: `(${n1}/${d1}) × (${n2}/${d2}) = ?`,
+      stimulusDir: 'ltr',
+      options: shuffle(
+        Array.from(
+          new Set([
+            ans,
+            `${n1 + n2}/${d1 + d2}`,
+            `${n1 * d2}/${d1 * n2}`,
+            `${sn + 1}/${sd + 1}`,
+          ])
+        )
+      ),
+      correctAnswer: ans,
+      acceptedAnswers: [ans, raw],
+      hints: [
+        'בכפל שברים: מונה × מונה ומכנה × מכנה!',
+        `קבלו ${n1 * n2}/${d1 * d2} ובדקו אם אפשר לצמצם.`,
+      ],
+      explanationSteps: [
+        `מונה × מונה: ${n1} × ${n2} = ${n1 * n2}.`,
+        `מכנה × מכנה: ${d1} × ${d2} = ${d1 * d2}.`,
+        `מתקבל ${raw}${raw !== ans ? `, ולאחר צמצום: ${ans}` : ''}.`,
+      ],
+    };
+  }
+  const cases = [
+    { n1: 3, d1: 4, n2: 1, d2: 2, ans: '3/2', he: '1.5 (או 3/2)' },
+    { n1: 2, d1: 3, n2: 1, d2: 3, ans: '2', he: '2' },
+    { n1: 4, d1: 5, n2: 2, d2: 5, ans: '2', he: '2' },
+    { n1: 3, d1: 5, n2: 3, d2: 10, ans: '2', he: '2' },
+    { n1: 1, d1: 2, n2: 1, d2: 4, ans: '2', he: '2' },
+    { n1: 3, d1: 4, n2: 1, d2: 4, ans: '3', he: '3' },
+  ];
+  const c = pick(cases);
+  return {
+    id: uid('m6fd'),
+    topicId: 'math-frac-muldiv-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'fractions',
+    kind: 'multiple-choice',
+    subSkill: 'div',
+    promptHe: 'חשבו את תרגיל חילוק השברים:',
+    stimulus: `(${c.n1}/${c.d1}) ÷ (${c.n2}/${c.d2}) = ?`,
+    stimulusDir: 'ltr',
+    options: shuffle(Array.from(new Set([c.he, '1/2', '3/4', '4', '1/4'])).slice(0, 4)),
+    correctAnswer: c.he,
+    hints: [
+      'זכרו: חילוק בשבר שווה לכפל בהופכי שלו!',
+      `הפכו את (${c.n2}/${c.d2}) ל-(${c.d2}/${c.n2}) וכפלו ב-(${c.n1}/${c.d1}).`,
+    ],
+    explanationSteps: [
+      `נהפוך את החילוק לכפל בהופכי: (${c.n1}/${c.d1}) × (${c.d2}/${c.n2}).`,
+      `נכפול מונים ומכנים: ${c.n1 * c.d2}/${c.d1 * c.n2} = ${c.he}.`,
+    ],
+  };
+}
+
+function genDecMulDiv6(subSkill?: string): Question {
+  const mode = subSkill || pick(['mul10', 'mul-dec', 'frac2dec']);
+  if (mode === 'mul10') {
+    const base = randInt(12, 95) / 10;
+    const isMul = Math.random() > 0.5;
+    const fac = pick([10, 100]);
+    const ans = isMul ? Number((base * fac).toFixed(2)) : Number((base / fac).toFixed(4));
+    return {
+      id: uid('m6dm'),
+      topicId: 'math-dec-muldiv-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'fractions',
+      kind: 'multiple-choice',
+      subSkill: 'mul10',
+      promptHe: 'חשבו באמצעות הזזת הנקודה העשרונית:',
+      stimulus: `${base} ${isMul ? '×' : '÷'} ${fac} = ?`,
+      stimulusDir: 'ltr',
+      options: shuffle([
+        String(ans),
+        String(Number((isMul ? base / fac : base * fac).toFixed(4))),
+        String(Number((isMul ? base * (fac === 10 ? 100 : 10) : base / (fac === 10 ? 100 : 10)).toFixed(4))),
+        String(Number((base + fac).toFixed(2))),
+      ]),
+      correctAnswer: String(ans),
+      hints: [
+        isMul ? 'בכפל המספר גדל — הנקודה זזה ימינה.' : 'בחילוק המספר קטן — הנקודה זזה שמאלה.',
+        `הזיזו את הנקודה ${fac === 10 ? 'מקום אחד' : 'שני מקומות'}.`,
+      ],
+      explanationSteps: [
+        `${isMul ? 'בכפל' : 'בחילוק'} ב-${fac} מזיזים את הנקודה ${fac === 10 ? 'צעד אחד' : 'שני צעדים'} ${isMul ? 'ימינה' : 'שמאלה'}.`,
+        `לכן התוצאה היא ${ans}.`,
+      ],
+    };
+  }
+  if (mode === 'mul-dec') {
+    const a = randInt(2, 9);
+    const b = randInt(2, 8);
+    const ans = Number(((a / 10) * (b / 10)).toFixed(2));
+    return {
+      id: uid('m6dd'),
+      topicId: 'math-dec-muldiv-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'fractions',
+      kind: 'multiple-choice',
+      subSkill: 'mul-dec',
+      promptHe: 'חשבו את המכפלה:',
+      stimulus: `0.${a} × 0.${b} = ?`,
+      stimulusDir: 'ltr',
+      options: shuffle(
+        Array.from(
+          new Set([
+            ans.toFixed(2),
+            ((a * b) / 10).toFixed(1),
+            String(a * b),
+            ((a + b) / 10).toFixed(1),
+          ])
+        )
+      ),
+      correctAnswer: ans.toFixed(2),
+      hints: [
+        `כפלו קודם בלי נקודות: ${a} × ${b} = ${a * b}.`,
+        'יש ספרה אחת אחרי הנקודה בכל מספר → סך הכול 2 ספרות אחרי הנקודה בתוצאה!',
+      ],
+      explanationSteps: [
+        `${a} × ${b} = ${a * b}.`,
+        `ממקמים 2 ספרות מימין לנקודה העשרונית ומקבלים ${ans.toFixed(2)}.`,
+      ],
+    };
+  }
+  const map: { f: string; d: string; hint: string }[] = [
+    { f: '3/4', d: '0.75', hint: 'רבע הוא 0.25, ולכן שלושה רבעים הם 3 × 0.25.' },
+    { f: '1/4', d: '0.25', hint: 'מחלקים 100 ב-4 ומקבלים 25 מאיות.' },
+    { f: '2/5', d: '0.4', hint: 'מרחיבים את 2/5 פי 2 ומקבלים 4/10!' },
+    { f: '3/5', d: '0.6', hint: 'מרחיבים את 3/5 פי 2 ומקבלים 6/10!' },
+    { f: '1/8', d: '0.125', hint: 'שמינית היא חצי מרבע (חצי מ-0.25)!' },
+  ];
+  const item = pick(map);
+  return {
+    id: uid('m6f2d'),
+    topicId: 'math-dec-muldiv-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'fractions',
+    kind: 'multiple-choice',
+    subSkill: 'frac2dec',
+    promptHe: `איזה מספר עשרוני שווה לשבר ${item.f}?`,
+    stimulus: `${item.f} = ?`,
+    stimulusDir: 'ltr',
+    options: shuffle(Array.from(new Set([item.d, '0.5', '0.34', '0.2', '0.8'])).slice(0, 4)),
+    correctAnswer: item.d,
+    hints: ['נסו להרחיב את המכנה ל-10, 100 או 1,000.', item.hint],
+    explanationSteps: [item.hint, `לכן ${item.f} = ${item.d}.`],
+  };
+}
+
+function genPercent6(subSkill?: string): Question {
+  const mode = subSkill || pick(['of-amount', 'discount']);
+  if (mode === 'of-amount') {
+    const pct = pick([10, 20, 25, 50, 75]);
+    const base = pick([40, 60, 80, 120, 200, 400]);
+    const ans = (base * pct) / 100;
+    return {
+      id: uid('m6pc'),
+      topicId: 'math-percent-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'fractions',
+      kind: 'numeric-input',
+      subSkill: 'of-amount',
+      promptHe: `כמה הם ${pct}% מתוך ${base}?`,
+      stimulus: `${pct}% × ${base} = ?`,
+      stimulusDir: 'ltr',
+      correctAnswer: String(ans),
+      hints: [
+        `${pct}% פירושו ${pct} חלקי 100 (כלומר ${pct === 50 ? 'חצי' : pct === 25 ? 'רבע' : pct === 10 ? 'עשירית' : pct === 20 ? 'חמישית' : 'שלושה רבעים'}).`,
+        `10% מתוך ${base} הם ${base / 10}. השתמשו בזה כדי למצוא ${pct}%!`,
+      ],
+      explanationSteps: [
+        `נחשב (${pct} ÷ 100) × ${base}.`,
+        `${base} ÷ 100 = ${base / 100}, כפול ${pct} שווה ${ans}.`,
+      ],
+    };
+  }
+  const price = pick([80, 100, 120, 160, 200]);
+  const pct = pick([10, 20, 25]);
+  const disc = (price * pct) / 100;
+  const finalPrice = price - disc;
+  return {
+    id: uid('m6ds'),
+    topicId: 'math-percent-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'fractions',
+    kind: 'numeric-input',
+    subSkill: 'discount',
+    promptHe: `ספר קודש יפה עולה ${price} ₪. לכבוד שבוע הספר יש עליו ${pct}% הנחה. כמה שקלים נשלם אחרי ההנחה?`,
+    correctAnswer: String(finalPrice),
+    hints: [
+      `שלב ראשון: מצאו כמה שקלים היא ההנחה (${pct}% מתוך ${price}).`,
+      `ההנחה היא ${disc} ₪. אל תשכחו לחסר אותה מהמחיר המקורי!`,
+    ],
+    explanationSteps: [
+      `סכום ההנחה: ${pct}% מתוך ${price} = ${disc} ₪.`,
+      `המחיר הסופי לתשלום: ${price} - ${disc} = ${finalPrice} ₪.`,
+    ],
+  };
+}
+
+function genRatio6(subSkill?: string): Question {
+  const r1 = randInt(2, 4);
+  const r2 = randInt(3, 5);
+  const unit = randInt(3, 8);
+  const total = (r1 + r2) * unit;
+  const part1 = r1 * unit;
+  return {
+    id: uid('m6rt'),
+    topicId: 'math-ratio-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'fractions',
+    kind: 'numeric-input',
+    subSkill: subSkill || 'share',
+    promptHe: `לקראת שבת הכינו ${total} לחמניות שומשום ופרג ביחס של ${r1}:${r2} (שומשום לפרג). כמה לחמניות שומשום הכינו?`,
+    correctAnswer: String(part1),
+    hints: [
+      `חברו את חלקי היחס: ${r1} + ${r2} = ${r1 + r2} חלקים שווים.`,
+      `חלקו את ${total} ב-${r1 + r2} כדי למצוא כמה יש בכל חלק אחד (${unit}), ואז כפלו ב-${r1}!`,
+    ],
+    explanationSteps: [
+      `סך כל חלקי היחס: ${r1} + ${r2} = ${r1 + r2}.`,
+      `ערך של חלק אחד: ${total} ÷ ${r1 + r2} = ${unit}.`,
+      `מספר לחמניות השומשום (${r1} חלקים): ${r1} × ${unit} = ${part1}.`,
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// STRAND 3: GEOMETRY & MEASUREMENT (with SVG Diagrams!)
+// ---------------------------------------------------------------------------
+
+function genGeoShapes3(subSkill?: string): Question {
+  const mode = subSkill || pick(['symmetry', 'polygon']);
+  if (mode === 'symmetry') {
+    const shapes: { shape: string; label: string; axes: number }[] = [
+      { shape: 'square', label: 'ריבוע', axes: 4 },
+      { shape: 'rectangle', label: 'מלבן (שאינו ריבוע)', axes: 2 },
+      { shape: 'equilateral-triangle', label: 'משולש שווה-צלעות', axes: 3 },
+      { shape: 'isosceles-triangle', label: 'משולש שווה-שוקיים (שאינו שווה-צלעות)', axes: 1 },
+    ];
+    const item = pick(shapes);
+    return {
+      id: uid('g3sy'),
+      topicId: 'geo-shapes-3',
+      subject: 'math',
+      grade: 3,
+      strand: 'geometry',
+      kind: 'multiple-choice',
+      subSkill: 'symmetry',
+      promptHe: `כמה צירי סימטריה שיקופית יש לצורה: ${item.label}?`,
+      diagram: { type: 'symmetry', data: { shape: item.shape } },
+      options: ['1', '2', '3', '4'],
+      correctAnswer: String(item.axes),
+      hints: [
+        'דמיינו שאנחנו מקפלים את הצורה לשני חצאים שמתלכדים בדיוק!',
+        'בדקו קיפול לאורך, לרוחב, וגם באלכסונים אם מתאים.',
+      ],
+      explanationSteps: [`ל${item.label} יש בדיוק ${item.axes} צירי סימטריה שיקופית.`],
+    };
+  }
+  const polys = [
+    { name: 'מחומש', sides: 5 },
+    { name: 'משושה', sides: 6 },
+    { name: 'מתומן', sides: 8 },
+  ];
+  const p = pick(polys);
+  return {
+    id: uid('g3pl'),
+    topicId: 'geo-shapes-3',
+    subject: 'math',
+    grade: 3,
+    strand: 'geometry',
+    kind: 'multiple-choice',
+    subSkill: 'polygon',
+    promptHe: `כמה צלעות יש למצולע שנקרא "${p.name}"?`,
+    options: ['4', '5', '6', '8'],
+    correctAnswer: String(p.sides),
+    hints: [
+      'הקשיבו לשם בעברית — השם מרמז על המספר!',
+      `מחומש = 5, משושה = 6, מתומן = 8.`,
+    ],
+    explanationSteps: [`ל${p.name} יש ${p.sides} צלעות ו-${p.sides} קודקודים.`],
+  };
+}
+
+function genGeoAngles4(subSkill?: string): Question {
+  const mode = subSkill || pick(['classify', 'supplement']);
+  if (mode === 'classify') {
+    const cases = [
+      { deg: pick([35, 45, 60, 75]), kind: 'זווית חדה' },
+      { deg: 90, kind: 'זווית ישרה' },
+      { deg: pick([110, 125, 140, 155]), kind: 'זווית קהה' },
+      { deg: 180, kind: 'זווית שטוחה' },
+    ];
+    const c = pick(cases);
+    return {
+      id: uid('g4an'),
+      topicId: 'geo-angles-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'geometry',
+      kind: 'multiple-choice',
+      subSkill: 'classify',
+      promptHe: `הסתכלו על הזווית שגודלה ${c.deg}° במד-הזווית. איזה סוג זווית זו?`,
+      diagram: { type: 'angle-protractor', data: { degrees: c.deg } },
+      options: ['זווית חדה', 'זווית ישרה', 'זווית קהה', 'זווית שטוחה'],
+      correctAnswer: c.kind,
+      hints: [
+        'זווית ישרה היא בדיוק 90° (כמו פינה של מחברת).',
+        'קטנה מ-90° = חדה | גדולה מ-90° וקטנה מ-180° = קהה | 180° = שטוחה.',
+      ],
+      explanationSteps: [
+        `גודל הזווית הוא ${c.deg}°.`,
+        `לכן היא ${c.kind}!`,
+      ],
+    };
+  }
+  const a = pick([40, 55, 65, 70, 115, 130]);
+  const ans = 180 - a;
+  return {
+    id: uid('g4sp'),
+    topicId: 'geo-angles-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'geometry',
+    kind: 'numeric-input',
+    subSkill: 'supplement',
+    promptHe: `שתי זוויות צמודות מונחות יחד על קו ישר (180°). אם אחת מהן היא ${a}°, מהו גודל הזווית השנייה במעלות?`,
+    diagram: { type: 'angle-protractor', data: { degrees: a, showSupplement: true } },
+    correctAnswer: String(ans),
+    hints: [
+      'זווית שטוחה (קו ישר) שווה תמיד ל-180°.',
+      `חסרו ${a} מתוך 180!`,
+    ],
+    explanationSteps: [
+      `סכום זוויות צמודות על קו ישר הוא 180°.`,
+      `180° - ${a}° = ${ans}°.`,
+    ],
+  };
+}
+
+function genGeoRectArea4(subSkill?: string): Question {
+  const mode = subSkill || pick(['area', 'perimeter']);
+  const w = randInt(4, 9);
+  const h = randInt(3, 7);
+  if (mode === 'area') {
+    const ans = w * h;
+    return {
+      id: uid('g4ar'),
+      topicId: 'geo-rect-area-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'area',
+      promptHe: `משפחה בונה סוכה מלבנית שאורכה ${w} מטרים ורוחבה ${h} מטרים. מהו שטח רצפת הסוכה במ״ר?`,
+      diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳' } },
+      correctAnswer: String(ans),
+      hints: [
+        'שטח מלבן = אורך × רוחב (כמה משבצות ריבועיות יש בפנים).',
+        `חשבו: ${w} × ${h}.`,
+      ],
+      explanationSteps: [
+        `נוסחת שטח מלבן: אורך × רוחב.`,
+        `${w} × ${h} = ${ans} מ"ר.`,
+      ],
+    };
+  }
+  const ans = 2 * (w + h);
+  return {
+    id: uid('g4pr'),
+    topicId: 'geo-rect-area-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'geometry',
+    kind: 'numeric-input',
+    subSkill: 'perimeter',
+    promptHe: `רוצים לתלות שרשרת קישוטים סביב כל דפנות הסוכה המלבנית (${w} מ׳ על ${h} מ׳). מהו היקף הסוכה במטרים?`,
+    diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳', highlightPerimeter: true } },
+    correctAnswer: String(ans),
+    hints: [
+      'היקף הוא סכום כל 4 הצלעות מסביב (לא רק 2 צלעות!).',
+      `חברו: ${w} + ${h} + ${w} + ${h}.`,
+    ],
+    explanationSteps: [
+      `במלבן יש זוג צלעות באורך ${w} וזוג צלעות באורך ${h}.`,
+      `ההיקף: 2 × (${w} + ${h}) = 2 × ${w + h} = ${ans} מטרים.`,
+    ],
+  };
+}
+
+function genGeoTriangles5(subSkill?: string): Question {
+  const mode = subSkill || pick(['angles', 'area']);
+  if (mode === 'angles') {
+    const a = pick([40, 45, 50, 55, 60, 70]);
+    const b = pick([45, 50, 60, 65, 75]);
+    const ans = 180 - a - b;
+    return {
+      id: uid('g5ta'),
+      topicId: 'geo-triangles-5',
+      subject: 'math',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'angles',
+      promptHe: `במשולש שלפניכם שתי זוויות הן ${a}° ו-${b}°. מהו גודל הזווית השלישית במעלות?`,
+      diagram: { type: 'triangle', data: { mode: 'angles', a, b } },
+      correctAnswer: String(ans),
+      hints: [
+        'סכום שלוש הזוויות בכל משולש הוא תמיד 180°!',
+        `חברו קודם ${a} + ${b} = ${a + b}, ואז חסרו מ-180.`,
+      ],
+      explanationSteps: [
+        `סכום הזוויות במשולש = 180°.`,
+        `${a}° + ${b}° = ${a + b}°.`,
+        `הזווית השלישית: 180° - ${a + b}° = ${ans}°.`,
+      ],
+    };
+  }
+  const base = pick([6, 8, 10, 12, 14]);
+  const height = randInt(4, 9);
+  const ans = (base * height) / 2;
+  return {
+    id: uid('g5tr'),
+    topicId: 'geo-triangles-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'geometry',
+    kind: 'numeric-input',
+    subSkill: 'area',
+    promptHe: `חשבו את שטח המשולש (בסיס ${base} ס״מ וגובה ${height} ס״מ):`,
+    diagram: { type: 'triangle', data: { mode: 'area', base, height } },
+    correctAnswer: String(ans),
+    hints: [
+      'נוסחת שטח משולש: (בסיס × גובה) חלקי 2.',
+      `חשבו קודם ${base} × ${height} = ${base * height}, ואל תשכחו לחלק ב-2!`,
+    ],
+    explanationSteps: [
+      `שטח משולש = (בסיס × גובה) ÷ 2.`,
+      `(${base} × ${height}) ÷ 2 = ${base * height} ÷ 2 = ${ans} סמ"ר.`,
+    ],
+  };
+}
+
+function genGeoQuads5(subSkill?: string): Question {
+  const mode = subSkill || pick(['parallelogram-area', 'properties']);
+  if (mode === 'parallelogram-area') {
+    const base = randInt(6, 13);
+    const height = randInt(4, 8);
+    const side = height + randInt(1, 3);
+    const ans = base * height;
+    return {
+      id: uid('g5qa'),
+      topicId: 'geo-quads-5',
+      subject: 'math',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'parallelogram-area',
+      promptHe: `מהו שטח המקבילית שלפניכם בסמ״ר? (שימו לב: כופלים צלע בגובה המאונך לה!)`,
+      diagram: { type: 'quadrilateral', data: { shape: 'parallelogram', base, height, side } },
+      correctAnswer: String(ans),
+      hints: [
+        `בשטח מקבילית משתמשים בגובה המאונך (${height} ס"מ), ולא בצלע האלכסונית (${side} ס"מ)!`,
+        `חשבו: ${base} × ${height}.`,
+      ],
+      explanationSteps: [
+        `שטח מקבילית = בסיס × גובה (ללא חלוקה ב-2).`,
+        `${base} × ${height} = ${ans} סמ"ר.`,
+      ],
+    };
+  }
+  const items = [
+    {
+      q: 'איזה מרובע מאופיין בכך שכל 4 צלעותיו שוות באורכן, אך זוויותיו אינן חייבות להיות ישרות?',
+      ans: 'מעוין',
+      opts: ['מעוין', 'טרפז', 'מלבן', 'מקבילית כללית'],
+      exp: 'במעוין כל 4 הצלעות שוות באורכן (ריבוע הוא מקרה פרטי של מעוין עם זוויות ישרות).',
+    },
+    {
+      q: 'מהו סכום כל 4 הזוויות הפנימיות בכל מרובע (מלבן, טרפז, דלתון או מקבילית)?',
+      ans: '360°',
+      opts: ['180°', '270°', '360°', '400°'],
+      exp: 'כל מרובע מתחלק על ידי אלכסון ל-2 משולשים: 180° + 180° = 360°.',
+    },
+  ];
+  const item = pick(items);
+  return {
+    id: uid('g5qp'),
+    topicId: 'geo-quads-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'geometry',
+    kind: 'multiple-choice',
+    subSkill: 'properties',
+    promptHe: item.q,
+    options: shuffle(item.opts),
+    correctAnswer: item.ans,
+    hints: ['היזכרו בתכונות הצלעות והזוויות של משפחת המרובעים.', 'אפשר להציץ בדף הסיכום בכל עת!'],
+    explanationSteps: [item.exp],
+  };
+}
+
+function genGeoUnits5(subSkill?: string): Question {
+  const cases = [
+    {
+      q: 'כמה סנטימטרים יש ב-3.5 מטרים?',
+      ans: '350',
+      opts: ['35', '350', '3,500', '305'],
+      h1: 'בכל 1 מטר יש 100 ס"מ.',
+      h2: 'כפלו 3.5 × 100!',
+      exp: '1 מטר = 100 ס"מ → 3.5 × 100 = 350 ס"מ.',
+    },
+    {
+      q: 'לטיול משפחתי לקחו 2.4 קילוגרם תפוחים. כמה גרמים זה?',
+      ans: '2,400',
+      opts: ['240', '2,400', '24,000', '204'],
+      h1: 'בכל 1 ק"ג יש 1,000 גרם.',
+      h2: 'כפלו 2.4 × 1,000!',
+      exp: '1 ק"ג = 1,000 גרם → 2.4 × 1,000 = 2,400 גרם.',
+    },
+    {
+      q: 'שיעור תורה ואנגלית נמשך יחד שעה ו-35 דקות. כמה דקות זה בסך הכול?',
+      ans: '95',
+      opts: ['75', '85', '95', '135'],
+      h1: 'בשעה אחת יש 60 דקות (לא 100!).',
+      h2: 'חברו 60 + 35.',
+      exp: '1 שעה = 60 דקות → 60 + 35 = 95 דקות.',
+    },
+    {
+      q: 'בבקבוק מיץ ענבים לקידוש יש 1,500 מ״ל. כמה ליטרים יש בבקבוק?',
+      ans: '1.5',
+      opts: ['0.15', '1.5', '15', '150'],
+      h1: 'בכל 1 ליטר יש 1,000 מ"ל.',
+      h2: 'חלקו 1,500 ב-1,000.',
+      exp: '1,500 ÷ 1,000 = 1.5 ליטר.',
+    },
+  ];
+  const c = pick(cases);
+  return {
+    id: uid('g5un'),
+    topicId: 'geo-units-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'geometry',
+    kind: 'multiple-choice',
+    subSkill: subSkill || 'convert',
+    promptHe: c.q,
+    options: shuffle(c.opts),
+    correctAnswer: c.ans,
+    hints: [c.h1, c.h2],
+    explanationSteps: [c.exp],
+  };
+}
+
+function genGeoCircle6(subSkill?: string): Question {
+  const mode = subSkill || pick(['circumference', 'area']);
+  const r = pick([3, 4, 5, 6, 10]);
+  if (mode === 'circumference') {
+    const d = r * 2;
+    const ans = Number((d * 3.14).toFixed(2));
+    return {
+      id: uid('g6cc'),
+      topicId: 'geo-circle-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'geometry',
+      kind: 'multiple-choice',
+      subSkill: 'circumference',
+      promptHe: `חשבו את היקף המעגל שרדיוסו r = ${r} ס״מ (השתמשו ב-π ≈ 3.14):`,
+      diagram: { type: 'circle', data: { radius: r } },
+      options: shuffle([
+        `${ans} ס"מ`,
+        `${Number((r * 3.14).toFixed(2))} ס"מ`,
+        `${Number((r * r * 3.14).toFixed(2))} ס"מ`,
+        `${d * 3} ס"מ`,
+      ]),
+      correctAnswer: `${ans} ס"מ`,
+      hints: [
+        `קודם מצאו את הקוטר: d = 2 × r = ${d} ס"מ.`,
+        `היקף המעגל = קוטר × 3.14 → ${d} × 3.14.`,
+      ],
+      explanationSteps: [
+        `קוטר המעגל: d = 2 × ${r} = ${d} ס"מ.`,
+        `היקף המעגל: ${d} × 3.14 = ${ans} ס"מ.`,
+      ],
+    };
+  }
+  const ans = Number((r * r * 3.14).toFixed(2));
+  return {
+    id: uid('g6ca'),
+    topicId: 'geo-circle-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'geometry',
+    kind: 'multiple-choice',
+    subSkill: 'area',
+    promptHe: `חשבו את שטח העיגול שרדיוסו r = ${r} ס״מ (π ≈ 3.14):`,
+    diagram: { type: 'circle', data: { radius: r, shadeArea: true } },
+    options: shuffle([
+      `${ans} סמ"ר`,
+      `${Number((2 * r * 3.14).toFixed(2))} סמ"ר`,
+      `${Number((r * 3.14).toFixed(2))} סמ"ר`,
+      `${r * r} סמ"ר`,
+    ]),
+    correctAnswer: `${ans} סמ"ר`,
+    hints: [
+      'נוסחת שטח עיגול: r × r × π (רדיוס בריבוע כפול 3.14).',
+      `חשבו קודם ${r} × ${r} = ${r * r}, ואז כפלו ב-3.14.`,
+    ],
+    explanationSteps: [
+      `שטח עיגול = r² × π.`,
+      `${r} × ${r} × 3.14 = ${r * r} × 3.14 = ${ans} סמ"ר.`,
+    ],
+  };
+}
+
+function genGeoSolids6(subSkill?: string): Question {
+  const l = randInt(4, 8);
+  const w = randInt(3, 6);
+  const h = randInt(2, 5);
+  const vol = l * w * h;
+  return {
+    id: uid('g6sl'),
+    topicId: 'geo-solids-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'geometry',
+    kind: 'numeric-input',
+    subSkill: subSkill || 'volume',
+    promptHe: `חשבו את נפח התיבה שלפניכם בסמ״ק (אורך ${l}, רוחב ${w}, גובה ${h} ס״מ):`,
+    diagram: { type: 'solid-prism', data: { l, w, h } },
+    correctAnswer: String(vol),
+    hints: [
+      'נפח תיבה = אורך × רוחב × גובה.',
+      `חשבו קודם את שטח הבסיס (${l} × ${w} = ${l * w}) וכפלו בגובה (${h}).`,
+    ],
+    explanationSteps: [
+      `שטח הבסיס: ${l} × ${w} = ${l * w} סמ"ר.`,
+      `נפח התיבה: ${l * w} × ${h} = ${vol} סמ"ק.`,
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// STRAND 4: WORD PROBLEMS, STATS & GRADE 7 ENRICHMENT
+// ---------------------------------------------------------------------------
+
+function genWord4(subSkill?: string): Question {
+  const mode = subSkill || pick(['mishloach', 'trip']);
+  if (mode === 'mishloach') {
+    const boxes = randInt(4, 8);
+    const perBox = randInt(5, 9);
+    const extra = randInt(3, 12);
+    const ans = boxes * perBox + extra;
+    return {
+      id: uid('m4w1'),
+      topicId: 'math-word-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'reasoning',
+      kind: 'numeric-input',
+      subSkill: 'mishloach',
+      promptHe: `לכבוד פורים הכינו בכיתה ${boxes} סלסילות למשלוח מנות. בכל סלסילה שמו ${perBox} אוזני המן, ועוד ${extra} אוזני המן נשארו על המגש לכיבוד הכיתה. כמה אוזני המן היו בסך הכול?`,
+      correctAnswer: String(ans),
+      hints: [
+        `שלב 1: מצאו כמה אוזני המן יש בתוך כל הסלסילות (${boxes} × ${perBox}).`,
+        `שלב 2: הוסיפו את ${extra} אוזני ההמן שעל המגש.`,
+      ],
+      explanationSteps: [
+        `בסלסילות: ${boxes} × ${perBox} = ${boxes * perBox} אוזני המן.`,
+        `נוסיף את מה שעל המגש: ${boxes * perBox} + ${extra} = ${ans} אוזני המן בסך הכול.`,
+      ],
+    };
+  }
+  const total = randInt(60, 120);
+  const price = randInt(12, 22);
+  const qty = randInt(2, 4);
+  const spent = price * qty;
+  const start = spent + randInt(15, 45);
+  const ans = start - spent;
+  void total;
+  return {
+    id: uid('m4w2'),
+    topicId: 'math-word-4',
+    subject: 'math',
+    grade: 4,
+    strand: 'reasoning',
+    kind: 'numeric-input',
+    subSkill: 'trip',
+    promptHe: `אבא נתן ${start} ₪ לקניית ספרים ומחברות. קנו ${qty} מחברות יפות במחיר ${price} ₪ לכל מחברת. כמה שקלים עודף נשארו?`,
+    correctAnswer: String(ans),
+    hints: [
+      `שלב 1: חשבו כמה עלו כל המחברות יחד (${qty} × ${price}).`,
+      `שלב 2: חסרו את סכום הקנייה (${spent} ₪) מתוך ${start} ₪.`,
+    ],
+    explanationSteps: [
+      `מחיר ${qty} מחברות: ${qty} × ${price} = ${spent} ₪.`,
+      `העודף שנשאר: ${start} - ${spent} = ${ans} ₪.`,
+    ],
+  };
+}
+
+function genStats5(subSkill?: string): Question {
+  const avg = randInt(6, 12);
+  const d1 = randInt(1, 3);
+  const d2 = randInt(1, 3);
+  const vals = [avg - d1, avg + d2, avg + d1 - d2, avg];
+  const labels = ['א׳', 'ב׳', 'ג׳', 'ד׳'];
+  const sum = vals.reduce((a, b) => a + b, 0);
+  return {
+    id: uid('m5st'),
+    topicId: 'math-stats-5',
+    subject: 'math',
+    grade: 5,
+    strand: 'reasoning',
+    kind: 'numeric-input',
+    subSkill: subSkill || 'average',
+    promptHe: 'הגרף מציג כמה פרקים או עמודים נקראו בארבעה ימים. מהו הממוצע היומי?',
+    diagram: { type: 'bar-chart', data: { labels, values: vals, title: 'עמודים ביום' } },
+    correctAnswer: String(avg),
+    hints: [
+      'ממוצע = סכום כל הנתונים חלקי מספר הנתונים (4 ימים).',
+      `חברו את ארבע העמודות: ${vals.join(' + ')} = ${sum}, ואז חלקו ב-4.`,
+    ],
+    explanationSteps: [
+      `סכום הנתונים: ${vals.join(' + ')} = ${sum}.`,
+      `מחלקים במספר הימים (4): ${sum} ÷ 4 = ${avg}.`,
+    ],
+  };
+}
+
+function genWord6(subSkill?: string): Question {
+  const mode = subSkill || pick(['frac-of', 'speed']);
+  if (mode === 'frac-of') {
+    const den = pick([4, 5, 6, 8]);
+    const num = randInt(2, den - 1);
+    const mult = randInt(4, 12);
+    const total = den * mult;
+    const ans = num * mult;
+    return {
+      id: uid('m6w1'),
+      topicId: 'math-word-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'reasoning',
+      kind: 'numeric-input',
+      subSkill: 'frac-of',
+      promptHe: `לטיול השנתי לירושלים יצאו ${total} תלמידים. ${num}/${den} מהתלמידים בחרו במסלול עיר דוד. כמה תלמידים בחרו במסלול עיר דוד?`,
+      correctAnswer: String(ans),
+      hints: [
+        `כדי למצוא ${num}/${den} מתוך ${total}, חלקו קודם במכנה (${total} ÷ ${den} = ${mult}).`,
+        `עכשיו כפלו במונה: ${mult} × ${num}!`,
+      ],
+      explanationSteps: [
+        `חלק אחד (1/${den}) מתוך ${total}: ${total} ÷ ${den} = ${mult} תלמידים.`,
+        `${num} חלקים (${num}/${den}): ${mult} × ${num} = ${ans} תלמידים.`,
+      ],
+    };
+  }
+  const speed = pick([50, 60, 70, 80]);
+  const hours = pick([2, 3, 4]);
+  const dist = speed * hours;
+  return {
+    id: uid('m6w2'),
+    topicId: 'math-word-6',
+    subject: 'math',
+    grade: 6,
+    strand: 'reasoning',
+    kind: 'numeric-input',
+    subSkill: 'speed',
+    promptHe: `אוטובוס נסע ממרכז הארץ לצפון במהירות קבועה של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שעבר האוטובוס בקילומטרים?`,
+    correctAnswer: String(dist),
+    hints: [
+      'נוסחת תנועה: דרך = מהירות × זמן.',
+      `בכל שעה האוטובוס עובר ${speed} ק"מ, והוא נסע ${hours} שעות.`,
+    ],
+    explanationSteps: [`דרך = מהירות × זמן = ${speed} × ${hours} = ${dist} ק"מ.`],
+  };
+}
+
+function genEnrich7(subSkill?: string): Question {
+  const mode = subSkill || pick(['equation', 'negatives']);
+  if (mode === 'equation') {
+    const coef = randInt(2, 6);
+    const x = randInt(3, 12);
+    const add = randInt(4, 15);
+    const rhs = coef * x + add;
+    return {
+      id: uid('m7eq'),
+      topicId: 'math-enrich-7',
+      subject: 'math',
+      grade: 7,
+      strand: 'reasoning',
+      kind: 'numeric-input',
+      subSkill: 'equation',
+      promptHe: 'אתגר כיתה ז׳ — מצאו את ערך הנעלם x במשוואה:',
+      stimulus: `${coef}x + ${add} = ${rhs}`,
+      stimulusDir: 'ltr',
+      correctAnswer: String(x),
+      hints: [
+        `הפחיתו ${add} משני צדי המשוואה: ${coef}x = ${rhs} - ${add} = ${rhs - add}.`,
+        `עכשיו חלקו את ${rhs - add} ב-${coef} כדי למצוא את x!`,
+      ],
+      explanationSteps: [
+        `נחסר ${add} משני הצדדים: ${coef}x = ${rhs - add}.`,
+        `נחלק ב-${coef}: x = ${rhs - add} ÷ ${coef} = ${x}.`,
+        `בדיקה: ${coef} × ${x} + ${add} = ${rhs} ✓`,
+      ],
+    };
+  }
+  const a = randInt(-8, -2);
+  const b = randInt(5, 13);
+  const ans = a + b;
+  return {
+    id: uid('m7ng'),
+    topicId: 'math-enrich-7',
+    subject: 'math',
+    grade: 7,
+    strand: 'reasoning',
+    kind: 'multiple-choice',
+    subSkill: 'negatives',
+    promptHe: `בחרמון הייתה הטמפרטורה בלילה ${a}°C, ובבוקר עלתה ב-${b} מעלות. מהי הטמפרטורה בבוקר?`,
+    stimulus: `(${a}) + ${b} = ?`,
+    stimulusDir: 'ltr',
+    diagram: { type: 'number-line', data: { min: -10, max: 10, value: a, steps: 20 } },
+    options: makeSignedOptions(ans, [-2, 2, -(a + b) - 2, a - b]),
+    correctAnswer: String(ans),
+    hints: [
+      `התחילו מ-${a} על ציר המספרים והתקדמו ${b} צעדים ימינה (למעלה).`,
+      `עד 0 צריך ${Math.abs(a)} צעדים — כמה צעדים נשארו מעל 0?`,
+    ],
+    explanationSteps: [
+      `מ-${a} עד 0 עולים ${Math.abs(a)} מעלות.`,
+      `נשארו עוד ${b} - ${Math.abs(a)} = ${ans} מעלות מעל האפס, ולכן התוצאה היא ${ans}°C.`,
+    ],
+  };
+}
+
+/** Generate a math question for a given grade & strand (used by Adaptive Diagnostic) */
+export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Question {
+  const map: Record<string, Record<GradeLevel, string>> = {
+    numbers: {
+      2: 'math-add-sub-2',
+      3: 'math-mul-div-3',
+      4: 'math-order-ops-4',
+      5: 'math-divisibility-5',
+      6: 'math-powers-6',
+      7: 'math-enrich-7',
+    },
+    fractions: {
+      2: 'math-add-sub-2',
+      3: 'math-frac-intro-4',
+      4: 'math-frac-intro-4',
+      5: 'math-frac-addsub-5',
+      6: 'math-percent-6',
+      7: 'math-ratio-6',
+    },
+    geometry: {
+      2: 'geo-shapes-3',
+      3: 'geo-shapes-3',
+      4: 'geo-rect-area-4',
+      5: 'geo-triangles-5',
+      6: 'geo-circle-6',
+      7: 'geo-solids-6',
+    },
+    reasoning: {
+      2: 'math-add-sub-2',
+      3: 'math-mul-div-3',
+      4: 'math-word-4',
+      5: 'math-stats-5',
+      6: 'math-word-6',
+      7: 'math-enrich-7',
+    },
+  };
+  const topicId = map[strand]?.[grade] || 'math-order-ops-4';
+  const q = generateMathQuestion(topicId);
+  return { ...q, grade, strand };
+}

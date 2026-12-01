@@ -1,0 +1,64 @@
+import React from 'react';
+import { SHOP_FRAMES } from '../data/shopItems';
+
+interface AvatarProps {
+  avatarId: string;
+  frameId?: string;
+  size?: number;
+  alt?: string;
+}
+
+const SVG_AVATARS: Record<string, { bg: string; emoji: string; accent: string }> = {
+  owl: { bg: 'linear-gradient(135deg, #255C7A, #3C8AA6)', emoji: '🦉', accent: '#F4C860' },
+  lion: { bg: 'linear-gradient(135deg, #C77A28, #E8A644)', emoji: '🦁', accent: '#FFF2CC' },
+  deer: { bg: 'linear-gradient(135deg, #3D7A5A, #62A67C)', emoji: '🦌', accent: '#E8F7EE' },
+  rocket: { bg: 'linear-gradient(135deg, #1B3E68, #286B9E)', emoji: '🚀', accent: '#FFD166' },
+  butterfly: { bg: 'linear-gradient(135deg, #2F8A7B, #59B59F)', emoji: '🦋', accent: '#FFE6B5' },
+  dolphin: { bg: 'linear-gradient(135deg, #12718C, #3CA5BE)', emoji: '🐬', accent: '#DFF7FF' },
+  eagle: { bg: 'linear-gradient(135deg, #546A7B, #7B95A8)', emoji: '🦅', accent: '#FDE8B0' },
+  compass: { bg: 'linear-gradient(135deg, #1F5178, #B88628)', emoji: '🧭', accent: '#FFF3D0' },
+  'olive-dove': { bg: 'linear-gradient(135deg, #3C7C5C, #7AB38A)', emoji: '🕊️', accent: '#F4FAEE' },
+  planet: { bg: 'linear-gradient(135deg, #1A3A5C, #2F7D8C)', emoji: '🪐', accent: '#F4C96B' },
+  fox: { bg: 'linear-gradient(135deg, #B85A34, #DE844A)', emoji: '🦊', accent: '#FFF0DF' },
+  lantern: { bg: 'linear-gradient(135deg, #164C6E, #D99226)', emoji: '🏮', accent: '#FFF2C2' },
+};
+
+export const ChildAvatar: React.FC<AvatarProps> = ({ avatarId, frameId = 'frame-classic', size = 72, alt = '' }) => {
+  const frame = SHOP_FRAMES.find((f) => f.id === frameId) || SHOP_FRAMES[0];
+
+  const baseStyle: React.CSSProperties = {
+    width: size,
+    height: size,
+    borderRadius: '50%',
+    border: frame.borderStyle,
+    overflow: 'hidden',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    boxShadow: '0 6px 18px rgba(15, 35, 55, 0.14)',
+    background: '#EEF4F9',
+  };
+
+  if (avatarId === 'portrait-eliav' || avatarId === 'portrait-hodaya') {
+    const src = avatarId === 'portrait-eliav' ? './assets/avatar-eliav.jpg' : './assets/avatar-hodaya.jpg';
+    return (
+      <div style={baseStyle} className="avatar-ring">
+        <img
+          src={src}
+          alt={alt || avatarId}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      </div>
+    );
+  }
+
+  const iconDef = SVG_AVATARS[avatarId] || SVG_AVATARS.owl;
+  return (
+    <div style={{ ...baseStyle, background: iconDef.bg }} className="avatar-ring" aria-label={alt || avatarId}>
+      <span style={{ fontSize: Math.round(size * 0.54), lineHeight: 1, filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.18))' }}>
+        {iconDef.emoji}
+      </span>
+    </div>
+  );
+};

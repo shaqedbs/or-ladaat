@@ -1,0 +1,169 @@
+import React from 'react';
+import { Cloud, CloudOff, Download, Lock, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import type { AppState, ChildId, SyncStatus } from '../types';
+import { daysUntil, getChildRank, getDailyQuote, gradeLabel } from '../utils/hebrew';
+import { ChildAvatar } from './Avatars';
+
+interface ProfilePickerProps {
+  state: AppState;
+  syncStatus: SyncStatus;
+  canInstallPwa: boolean;
+  onSelectChild: (id: ChildId) => void;
+  onOpenParent: () => void;
+  onToggleSound: () => void;
+  onTriggerSync: () => void;
+  onInstallPwa: () => void;
+}
+
+export const ProfilePicker: React.FC<ProfilePickerProps> = ({
+  state,
+  syncStatus,
+  canInstallPwa,
+  onSelectChild,
+  onOpenParent,
+  onToggleSound,
+  onTriggerSync,
+  onInstallPwa,
+}) => {
+  const quote = getDailyQuote();
+  const children: ChildId[] = ['eliav', 'hodaya'];
+
+  const renderSyncBadge = () => {
+    if (syncStatus === 'syncing') {
+      return (
+        <span className="sync-pill syncing">
+          <RefreshCw size={14} className="spin" /> מסנכרן...
+        </span>
+      );
+    }
+    if (syncStatus === 'synced') {
+      return (
+        <button type="button" className="sync-pill synced" onClick={onTriggerSync} title="סנכרן עכשיו">
+          <Cloud size={14} /> מסונכרן לענן ✓
+        </button>
+      );
+    }
+    if (syncStatus === 'offline') {
+      return (
+        <span className="sync-pill offline">
+          <CloudOff size={14} /> מצב אופליין (יישמר בחיבור)
+        </span>
+      );
+    }
+    if (syncStatus === 'error') {
+      return (
+        <button type="button" className="sync-pill error" onClick={onOpenParent}>
+          <CloudOff size={14} /> שגיאת סנכרון — בדקו בהורים
+        </button>
+      );
+    }
+    return (
+      <button type="button" className="sync-pill local" onClick={onOpenParent}>
+        <Cloud size={14} /> חיבור ענן בין מכשירים (בהגדרות הורים)
+      </button>
+    );
+  };
+
+  return (
+    <div className="welcome-page">
+      <header className="welcome-topbar">
+        <div className="brand-chip">
+          <img src="./assets/icon-192.png" alt="אור לדעת" className="brand-logo-img" />
+          <div>
+            <div className="brand-name">אור לדעת</div>
+            <div className="brand-sub">חשבון · גאומטריה · אנגלית</div>
+          </div>
+        </div>
+
+        <div className="welcome-actions">
+          {renderSyncBadge()}
+          {canInstallPwa && (
+            <button type="button" className="btn btn-soft btn-sm" onClick={onInstallPwa}>
+              <Download size={16} /> התקן אפליקציה
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-pill"
+            onClick={onToggleSound}
+            title={state.settings.soundEnabled ? 'השתק צלילים' : 'הפעל צלילים'}
+            aria-label="השתק או הפעל צלילים"
+          >
+            {state.settings.soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={onOpenParent}>
+            <Lock size={15} /> אזור הורים
+          </button>
+        </div>
+      </header>
+
+      <main className="welcome-main">
+        <div className="welcome-hero-copy">
+          <h1>שלום! מי מתחיל ללמוד עכשיו?</h1>
+          <p>בחרו את השם שלכם וצאו למסע למידה צבעוני, רגוע ומותאם בדיוק לקצב שלכם.</p>
+        </div>
+
+        <section className="profile-grid" aria-label="בחירת פרופיל">
+          {children.map((id) => {
+            const child = state.profiles[id];
+            const rank = getChildRank(child);
+            const upcomingExams = Object.values(state.exams).filter(
+              (e) => e.childId === id && daysUntil(e.examDateIso) >= 0
+            );
+            const mathDone = child.diagnostics.math.status === 'completed';
+            const engDone = child.diagnostics.english.status === 'completed';
+
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`profile-card profile-${id}`}
+                onClick={() => onSelectChild(id)}
+              >
+                <div className="profile-card-glow" />
+                <div className="profile-avatar-wrap">
+                  <ChildAvatar avatarId={child.avatarId} frameId={child.frameId} size={108} alt={child.name} />
+                </div>
+                <div className="profile-name">{child.name}</div>
+                <div className="profile-grade">{gradeLabel(child.grade)} · {rank.title}</div>
+
+                <div className="profile-meta-row">
+                  <span className="meta-chip">⭐ {child.xp} נק׳</span>
+                  <span className="meta-chip">🪙 {child.coins} מטבעות</span>
+                  {child.streakDays > 0 && <span className="meta-chip">🔥 {child.streakDays} ימים</span>}
+                </div>
+
+                <div className="profile-status-row">
+                  <span className={`mini-status ${mathDone ? 'done' : ''}`}>
+                    📐 חשבון {mathDone ? '✓ מותאם' : '· היכרות'}
+                  </span>
+                  <span className={`mini-status ${engDone ? 'done' : ''}`}>
+                    🔤 אנגלית {engDone ? '✓ מותאם' : '· היכרות'}
+                  </span>
+                </div>
+
+                {upcomingExams.length > 0 && (
+                  <div className="profile-exam-tag">
+                    🎯 יש {upcomingExams.length === 1 ? 'מבחן קרוב להכנה!' : `${upcomingExams.length} מבחנים להכנה!`}
+                  </div>
+                )}
+
+                <span className="profile-cta">
+                  {child.gender === 'male' ? 'בוא נתחיל ללמוד ←' : 'בואי נתחיל ללמוד ←'}
+                </span>
+              </button>
+            );
+          })}
+        </section>
+
+        <aside className="wisdom-banner">
+          <Sparkles size={18} className="wisdom-icon" />
+          <div>
+            <div className="wisdom-text">״{quote.text}״</div>
+            <div className="wisdom-source">{quote.source}</div>
+          </div>
+        </aside>
+      </main>
+    </div>
+  );
+};

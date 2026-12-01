@@ -1,0 +1,157 @@
+import type { ChildProfile, Gender, GradeLevel, Subject } from '../types';
+
+/** Gender-aware Hebrew helper */
+export function g(genderOrChild: Gender | ChildProfile, masc: string, fem: string): string {
+  const gender = typeof genderOrChild === 'string' ? genderOrChild : genderOrChild.gender;
+  return gender === 'male' ? masc : fem;
+}
+
+export function gradeLabel(grade: GradeLevel | number): string {
+  const rounded = Math.max(2, Math.min(7, Math.round(grade)));
+  const map: Record<number, string> = {
+    2: "כיתה ב'",
+    3: "כיתה ג'",
+    4: "כיתה ד'",
+    5: "כיתה ה'",
+    6: "כיתה ו'",
+    7: "כיתה ז' (העשרה)",
+  };
+  return map[rounded] || `כיתה ${rounded}`;
+}
+
+export function gradeEstimateDescription(estGrade: number, childGrade: GradeLevel): string {
+  const rounded = Math.round(estGrade * 2) / 2;
+  const base = gradeLabel(Math.round(estGrade));
+  if (estGrade >= childGrade + 0.5) {
+    return `${base} — רמה גבוהה ומתקדמת!`;
+  }
+  if (estGrade <= childGrade - 0.7) {
+    return `${base} — נחזק יסודות ונעלה בהדרגה`;
+  }
+  if (rounded % 1 !== 0) {
+    return `${base} (מתקדמים לכיתה הבאה)`;
+  }
+  return `${base} — בדיוק במסלול הנכון`;
+}
+
+export function subjectLabel(subject: Subject): string {
+  return subject === 'math' ? 'חשבון וגאומטריה' : 'אנגלית';
+}
+
+export function todayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatHebrewDate(iso: string): string {
+  if (!iso) return '';
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3) return iso;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('he-IL', { day: 'numeric', month: 'long' });
+}
+
+export function daysUntil(iso: string): number {
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const [y, m, d] = iso.split('-').map(Number);
+  const target = new Date(y, m - 1, d);
+  target.setHours(0, 0, 0, 0);
+  return Math.round((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+export interface WisdomQuote {
+  text: string;
+  source: string;
+}
+
+export const WISDOM_QUOTES: WisdomQuote[] = [
+  { text: 'אֵיזֶהוּ חָכָם? הַלּוֹמֵד מִכָּל אָדָם.', source: 'פרקי אבות ד׳, א׳' },
+  { text: 'לֹא עָלֶיךָ הַמְּלָאכָה לִגְמוֹר, וְלֹא אַתָּה בֶן חוֹרִין לִבָּטֵל מִמֶּנָּה.', source: 'פרקי אבות ב׳, ט״ז' },
+  { text: 'יָגַעְתָּ וּמָצָאתָ — תַּאֲמִין!', source: 'תלמוד בבלי, מגילה ו׳' },
+  { text: 'טוֹב מְעַט בְּכַוָּנָה מֵהַרְבֵּה שֶׁלֹּא בְּכַוָּנָה.', source: 'אורח חיים א׳' },
+  { text: 'לְפוּם צַעֲרָא אַגְרָא — לפי ההשקעה כך השכר.', source: 'פרקי אבות ה׳, כ״ג' },
+  { text: 'וְהָיָה כְּעֵץ שָׁתוּל עַל פַּלְגֵי מָיִם, אֲשֶׁר פִּרְיוֹ יִתֵּן בְּעִתּוֹ.', source: 'תהילים א׳, ג׳' },
+  { text: 'לֹא הַבַּיְשָׁן לָמֵד — לשאול ולומר "אני עוד לומד" זו גבורה!', source: 'פרקי אבות ב׳, ה׳' },
+  { text: 'כִּי נֵר מִצְוָה וְתוֹרָה אוֹר.', source: 'משלי ו׳, כ״ג' },
+];
+
+export function getDailyQuote(): WisdomQuote {
+  const dayNum = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
+  return WISDOM_QUOTES[dayNum % WISDOM_QUOTES.length];
+}
+
+export function getCorrectPraise(child: ChildProfile): string {
+  const phrases =
+    child.gender === 'male'
+      ? [
+          `כל הכבוד ${child.name}! תשובה מדויקת!`,
+          `אלוף! פיצחת את זה בקלות!`,
+          `מצוין ${child.name}! רואים את ההשקעה שלך!`,
+          `יופי של חשיבה, ${child.name}! המשך כך!`,
+          `בול בפוני! ממש מרשים!`,
+          `איזה יופי! עוד צעד קדימה במסע!`,
+        ]
+      : [
+          `כל הכבוד ${child.name}! תשובה מדויקת!`,
+          `אלופה! פיצחת את זה בקלות!`,
+          `מצוינת ${child.name}! רואים את ההשקעה שלך!`,
+          `יופי של חשיבה, ${child.name}! המשיכי כך!`,
+          `בול בפוני! ממש מרשים!`,
+          `איזה יופי! עוד צעד קדימה במסע!`,
+        ];
+  return phrases[Math.floor(Math.random() * phrases.length)];
+}
+
+export function getDontKnowEmpathy(child: ChildProfile): string {
+  return g(
+    child,
+    `איזה אומץ לומר "לא יודע", ${child.name}! בדיוק ככה לומדים דברים חדשים — בוא נראה ביחד איך פותרים את זה:`,
+    `איזה אומץ לומר "לא יודעת", ${child.name}! בדיוק ככה לומדים דברים חדשים — בואי נראה ביחד איך פותרים את זה:`
+  );
+}
+
+export function getWrongEmpathy(child: ChildProfile): string {
+  return g(
+    child,
+    `כמעט ${child.name}! טעות היא חלק נהדר מהלמידה. בוא נראה ביחד את הדרך לפתרון:`,
+    `כמעט ${child.name}! טעות היא חלק נהדר מהלמידה. בואי נראה ביחד את הדרך לפתרון:`
+  );
+}
+
+export interface RankInfo {
+  level: number;
+  title: string;
+  minXp: number;
+  nextXp: number;
+}
+
+export function getChildRank(child: ChildProfile): RankInfo {
+  const ranks = [
+    { level: 1, m: 'סקרן מתחיל', f: 'סקרנית מתחילה', minXp: 0 },
+    { level: 2, m: 'חוקר צעיר', f: 'חוקרת צעירה', minXp: 120 },
+    { level: 3, m: 'מתמיד חרוץ', f: 'מתמידה חרוצה', minXp: 300 },
+    { level: 4, m: 'נווט הדעת', f: 'נווטת הדעת', minXp: 550 },
+    { level: 5, m: 'מגלה עולמות', f: 'מגלת עולמות', minXp: 900 },
+    { level: 6, m: 'אלוף הלמידה', f: 'אלופת הלמידה', minXp: 1400 },
+    { level: 7, m: 'מאיר דרך', f: 'מאירת דרך', minXp: 2100 },
+    { level: 8, m: 'רב-אמן אור לדעת', f: 'רב-אמנית אור לדעת', minXp: 3000 },
+  ];
+  let current = ranks[0];
+  let nextXp = ranks[1].minXp;
+  for (let i = 0; i < ranks.length; i++) {
+    if (child.xp >= ranks[i].minXp) {
+      current = ranks[i];
+      nextXp = ranks[i + 1]?.minXp ?? ranks[i].minXp + 1000;
+    }
+  }
+  return {
+    level: current.level,
+    title: child.gender === 'male' ? current.m : current.f,
+    minXp: current.minXp,
+    nextXp,
+  };
+}

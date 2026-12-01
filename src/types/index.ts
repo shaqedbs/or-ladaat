@@ -1,0 +1,237 @@
+export type ChildId = 'eliav' | 'hodaya';
+export type Gender = 'male' | 'female';
+export type Subject = 'math' | 'english';
+export type GradeLevel = 2 | 3 | 4 | 5 | 6 | 7;
+
+export type ThemeId =
+  | 'space-explorer'
+  | 'botanical-nature'
+  | 'jerusalem-gold'
+  | 'ocean-breeze'
+  | 'desert-sunset'
+  | 'starry-calm';
+
+export type QuestionKind =
+  | 'multiple-choice'
+  | 'numeric-input'
+  | 'text-input'
+  | 'word-tiles'
+  | 'listening-mc'
+  | 'speaking';
+
+export interface DiagramSpec {
+  type:
+    | 'fraction-pie'
+    | 'fraction-bar'
+    | 'angle-protractor'
+    | 'rect-grid'
+    | 'triangle'
+    | 'quadrilateral'
+    | 'circle'
+    | 'solid-prism'
+    | 'number-line'
+    | 'bar-chart'
+    | 'vertical-op'
+    | 'symmetry';
+  data: Record<string, unknown>;
+}
+
+export interface Question {
+  id: string;
+  topicId: string;
+  subject: Subject;
+  grade: GradeLevel;
+  strand: string;
+  kind: QuestionKind;
+  promptHe: string;
+  /** Optional English passage, sentence, or big math expression */
+  stimulus?: string;
+  stimulusDir?: 'ltr' | 'rtl';
+  /** Optional audio text for English TTS */
+  audioText?: string;
+  /** Optional reading passage for reading comprehension */
+  passage?: {
+    title: string;
+    paragraphs: string[];
+  };
+  /** Visual diagram for Math & Geometry */
+  diagram?: DiagramSpec;
+  options?: string[];
+  /** Word tiles for sentence building (shuffled) */
+  tiles?: string[];
+  /** Accepted canonical answer (and optional alternate spellings/formats) */
+  correctAnswer: string;
+  acceptedAnswers?: string[];
+  hints: [string, string];
+  explanationSteps: string[];
+  /** Used to regenerate an isomorphic reinforcement question */
+  subSkill?: string;
+  isAiGenerated?: boolean;
+}
+
+export interface TopicSummarySheet {
+  title: string;
+  rules: { heading: string; body: string; example?: string; exampleDir?: 'ltr' | 'rtl' }[];
+  tip: string;
+}
+
+export interface CurriculumTopic {
+  id: string;
+  subject: Subject;
+  grade: GradeLevel;
+  strand: string;
+  strandLabel: string;
+  title: string;
+  shortDesc: string;
+  keywords: string[];
+  icon: string;
+  summary: TopicSummarySheet;
+}
+
+export interface TopicMastery {
+  topicId: string;
+  attempts: number;
+  correct: number;
+  dontKnow: number;
+  /** 0..100 mastery score */
+  score: number;
+  stars: 0 | 1 | 2 | 3;
+  updatedAt: number;
+}
+
+export interface DiagnosticAnswerRecord {
+  questionId: string;
+  topicId: string;
+  strand: string;
+  grade: GradeLevel;
+  outcome: 'correct' | 'wrong' | 'dont-know';
+}
+
+export interface DiagnosticState {
+  subject: Subject;
+  status: 'not-started' | 'in-progress' | 'completed';
+  currentEstGrade: number;
+  strandEstimates: Record<string, number>;
+  answers: DiagnosticAnswerRecord[];
+  recommendedTopicIds: string[];
+  strengths: string[];
+  areasToGrow: string[];
+  completedAt?: number;
+  updatedAt: number;
+}
+
+export interface ExamStudyDay {
+  dayIndex: number;
+  dateIso: string;
+  title: string;
+  topicIds: string[];
+  activityType: 'summary-and-practice' | 'focused-drill' | 'mock-exam';
+  completed: boolean;
+}
+
+export interface MockExamResult {
+  id: string;
+  takenAt: number;
+  scorePercent: number;
+  totalQuestions: number;
+  correctCount: number;
+  missedTopicIds: string[];
+  missedQuestions: Question[];
+}
+
+export interface ExamPlan {
+  id: string;
+  childId: ChildId;
+  subject: Subject;
+  title: string;
+  examDateIso: string;
+  syllabusText: string;
+  topicIds: string[];
+  createdBy: 'child' | 'parent';
+  studyDays: ExamStudyDay[];
+  mockResults: MockExamResult[];
+  customAiQuestions?: Question[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PracticeSessionLog {
+  id: string;
+  subject: Subject;
+  mode: 'journey' | 'topic' | 'diagnostic' | 'exam-practice' | 'mock-exam' | 'quick-game';
+  topicId?: string;
+  examId?: string;
+  correct: number;
+  total: number;
+  dontKnow: number;
+  coinsEarned: number;
+  durationSec: number;
+  timestamp: number;
+}
+
+export interface ChildProfile {
+  id: ChildId;
+  name: string;
+  grade: GradeLevel;
+  gender: Gender;
+  themeId: ThemeId;
+  avatarId: string;
+  frameId: string;
+  coins: number;
+  totalCoinsEarned: number;
+  xp: number;
+  streakDays: number;
+  lastActiveDateIso: string | null;
+  dailyGoalCount: number;
+  dailyGoalMinutes: number;
+  todayExercises: number;
+  todayMinutes: number;
+  todayDateIso: string;
+  unlockedThemes: ThemeId[];
+  unlockedAvatars: string[];
+  unlockedFrames: string[];
+  unlockedWorldItems: string[];
+  placedWorldItems: { itemId: string; x: number; y: number }[];
+  badges: string[];
+  diagnostics: Record<Subject, DiagnosticState>;
+  mastery: Record<string, TopicMastery>;
+  journeyStageIndex: Record<Subject, number>;
+  /** Multiplication facts mastery map e.g. "7x8": { correct, attempts } */
+  multiplicationStats: Record<string, { correct: number; attempts: number }>;
+  sessions: PracticeSessionLog[];
+  updatedAt: number;
+}
+
+export type CloudProvider = 'none' | 'firebase-rtdb' | 'supabase';
+
+export interface CloudSyncConfig {
+  provider: CloudProvider;
+  /** Firebase RTDB URL e.g. https://my-app-default-rtdb.europe-west1.firebasedatabase.app */
+  firebaseUrl: string;
+  /** Secret family sync code hashed into the path */
+  familyCode: string;
+  /** Supabase Project URL */
+  supabaseUrl: string;
+  /** Supabase Anon Key */
+  supabaseAnonKey: string;
+  lastSyncedAt: number | null;
+}
+
+export interface AppSettings {
+  parentPin: string;
+  soundEnabled: boolean;
+  englishAccent: 'en-US' | 'en-GB';
+  speechMicEnabled: boolean;
+  geminiApiKey: string;
+  sync: CloudSyncConfig;
+  updatedAt: number;
+}
+
+export interface AppState {
+  version: number;
+  profiles: Record<ChildId, ChildProfile>;
+  exams: Record<string, ExamPlan>;
+  settings: AppSettings;
+}
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error' | 'unconfigured';

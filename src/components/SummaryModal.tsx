@@ -1,0 +1,82 @@
+import React from 'react';
+import { BookOpen, Lightbulb, Volume2, X } from 'lucide-react';
+import type { CurriculumTopic } from '../types';
+import { speakEnglish } from '../utils/sound';
+
+interface SummaryModalProps {
+  topic: CurriculumTopic;
+  englishAccent: 'en-US' | 'en-GB';
+  onClose: () => void;
+  onStartPractice?: () => void;
+}
+
+export const SummaryModal: React.FC<SummaryModalProps> = ({
+  topic,
+  englishAccent,
+  onClose,
+  onStartPractice,
+}) => {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card summary-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="modal-header">
+          <div className="modal-title-row">
+            <span className="topic-emoji-lg">{topic.icon}</span>
+            <div>
+              <div className="eyebrow-tag">
+                <BookOpen size={14} /> דף סיכום וכללי מפתח
+              </div>
+              <h2>{topic.summary.title}</h2>
+            </div>
+          </div>
+          <button type="button" className="icon-pill" onClick={onClose} aria-label="סגור">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="summary-rules-list">
+          {topic.summary.rules.map((rule, idx) => (
+            <div key={idx} className="summary-rule-card">
+              <h3>{rule.heading}</h3>
+              <p>{rule.body}</p>
+              {rule.example && (
+                <div className="summary-example" dir={rule.exampleDir || 'rtl'}>
+                  <span>{rule.example}</span>
+                  {topic.subject === 'english' && (
+                    <button
+                      type="button"
+                      className="audio-mini-btn"
+                      onClick={() => speakEnglish(rule.example!.replace(/\|/g, '. '), englishAccent, false)}
+                      title="השמע דוגמה"
+                    >
+                      <Volume2 size={16} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <div className="summary-tip-box">
+          <Lightbulb size={20} />
+          <span>
+            <strong>טיפ זהב: </strong>
+            {topic.summary.tip}
+          </span>
+        </div>
+
+        <div className="modal-actions">
+          {onStartPractice && (
+            <button type="button" className="btn btn-primary" onClick={onStartPractice}>
+              מעולה! בואו נתרגל את הנושא ←
+            </button>
+          )}
+          <button type="button" className="btn btn-soft" onClick={onClose}>
+            סגור
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

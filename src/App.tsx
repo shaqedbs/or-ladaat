@@ -1,0 +1,637 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChildHub } from './components/ChildHub';
+import { ExamPrepView } from './components/ExamPrepView';
+import { ParentZone } from './components/ParentZone';
+import { PracticeArena, type ArenaMode } from './components/PracticeArena';
+import { ProfilePicker } from './components/ProfilePicker';
+import { QuickGames } from './components/QuickGames';
+import { WorldAndShop } from './components/WorldAndShop';
+import { generateQuestionForTopic, recordDiagnosticAnswer } from './engine/diagnostic';
+import type {
+  AppState,
+  ChildId,
+  ChildProfile,
+  ExamPlan,
+  MockExamResult,
+  Question,
+  Subject,
+  SyncStatus,
+} from './types';
+import { todayIso } from './utils/hebrew';
+import { playSound } from './utils/sound';
+import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
+
+type Screen =
+  | { name: 'welcome' }
+  | { name: 'hub' }
+  | { name: 'arena'; mode: ArenaMode; returnTo: 'hub' | 'exam'; activeExamDay?: number }
+  | { name: 'exam' }
+  | { name: 'games' }
+  | { name: 'world' }
+  | { name: 'parent'; returnTo: 'welcome' | 'hub' };
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function updateStreak(child: ChildProfile): { streakDays: number; lastActiveDateIso: string } {
+  const today = todayIso();
+  if (child.lastActiveDateIso === today) {
+    return { streakDays: Math.max(1, child.streakDays), lastActiveDateIso: today };
+  }
+  const yesterday = new Date(Date.now() - 86400000);
+  const yIso = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
+    yesterday.getDate()
+  ).padStart(2, '0')}`;
+  if (child.lastActiveDateIso === yIso) {
+    return { streakDays: child.streakDays + 1, lastActiveDateIso: today };
+  }
+  return { streakDays: 1, lastActiveDateIso: today };
+}
+
+export const App: React.FC = () => {
+  const [state, setState] = useState<AppState>(() => loadLocalState());
+  const [activeChildId, setActiveChildId] = useState<ChildId | null>(null);
+  const [activeSubject, setActiveSubject] = useState<Subject>('math');
+  const [screen, setScreen] = useState<Screen>({ name: 'welcome' });
+
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    state.settings.sync.provider === 'none' ? 'unconfigured' : 'idle'
+  );
+  const [syncMessage, setSyncMessage] = useState('');
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const syncTimerRef = useRef<number | null>(null);
+
+  // Apply personalized child theme (or default welcome theme)
+  useEffect(() => {
+    const theme = activeChildId ? state.profiles[activeChildId].themeId : 'space-explorer';
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [activeChildId, state.profiles]);
+
+  // Capture PWA install prompt
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  // Save locally whenever state changes
+  useEffect(() => {
+    saveLocalState(state);
+  }, [state]);
+
+  // Cloud sync runner
+  const runCloudSync = useCallback(async () => {
+    const current = stateRef.current;
+    if (current.settings.sync.provider === 'none') {
+      setSyncStatus('unconfigured');
+      setSyncMessage('שמירה מקומית פעילה');
+      return;
+    }
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      setSyncMessage('מצב אופליין — יסתנכרן אוטומטית בחיבור לאינטרנט');
+      return;
+    }
+    setSyncStatus('syncing');
+    setSyncMessage('מסנכרן לענן...');
+    const res = await syncWithCloud(current);
+    if (res.ok && res.mergedState) {
+      setState(res.mergedState);
+      setSyncStatus('synced');
+      setSyncMessage(
+        `מסונכרן (${new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })})`
+      );
+    } else if (res.error === 'offline') {
+      setSyncStatus('offline');
+      setSyncMessage('אין חיבור רשת כרגע');
+    } else if (res.error !== 'unconfigured') {
+      setSyncStatus('error');
+      setSyncMessage(res.error || 'שגיאת סנכרון');
+    }
+  }, []);
+
+  // Sync on startup, reconnect, and visibility return
+  useEffect(() => {
+    if (stateRef.current.settings.sync.provider !== 'none') {
+      runCloudSync();
+    }
+    const onOnline = () => runCloudSync();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && stateRef.current.settings.sync.provider !== 'none') {
+        runCloudSync();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [runCloudSync]);
+
+  // Debounced auto-sync after meaningful edits
+  const scheduleSync = useCallback(() => {
+    if (stateRef.current.settings.sync.provider === 'none') return;
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      runCloudSync();
+    }, 2200);
+  }, [runCloudSync]);
+
+  const updateState = useCallback(
+    (updater: (prev: AppState) => AppState) => {
+      setState((prev) => updater(prev));
+      scheduleSync();
+    },
+    [scheduleSync]
+  );
+
+  const updateActiveChild = useCallback(
+    (updater: (c: ChildProfile) => ChildProfile) => {
+      if (!activeChildId) return;
+      updateState((prev) => ({
+        ...prev,
+        profiles: {
+          ...prev.profiles,
+          [activeChildId]: updater(prev.profiles[activeChildId]),
+        },
+      }));
+    },
+    [activeChildId, updateState]
+  );
+
+  const toggleSound = () => {
+    updateState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        soundEnabled: !prev.settings.soundEnabled,
+        updatedAt: Date.now(),
+      },
+    }));
+  };
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    setInstallPrompt(null);
+  };
+
+  const activeChild = activeChildId ? state.profiles[activeChildId] : null;
+  const allExams = Object.values(state.exams);
+
+  // Diagnostic step updater (runs after every single diagnostic answer so Pause & Resume works seamlessly!)
+  const handleDiagnosticAnswer = (
+    subject: Subject,
+    question: Question,
+    outcome: 'correct' | 'wrong' | 'dont-know'
+  ) => {
+    updateActiveChild((c) => {
+      const nextDiag = recordDiagnosticAnswer(c.diagnostics[subject], c, question, outcome);
+      const badges = new Set(c.badges);
+      if (outcome === 'dont-know') badges.add('badge-brave-ask');
+      if (nextDiag.status === 'completed') {
+        badges.add(subject === 'math' ? 'badge-diag-math' : 'badge-diag-eng');
+      }
+      return {
+        ...c,
+        badges: Array.from(badges),
+        diagnostics: {
+          ...c.diagnostics,
+          [subject]: nextDiag,
+        },
+        updatedAt: Date.now(),
+      };
+    });
+  };
+
+  // Practice / Diagnostic / Exam session completion
+  const handleSessionComplete = (summary: {
+    subject: Subject;
+    modeType: ArenaMode['type'];
+    topicId?: string;
+    examId?: string;
+    correct: number;
+    total: number;
+    dontKnow: number;
+    durationSec: number;
+    missedQuestions: Question[];
+    topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
+  }) => {
+    if (!activeChildId) return;
+    const coinsEarned = Math.max(10, summary.correct * 5 + 10);
+    const xpEarned = Math.max(15, summary.correct * 10 + summary.total * 3);
+    const today = todayIso();
+
+    updateState((prev) => {
+      const child = prev.profiles[activeChildId];
+      const streak = updateStreak(child);
+      const nextTodayEx =
+        (child.todayDateIso === today ? child.todayExercises : 0) + summary.total;
+      const nextTodayMin =
+        (child.todayDateIso === today ? child.todayMinutes : 0) + Math.max(1, Math.round(summary.durationSec / 60));
+
+      // Update per-topic mastery
+      const nextMastery = { ...child.mastery };
+      const badges = new Set(child.badges);
+      if (summary.dontKnow > 0) badges.add('badge-brave-ask');
+      if (streak.streakDays >= 3) badges.add('badge-streak-3');
+      if (streak.streakDays >= 7) badges.add('badge-streak-7');
+      if (summary.modeType === 'mock-exam') badges.add('badge-exam-ready');
+
+      for (const [tid, res] of Object.entries(summary.topicResults)) {
+        const cur = nextMastery[tid] || {
+          topicId: tid,
+          attempts: 0,
+          correct: 0,
+          dontKnow: 0,
+          score: 0,
+          stars: 0 as 0 | 1 | 2 | 3,
+          updatedAt: 0,
+        };
+        const attempts = cur.attempts + res.total;
+        const correct = cur.correct + res.correct;
+        const dontKnow = cur.dontKnow + res.dontKnow;
+        const sessionPct = Math.round((res.correct / Math.max(1, res.total)) * 100);
+        const blendedScore =
+          cur.attempts === 0 ? sessionPct : Math.round(cur.score * 0.4 + sessionPct * 0.6);
+        const stars: 0 | 1 | 2 | 3 =
+          blendedScore >= 85 ? 3 : blendedScore >= 65 ? 2 : blendedScore >= 40 ? 1 : cur.stars;
+
+        if (stars === 3) {
+          badges.add(summary.subject === 'math' ? 'badge-math-star' : 'badge-eng-star');
+        }
+        nextMastery[tid] = {
+          topicId: tid,
+          attempts,
+          correct,
+          dontKnow,
+          score: blendedScore,
+          stars: Math.max(cur.stars, stars) as 0 | 1 | 2 | 3,
+          updatedAt: Date.now(),
+        };
+      }
+
+      const nextChild: ChildProfile = {
+        ...child,
+        coins: child.coins + coinsEarned,
+        totalCoinsEarned: child.totalCoinsEarned + coinsEarned,
+        xp: child.xp + xpEarned,
+        streakDays: streak.streakDays,
+        lastActiveDateIso: streak.lastActiveDateIso,
+        todayDateIso: today,
+        todayExercises: nextTodayEx,
+        todayMinutes: nextTodayMin,
+        badges: Array.from(badges),
+        mastery: nextMastery,
+        sessions: [
+          ...child.sessions,
+          {
+            id: `ses_${Date.now().toString(36)}`,
+            subject: summary.subject,
+            mode: (summary.modeType === 'topic'
+              ? 'topic'
+              : summary.modeType === 'diagnostic'
+                ? 'diagnostic'
+                : summary.modeType === 'mock-exam'
+                  ? 'mock-exam'
+                  : 'exam-practice') as 'topic' | 'diagnostic' | 'mock-exam' | 'exam-practice',
+            topicId: summary.topicId,
+            examId: summary.examId,
+            correct: summary.correct,
+            total: summary.total,
+            dontKnow: summary.dontKnow,
+            coinsEarned,
+            durationSec: summary.durationSec,
+            timestamp: Date.now(),
+          },
+        ].slice(-200),
+        updatedAt: Date.now(),
+      };
+
+      // Update Exam Plan if relevant (mark study day complete or append Mock Exam result!)
+      let nextExams = prev.exams;
+      if (summary.examId && prev.exams[summary.examId]) {
+        const exam = prev.exams[summary.examId];
+        const activeDay = screen.name === 'arena' ? screen.activeExamDay : undefined;
+        const updatedDays = exam.studyDays.map((d) =>
+          (activeDay && d.dayIndex === activeDay) ||
+          (summary.modeType === 'mock-exam' && d.activityType === 'mock-exam')
+            ? { ...d, completed: true }
+            : d
+        );
+        const nextMockResults: MockExamResult[] =
+          summary.modeType === 'mock-exam'
+            ? [
+                ...exam.mockResults,
+                {
+                  id: `mock_${Date.now().toString(36)}`,
+                  takenAt: Date.now(),
+                  scorePercent: Math.round((summary.correct / Math.max(1, summary.total)) * 100),
+                  totalQuestions: summary.total,
+                  correctCount: summary.correct,
+                  missedTopicIds: Array.from(new Set(summary.missedQuestions.map((q) => q.topicId))),
+                  missedQuestions: summary.missedQuestions,
+                },
+              ]
+            : exam.mockResults;
+
+        nextExams = {
+          ...prev.exams,
+          [exam.id]: {
+            ...exam,
+            studyDays: updatedDays,
+            mockResults: nextMockResults,
+            updatedAt: Date.now(),
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        profiles: {
+          ...prev.profiles,
+          [activeChildId]: nextChild,
+        },
+        exams: nextExams,
+      };
+    });
+  };
+
+  // ---------- SCREEN ROUTER ----------
+  if (screen.name === 'parent') {
+    return (
+      <ParentZone
+        state={state}
+        syncStatus={syncStatus}
+        syncMessage={syncMessage}
+        onUpdateState={updateState}
+        onTriggerSync={runCloudSync}
+        onClose={() => setScreen(screen.returnTo === 'welcome' ? { name: 'welcome' } : { name: 'hub' })}
+      />
+    );
+  }
+
+  if (screen.name === 'welcome' || !activeChild) {
+    return (
+      <ProfilePicker
+        state={state}
+        syncStatus={syncStatus}
+        canInstallPwa={Boolean(installPrompt)}
+        onSelectChild={(id) => {
+          playSound('click', state.settings.soundEnabled);
+          setActiveChildId(id);
+          setScreen({ name: 'hub' });
+        }}
+        onOpenParent={() => setScreen({ name: 'parent', returnTo: 'welcome' })}
+        onToggleSound={toggleSound}
+        onTriggerSync={runCloudSync}
+        onInstallPwa={handleInstallPwa}
+      />
+    );
+  }
+
+  if (screen.name === 'arena') {
+    return (
+      <PracticeArena
+        key={`${screen.mode.type}_${screen.mode.subject}_${'topicId' in screen.mode ? screen.mode.topicId : ''}_${
+          'examId' in screen.mode ? screen.mode.examId : ''
+        }`}
+        child={activeChild}
+        mode={screen.mode}
+        soundEnabled={state.settings.soundEnabled}
+        englishAccent={state.settings.englishAccent}
+        speechMicEnabled={state.settings.speechMicEnabled}
+        geminiApiKey={state.settings.geminiApiKey}
+        onDiagnosticAnswer={handleDiagnosticAnswer}
+        onSessionComplete={handleSessionComplete}
+        onRetryMissed={(missed) => {
+          const fresh = missed.map((q) =>
+            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill)
+          );
+          setScreen({
+            name: 'arena',
+            returnTo: screen.returnTo,
+            mode: {
+              type: 'exam-practice',
+              subject: screen.mode.subject,
+              examId: 'examId' in screen.mode ? screen.mode.examId : '',
+              title: 'חיזוק ממוקד על השאלות שפספסנו',
+              questions: fresh,
+            },
+          });
+        }}
+        onExit={() => setScreen(screen.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' })}
+      />
+    );
+  }
+
+  if (screen.name === 'exam') {
+    return (
+      <ExamPrepView
+        child={activeChild}
+        subject={activeSubject}
+        exams={allExams}
+        englishAccent={state.settings.englishAccent}
+        geminiApiKey={state.settings.geminiApiKey}
+        onSaveExam={(exam: ExamPlan) =>
+          updateState((prev) => ({
+            ...prev,
+            exams: { ...prev.exams, [exam.id]: exam },
+          }))
+        }
+        onDeleteExam={(examId) =>
+          updateState((prev) => {
+            const next = { ...prev.exams };
+            delete next[examId];
+            return { ...prev, exams: next };
+          })
+        }
+        onStartExamPractice={(exam, topicIds, dayIndex) => {
+          const qs: Question[] = [];
+          const list = topicIds.length ? topicIds : exam.topicIds;
+          for (let i = 0; i < 8; i++) {
+            qs.push(generateQuestionForTopic(list[i % list.length], activeChild.grade));
+          }
+          setScreen({
+            name: 'arena',
+            returnTo: 'exam',
+            activeExamDay: dayIndex,
+            mode: {
+              type: 'exam-practice',
+              subject: exam.subject,
+              examId: exam.id,
+              title: exam.title,
+              questions: qs,
+            },
+          });
+        }}
+        onStartMockExam={(exam, questions) => {
+          setScreen({
+            name: 'arena',
+            returnTo: 'exam',
+            mode: {
+              type: 'mock-exam',
+              subject: exam.subject,
+              examId: exam.id,
+              title: exam.title,
+              questions,
+            },
+          });
+        }}
+        onRetryMissed={(exam, missed) => {
+          const fresh = missed.map((q) =>
+            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill)
+          );
+          setScreen({
+            name: 'arena',
+            returnTo: 'exam',
+            mode: {
+              type: 'exam-practice',
+              subject: exam.subject,
+              examId: exam.id,
+              title: `חזרה על טעויות — ${exam.title}`,
+              questions: fresh,
+            },
+          });
+        }}
+        onBack={() => setScreen({ name: 'hub' })}
+      />
+    );
+  }
+
+  if (screen.name === 'games') {
+    return (
+      <QuickGames
+        child={activeChild}
+        subject={activeSubject}
+        soundEnabled={state.settings.soundEnabled}
+        englishAccent={state.settings.englishAccent}
+        speechMicEnabled={state.settings.speechMicEnabled}
+        onRecordMultiplication={(factKey, isCorrect) => {
+          updateActiveChild((c) => {
+            const cur = c.multiplicationStats[factKey] || { correct: 0, attempts: 0 };
+            const today = todayIso();
+            return {
+              ...c,
+              todayDateIso: today,
+              todayExercises: (c.todayDateIso === today ? c.todayExercises : 0) + 1,
+              multiplicationStats: {
+                ...c.multiplicationStats,
+                [factKey]: {
+                  correct: cur.correct + (isCorrect ? 1 : 0),
+                  attempts: cur.attempts + 1,
+                },
+              },
+              updatedAt: Date.now(),
+            };
+          });
+        }}
+        onRewardCoins={(coins, badgeId) => {
+          updateActiveChild((c) => {
+            const streak = updateStreak(c);
+            const badges = badgeId && !c.badges.includes(badgeId) ? [...c.badges, badgeId] : c.badges;
+            return {
+              ...c,
+              coins: c.coins + coins,
+              totalCoinsEarned: c.totalCoinsEarned + coins,
+              xp: c.xp + coins * 2,
+              streakDays: streak.streakDays,
+              lastActiveDateIso: streak.lastActiveDateIso,
+              badges,
+              updatedAt: Date.now(),
+            };
+          });
+        }}
+        onBack={() => setScreen({ name: 'hub' })}
+      />
+    );
+  }
+
+  if (screen.name === 'world') {
+    return (
+      <WorldAndShop
+        child={activeChild}
+        soundEnabled={state.settings.soundEnabled}
+        onUpdateChild={updateActiveChild}
+        onBack={() => setScreen({ name: 'hub' })}
+      />
+    );
+  }
+
+  return (
+    <ChildHub
+      child={activeChild}
+      subject={activeSubject}
+      exams={allExams}
+      soundEnabled={state.settings.soundEnabled}
+      englishAccent={state.settings.englishAccent}
+      syncStatus={syncStatus}
+      onChangeSubject={(sub) => {
+        playSound('click', state.settings.soundEnabled);
+        setActiveSubject(sub);
+      }}
+      onSwitchChild={() => {
+        setActiveChildId(null);
+        setScreen({ name: 'welcome' });
+      }}
+      onToggleSound={toggleSound}
+      onOpenParent={() => setScreen({ name: 'parent', returnTo: 'hub' })}
+      onOpenWorldShop={() => setScreen({ name: 'world' })}
+      onStartDiagnostic={() => {
+        // If already completed, reset cleanly for fresh re-run
+        if (activeChild.diagnostics[activeSubject].status === 'completed') {
+          updateActiveChild((c) => ({
+            ...c,
+            diagnostics: {
+              ...c.diagnostics,
+              [activeSubject]: {
+                subject: activeSubject,
+                status: 'not-started',
+                currentEstGrade: c.grade,
+                strandEstimates: {},
+                answers: [],
+                recommendedTopicIds: [],
+                strengths: [],
+                areasToGrow: [],
+                updatedAt: Date.now(),
+              },
+            },
+            updatedAt: Date.now(),
+          }));
+        }
+        setScreen({
+          name: 'arena',
+          returnTo: 'hub',
+          mode: { type: 'diagnostic', subject: activeSubject },
+        });
+      }}
+      onStartJourneyTopic={(topicId) =>
+        setScreen({
+          name: 'arena',
+          returnTo: 'hub',
+          mode: { type: 'topic', subject: activeSubject, topicId, isJourney: true, count: 7 },
+        })
+      }
+      onStartFreeTopic={(topicId) =>
+        setScreen({
+          name: 'arena',
+          returnTo: 'hub',
+          mode: { type: 'topic', subject: activeSubject, topicId, count: 7 },
+        })
+      }
+      onOpenExamPrep={() => setScreen({ name: 'exam' })}
+      onOpenQuickGames={() => setScreen({ name: 'games' })}
+    />
+  );
+};
+
+export default App;

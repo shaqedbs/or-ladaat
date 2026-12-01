@@ -1,0 +1,11 @@
+{
+  "appId": "il.family.orladaat",
+  "appName": "אור לדעת",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#FAF8F3"
+  }
+}

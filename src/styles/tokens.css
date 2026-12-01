@@ -1,0 +1,50 @@
+:root {
+  /* Typography */
+  --font-he: 'Heebo', 'Rubik', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Rubik', 'Heebo', system-ui, sans-serif;
+  --font-en: 'Nunito', 'Segoe UI', system-ui, sans-serif;
+
+  /* Spacing scale — calm, generous, ADHD-friendly */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 22px;
+  --space-6: 28px;
+  --space-7: 36px;
+  --space-8: 48px;
+
+  /* Radii */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --radius-pill: 999px;
+
+  /* Elevation — warm, soft, tactile */
+  --shadow-sm: 0 2px 8px rgba(15, 35, 55, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 35, 55, 0.08);
+  --shadow-lg: 0 16px 40px rgba(15, 35, 55, 0.12);
+  --shadow-btn: 0 4px 0 rgba(15, 35, 55, 0.14);
+
+  /* Semantic feedback colors — warm, calm, NEVER harsh */
+  --ok-bg: #E7F7EE;
+  --ok-border: #55B685;
+  --ok-text: #18623E;
+
+  --learn-bg: #FEF6E4;
+  --learn-border: #E5A93C;
+  --learn-text: #7A4F0B;
+
+  --hint-bg: #EAF4FB;
+  --hint-border: #4A9CD1;
+  --hint-text: #164C70;
+
+  --coin-gold: #E69D18;
+  --star-gold: #F2B705;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-med: 260ms;
+}
