@@ -1,7 +1,7 @@
 {
   "name": "or-ladaat",
-  "version": "1.0.0",
-  "description": "אור לדעת — אפליקציית למידה מותאמת אישית בחשבון, גאומטריה ואנגלית לאליאב והודיה",
+  "version": "1.1.0",
+  "description": "אור לדעת — אפליקציית למידה מותאמת אישית לאליאב, הודיה ותהילה",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",

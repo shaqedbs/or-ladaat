@@ -18,7 +18,7 @@ import type {
   SyncStatus,
 } from './types';
 import { todayIso } from './utils/hebrew';
-import { playSound } from './utils/sound';
+import { playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
 type Screen =
@@ -26,7 +26,7 @@ type Screen =
   | { name: 'hub' }
   | { name: 'arena'; mode: ArenaMode; returnTo: 'hub' | 'exam'; activeExamDay?: number }
   | { name: 'exam' }
-  | { name: 'games' }
+  | { name: 'games'; initialTab?: 'writing' | 'match' }
   | { name: 'world' }
   | { name: 'parent'; returnTo: 'welcome' | 'hub' };
 
@@ -63,8 +63,10 @@ export const App: React.FC = () => {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const stateRef = useRef(state);
-  stateRef.current = state;
   const syncTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   // Apply personalized child theme (or default welcome theme)
   useEffect(() => {
@@ -168,6 +170,12 @@ export const App: React.FC = () => {
     [activeChildId, updateState]
   );
 
+  const goHomeSwitchChild = useCallback(() => {
+    stopSpeaking();
+    setActiveChildId(null);
+    setScreen({ name: 'welcome' });
+  }, []);
+
   const toggleSound = () => {
     updateState((prev) => ({
       ...prev,
@@ -185,6 +193,27 @@ export const App: React.FC = () => {
     setInstallPrompt(null);
   };
 
+  const recordTracedLetter = useCallback(
+    (text: string) => {
+      updateActiveChild((c) => {
+        const cur = c.tracedLetters || [];
+        const nextTraced = cur.includes(text) ? cur : [...cur, text];
+        const today = todayIso();
+        const badges = new Set(c.badges);
+        if (nextTraced.length >= 5) badges.add('badge-heb-writer');
+        return {
+          ...c,
+          tracedLetters: nextTraced,
+          todayDateIso: today,
+          todayExercises: (c.todayDateIso === today ? c.todayExercises : 0) + 1,
+          badges: Array.from(badges),
+          updatedAt: Date.now(),
+        };
+      });
+    },
+    [updateActiveChild]
+  );
+
   const activeChild = activeChildId ? state.profiles[activeChildId] : null;
   const allExams = Object.values(state.exams);
 
@@ -199,7 +228,13 @@ export const App: React.FC = () => {
       const badges = new Set(c.badges);
       if (outcome === 'dont-know') badges.add('badge-brave-ask');
       if (nextDiag.status === 'completed') {
-        badges.add(subject === 'math' ? 'badge-diag-math' : 'badge-diag-eng');
+        badges.add(
+          subject === 'math'
+            ? 'badge-diag-math'
+            : subject === 'english'
+              ? 'badge-diag-eng'
+              : 'badge-diag-heb'
+        );
       }
       return {
         ...c,
@@ -234,12 +269,10 @@ export const App: React.FC = () => {
     updateState((prev) => {
       const child = prev.profiles[activeChildId];
       const streak = updateStreak(child);
-      const nextTodayEx =
-        (child.todayDateIso === today ? child.todayExercises : 0) + summary.total;
+      const nextTodayEx = (child.todayDateIso === today ? child.todayExercises : 0) + summary.total;
       const nextTodayMin =
         (child.todayDateIso === today ? child.todayMinutes : 0) + Math.max(1, Math.round(summary.durationSec / 60));
 
-      // Update per-topic mastery
       const nextMastery = { ...child.mastery };
       const badges = new Set(child.badges);
       if (summary.dontKnow > 0) badges.add('badge-brave-ask');
@@ -267,7 +300,13 @@ export const App: React.FC = () => {
           blendedScore >= 85 ? 3 : blendedScore >= 65 ? 2 : blendedScore >= 40 ? 1 : cur.stars;
 
         if (stars === 3) {
-          badges.add(summary.subject === 'math' ? 'badge-math-star' : 'badge-eng-star');
+          badges.add(
+            summary.subject === 'math'
+              ? 'badge-math-star'
+              : summary.subject === 'english'
+                ? 'badge-eng-star'
+                : 'badge-heb-reader'
+          );
         }
         nextMastery[tid] = {
           topicId: tid,
@@ -317,7 +356,6 @@ export const App: React.FC = () => {
         updatedAt: Date.now(),
       };
 
-      // Update Exam Plan if relevant (mark study day complete or append Mock Exam result!)
       let nextExams = prev.exams;
       if (summary.examId && prev.exams[summary.examId]) {
         const exam = prev.exams[summary.examId];
@@ -376,6 +414,7 @@ export const App: React.FC = () => {
         onUpdateState={updateState}
         onTriggerSync={runCloudSync}
         onClose={() => setScreen(screen.returnTo === 'welcome' ? { name: 'welcome' } : { name: 'hub' })}
+        onSwitchChild={goHomeSwitchChild}
       />
     );
   }
@@ -389,6 +428,7 @@ export const App: React.FC = () => {
         onSelectChild={(id) => {
           playSound('click', state.settings.soundEnabled);
           setActiveChildId(id);
+          setActiveSubject(id === 'tehila' ? 'hebrew' : 'math');
           setScreen({ name: 'hub' });
         }}
         onOpenParent={() => setScreen({ name: 'parent', returnTo: 'welcome' })}
@@ -412,6 +452,7 @@ export const App: React.FC = () => {
         speechMicEnabled={state.settings.speechMicEnabled}
         geminiApiKey={state.settings.geminiApiKey}
         onDiagnosticAnswer={handleDiagnosticAnswer}
+        onRecordTracedLetter={recordTracedLetter}
         onSessionComplete={handleSessionComplete}
         onRetryMissed={(missed) => {
           const fresh = missed.map((q) =>
@@ -430,6 +471,7 @@ export const App: React.FC = () => {
           });
         }}
         onExit={() => setScreen(screen.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' })}
+        onSwitchChild={goHomeSwitchChild}
       />
     );
   }
@@ -504,6 +546,7 @@ export const App: React.FC = () => {
           });
         }}
         onBack={() => setScreen({ name: 'hub' })}
+        onSwitchChild={goHomeSwitchChild}
       />
     );
   }
@@ -512,7 +555,8 @@ export const App: React.FC = () => {
     return (
       <QuickGames
         child={activeChild}
-        subject={activeSubject}
+        subject={activeChild.grade === 0 ? 'hebrew' : activeSubject}
+        initialTab={screen.initialTab}
         soundEnabled={state.settings.soundEnabled}
         englishAccent={state.settings.englishAccent}
         speechMicEnabled={state.settings.speechMicEnabled}
@@ -535,6 +579,7 @@ export const App: React.FC = () => {
             };
           });
         }}
+        onRecordTracedLetter={recordTracedLetter}
         onRewardCoins={(coins, badgeId) => {
           updateActiveChild((c) => {
             const streak = updateStreak(c);
@@ -552,6 +597,7 @@ export const App: React.FC = () => {
           });
         }}
         onBack={() => setScreen({ name: 'hub' })}
+        onSwitchChild={goHomeSwitchChild}
       />
     );
   }
@@ -563,6 +609,7 @@ export const App: React.FC = () => {
         soundEnabled={state.settings.soundEnabled}
         onUpdateChild={updateActiveChild}
         onBack={() => setScreen({ name: 'hub' })}
+        onSwitchChild={goHomeSwitchChild}
       />
     );
   }
@@ -570,7 +617,7 @@ export const App: React.FC = () => {
   return (
     <ChildHub
       child={activeChild}
-      subject={activeSubject}
+      subject={activeChild.grade === 0 ? 'hebrew' : activeSubject}
       exams={allExams}
       soundEnabled={state.settings.soundEnabled}
       englishAccent={state.settings.englishAccent}
@@ -579,22 +626,19 @@ export const App: React.FC = () => {
         playSound('click', state.settings.soundEnabled);
         setActiveSubject(sub);
       }}
-      onSwitchChild={() => {
-        setActiveChildId(null);
-        setScreen({ name: 'welcome' });
-      }}
+      onSwitchChild={goHomeSwitchChild}
       onToggleSound={toggleSound}
       onOpenParent={() => setScreen({ name: 'parent', returnTo: 'hub' })}
       onOpenWorldShop={() => setScreen({ name: 'world' })}
       onStartDiagnostic={() => {
-        // If already completed, reset cleanly for fresh re-run
-        if (activeChild.diagnostics[activeSubject].status === 'completed') {
+        const sub: Subject = activeChild.grade === 0 ? 'hebrew' : activeSubject;
+        if (activeChild.diagnostics[sub]?.status === 'completed') {
           updateActiveChild((c) => ({
             ...c,
             diagnostics: {
               ...c.diagnostics,
-              [activeSubject]: {
-                subject: activeSubject,
+              [sub]: {
+                subject: sub,
                 status: 'not-started',
                 currentEstGrade: c.grade,
                 strandEstimates: {},
@@ -611,25 +655,27 @@ export const App: React.FC = () => {
         setScreen({
           name: 'arena',
           returnTo: 'hub',
-          mode: { type: 'diagnostic', subject: activeSubject },
+          mode: { type: 'diagnostic', subject: sub },
         });
       }}
-      onStartJourneyTopic={(topicId) =>
+      onStartJourneyTopic={(topicId) => {
+        const sub: Subject = activeChild.grade === 0 ? 'hebrew' : activeSubject;
         setScreen({
           name: 'arena',
           returnTo: 'hub',
-          mode: { type: 'topic', subject: activeSubject, topicId, isJourney: true, count: 7 },
-        })
-      }
-      onStartFreeTopic={(topicId) =>
+          mode: { type: 'topic', subject: sub, topicId, isJourney: true, count: sub === 'hebrew' ? 5 : 7 },
+        });
+      }}
+      onStartFreeTopic={(topicId) => {
+        const sub: Subject = activeChild.grade === 0 ? 'hebrew' : activeSubject;
         setScreen({
           name: 'arena',
           returnTo: 'hub',
-          mode: { type: 'topic', subject: activeSubject, topicId, count: 7 },
-        })
-      }
+          mode: { type: 'topic', subject: sub, topicId, count: sub === 'hebrew' ? 5 : 7 },
+        });
+      }}
       onOpenExamPrep={() => setScreen({ name: 'exam' })}
-      onOpenQuickGames={() => setScreen({ name: 'games' })}
+      onOpenQuickGames={(initialTab) => setScreen({ name: 'games', initialTab })}
     />
   );
 };

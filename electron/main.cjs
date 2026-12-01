@@ -7,7 +7,7 @@ function createWindow() {
     height: 820,
     minWidth: 380,
     minHeight: 620,
-    title: 'אור לדעת — מסע הלמידה של אליאב והודיה',
+    title: 'אור לדעת — מסע הלמידה של אליאב, הודיה ותהילה',
     icon: path.join(__dirname, '..', 'build-resources', 'icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#FAF8F3',

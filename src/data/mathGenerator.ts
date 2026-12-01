@@ -430,7 +430,7 @@ function genOrderOps4(subSkill?: string): Question {
       promptHe: 'חשבו לפי סדר פעולות חשבון:',
       stimulus: `${a} + ${b} × ${c} = ?`,
       stimulusDir: 'ltr',
-      options: shuffle(Array.from(new Set([String(ans), String(trap), String(ans + b), String(Math.max(1, ans - c))]))),
+      options: makeNumericOptions(ans, [trap - ans, b, -c, a, 2]),
       correctAnswer: String(ans),
       hints: [
         'זוכרים את כלל הזהב? כפל וחילוק קודמים לחיבור וחיסור!',
@@ -445,8 +445,9 @@ function genOrderOps4(subSkill?: string): Question {
   const a = randInt(3, 12);
   const b = randInt(2, 9);
   const c = randInt(2, 6);
-  const d = randInt(3, 15);
-  const ans = (a + b) * c - d;
+  const prod = (a + b) * c;
+  const d = randInt(2, Math.min(15, prod - 2));
+  const ans = prod - d;
   return {
     id: uid('m4op'),
     topicId: 'math-order-ops-4',
@@ -1739,7 +1740,7 @@ function genEnrich7(subSkill?: string): Question {
 
 /** Generate a math question for a given grade & strand (used by Adaptive Diagnostic) */
 export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Question {
-  const map: Record<string, Record<GradeLevel, string>> = {
+  const map: Record<string, Partial<Record<GradeLevel, string>>> = {
     numbers: {
       2: 'math-add-sub-2',
       3: 'math-mul-div-3',

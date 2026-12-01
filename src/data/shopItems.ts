@@ -55,6 +55,13 @@ export const SHOP_THEMES: ShopTheme[] = [
     previewColors: ['#2D7D5F', '#D96B43', '#D49A2A'],
   },
   {
+    id: 'sunshine-garden',
+    name: 'גן השמש והקשת',
+    desc: 'שמנת חמימה, תות-קורל, שמש זהובה ומנטה שמחה',
+    price: 0,
+    previewColors: ['#D95F4C', '#E09B18', '#2F9B82'],
+  },
+  {
     id: 'jerusalem-gold',
     name: 'ירושלים של זהב',
     desc: 'אבן ירושלמית חמימה, כחול מלכותי וזהב',
@@ -87,6 +94,7 @@ export const SHOP_THEMES: ShopTheme[] = [
 export const SHOP_AVATARS: ShopAvatar[] = [
   { id: 'portrait-eliav', name: 'חוקר הכוכבים (אליאב)', category: 'portrait', price: 0 },
   { id: 'portrait-hodaya', name: 'חוקרת הטבע (הודיה)', category: 'portrait', price: 0 },
+  { id: 'portrait-tehila', name: 'חוקרת האותיות (תהילה)', category: 'portrait', price: 0 },
   { id: 'owl', name: 'ינשוף חכם', category: 'animal', price: 0 },
   { id: 'lion', name: 'גור אריות אמיץ', category: 'animal', price: 0 },
   { id: 'deer', name: 'צבי ארץ-ישראלי', category: 'animal', price: 0 },
@@ -128,6 +136,9 @@ export const BADGE_DEFS: BadgeDef[] = [
   { id: 'badge-welcome', name: 'תחילת המסע', desc: 'הצטרפת לאור לדעת — בהצלחה!', icon: '🌱' },
   { id: 'badge-diag-math', name: 'מצפן החשבון', desc: 'השלמת אבחון היכרות בחשבון וגאומטריה', icon: '🧭' },
   { id: 'badge-diag-eng', name: 'מצפן האנגלית', desc: 'השלמת אבחון היכרות באנגלית', icon: '🌍' },
+  { id: 'badge-diag-heb', name: 'מצפן האותיות', desc: 'השלמת משחק ההיכרות בקריאה וכתיבה', icon: '🅰️' },
+  { id: 'badge-heb-writer', name: 'סופרת צעירה', desc: 'כתבת 5 אותיות או מילים בלוח הכתיבה!', icon: '✏️' },
+  { id: 'badge-heb-reader', name: 'כוכבת הקריאה', desc: '3 כוכבים בנושא קריאה וכתיבה', icon: '📖' },
   { id: 'badge-brave-ask', name: 'לא הביישן למד', desc: 'אמרת "לא יודע/ת" ולמדת מההסבר!', icon: '💡' },
   { id: 'badge-streak-3', name: 'מתמיד/ה 3 ימים', desc: 'תרגול 3 ימים ברצף!', icon: '🔥' },
   { id: 'badge-streak-7', name: 'שבוע של אור', desc: 'תרגול 7 ימים ברצף!', icon: '🏆' },

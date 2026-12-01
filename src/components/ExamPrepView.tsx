@@ -5,6 +5,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardCheck,
+  Home,
   Plus,
   RefreshCw,
   Sparkles,
@@ -30,6 +31,7 @@ interface ExamPrepViewProps {
   onStartMockExam: (exam: ExamPlan, questions: Question[]) => void;
   onRetryMissed: (exam: ExamPlan, missed: Question[]) => void;
   onBack: () => void;
+  onSwitchChild: () => void;
 }
 
 function defaultFutureDateIso(daysAhead = 5): string {
@@ -49,6 +51,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   onStartMockExam,
   onRetryMissed,
   onBack,
+  onSwitchChild,
 }) => {
   const myExams = exams
     .filter((e) => e.childId === child.id && e.subject === subject)
@@ -144,9 +147,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   return (
     <div className="subpage-wrap">
       <header className="subpage-header">
-        <button type="button" className="btn btn-soft btn-sm" onClick={onBack}>
-          <ArrowRight size={16} /> חזרה למסך הבית
-        </button>
+        <div className="topbar-nav-group">
+          <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
+            <Home size={16} /> החלף ילד
+          </button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={onBack}>
+            <ArrowRight size={16} /> חזרה למסך הבית
+          </button>
+        </div>
         <div className="subpage-title">
           <Target size={22} />
           <h1>מתכוננים למבחן — {subjectLabel(subject)}</h1>

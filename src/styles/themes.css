@@ -43,6 +43,28 @@
   --hero-text: #FFFFFF;
 }
 
+/* Tehila default: Sunshine Garden (Joyful, Warm, Kindergarten-Friendly!) */
+[data-theme='sunshine-garden'] {
+  --bg-canvas: #FFFBF2;
+  --bg-canvas-accent: radial-gradient(circle at 14% 12%, rgba(242, 178, 52, 0.14), transparent 44%),
+    radial-gradient(circle at 86% 82%, rgba(232, 114, 102, 0.12), transparent 44%);
+  --surface: #FFFFFF;
+  --surface-soft: #FDF5E6;
+  --surface-tint: #FCECD5;
+  --border-soft: #F0DEC1;
+  --text-main: #2E2318;
+  --text-muted: #705B45;
+  --primary: #D95F4C;
+  --primary-hover: #BF4C3A;
+  --primary-soft: #FDEAE6;
+  --accent: #E09B18;
+  --accent-soft: #FEF3D4;
+  --secondary: #2F9B82;
+  --secondary-soft: #DFF4EE;
+  --hero-gradient: linear-gradient(135deg, #D95F4C 0%, #E78A44 55%, #E7B032 100%);
+  --hero-text: #FFFFFF;
+}
+
 /* Unlockable: Jerusalem of Gold */
 [data-theme='jerusalem-gold'] {
   --bg-canvas: #FBF7EE;

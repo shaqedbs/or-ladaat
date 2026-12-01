@@ -869,7 +869,7 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
 
 /** Generate English question for adaptive diagnostic by grade & strand */
 export function generateEnglishByGradeStrand(grade: GradeLevel, strand: string): Question {
-  const map: Record<string, Record<GradeLevel, string>> = {
+  const map: Record<string, Partial<Record<GradeLevel, string>>> = {
     vocabulary: {
       2: 'eng-phonics-3',
       3: 'eng-phonics-3',

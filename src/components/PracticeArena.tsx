@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   HelpCircle,
+  Home,
   Lightbulb,
   Mic,
   MicOff,
@@ -14,8 +15,8 @@ import {
 } from 'lucide-react';
 import { getTopicById } from '../data/curriculum';
 import {
-  DIAGNOSTIC_TOTAL_QUESTIONS,
   generateQuestionForTopic,
+  getDiagnosticTotalForSubject,
   getNextDiagnosticQuestion,
 } from '../engine/diagnostic';
 import { getExtraAiExplanation } from '../engine/gemini';
@@ -27,6 +28,7 @@ import {
   getWrongEmpathy,
   gradeEstimateDescription,
   gradeLabel,
+  stripNikud,
   subjectLabel,
 } from '../utils/hebrew';
 import {
@@ -35,7 +37,10 @@ import {
   listenEnglishSpeech,
   playSound,
   speakEnglish,
+  speakHebrew,
+  stopSpeaking,
 } from '../utils/sound';
+import { LetterTracingPad } from './LetterTracingPad';
 import { MathDiagram } from './MathDiagram';
 import { Scratchpad } from './Scratchpad';
 import { SummaryModal } from './SummaryModal';
@@ -54,6 +59,7 @@ interface PracticeArenaProps {
   speechMicEnabled: boolean;
   geminiApiKey: string;
   onDiagnosticAnswer: (subject: Subject, question: Question, outcome: 'correct' | 'wrong' | 'dont-know') => void;
+  onRecordTracedLetter?: (text: string) => void;
   onSessionComplete: (summary: {
     subject: Subject;
     modeType: ArenaMode['type'];
@@ -68,6 +74,7 @@ interface PracticeArenaProps {
   }) => void;
   onRetryMissed?: (missed: Question[]) => void;
   onExit: () => void;
+  onSwitchChild: () => void;
 }
 
 export const PracticeArena: React.FC<PracticeArenaProps> = ({
@@ -78,17 +85,21 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   speechMicEnabled,
   geminiApiKey,
   onDiagnosticAnswer,
+  onRecordTracedLetter,
   onSessionComplete,
   onRetryMissed,
   onExit,
+  onSwitchChild,
 }) => {
   const isDiagnostic = mode.type === 'diagnostic';
   const isMockExam = mode.type === 'mock-exam';
+  const isHebrewKinder = mode.subject === 'hebrew' || child.grade === 0;
+  const diagTotal = getDiagnosticTotalForSubject(mode.subject);
   const targetTotal = isDiagnostic
-    ? DIAGNOSTIC_TOTAL_QUESTIONS
+    ? diagTotal
     : mode.type === 'topic'
-      ? mode.count || 7
-      : mode.questions.length;
+      ? mode.count || (isHebrewKinder ? 5 : 7)
+      : Math.max(1, mode.questions.length);
 
   const [question, setQuestion] = useState<Question>(() => {
     if (mode.type === 'diagnostic') {
@@ -97,7 +108,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     if (mode.type === 'topic') {
       return generateQuestionForTopic(mode.topicId, child.grade);
     }
-    return mode.questions[0];
+    return mode.questions[0] || generateQuestionForTopic('math-order-ops-4', child.grade);
   });
 
   const [stepIndex, setStepIndex] = useState<number>(() =>
@@ -125,31 +136,49 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const [aiExplain, setAiExplain] = useState('');
   const [loadingAi, setLoadingAi] = useState(false);
 
-  // Session counters
-  const startedAtRef = useRef(Date.now());
-  const [correctCount, setCorrectCount] = useState(0);
-  const [dontKnowCount, setDontKnowCount] = useState(0);
+  // Session counters (accurately preserves prior answers when resuming diagnostic!)
+  const startedAtRef = useRef(0);
+  const [correctCount, setCorrectCount] = useState(() =>
+    mode.type === 'diagnostic'
+      ? child.diagnostics[mode.subject].answers.filter((a) => a.outcome === 'correct').length
+      : 0
+  );
+  const [dontKnowCount, setDontKnowCount] = useState(() =>
+    mode.type === 'diagnostic'
+      ? child.diagnostics[mode.subject].answers.filter((a) => a.outcome === 'dont-know').length
+      : 0
+  );
   const [missedQuestions, setMissedQuestions] = useState<Question[]>([]);
-  const [topicResults, setTopicResults] = useState<Record<string, { correct: number; total: number; dontKnow: number }>>({});
+  const [topicResults, setTopicResults] = useState<
+    Record<string, { correct: number; total: number; dontKnow: number }>
+  >({});
   const [isReinforcementStep, setIsReinforcementStep] = useState(false);
 
-  // Cleanup mic on unmount
+  // Track start time and cleanup mic & speech on unmount
   useEffect(() => {
+    startedAtRef.current = Date.now();
     return () => {
       stopMicRef.current?.();
+      stopSpeaking();
     };
   }, []);
 
-  // Auto-play audio for listening-mc questions once per new question
+  // Auto-play audio for listening-mc (English) AND for Tehila's Hebrew audio-guided prompts!
   useEffect(() => {
-    if (question.kind === 'listening-mc' && question.audioText && soundEnabled) {
+    if (!soundEnabled || phase !== 'answering') return;
+    if (question.audioHe && isHebrewKinder) {
+      const t = setTimeout(() => speakHebrew(question.audioHe!, false), 320);
+      return () => clearTimeout(t);
+    }
+    if (question.kind === 'listening-mc' && question.audioText) {
       const t = setTimeout(() => speakEnglish(question.audioText!, englishAccent, false), 350);
       return () => clearTimeout(t);
     }
-  }, [question.id, question.kind, question.audioText, englishAccent, soundEnabled]);
+  }, [question.id, question.kind, question.audioText, question.audioHe, isHebrewKinder, englishAccent, soundEnabled, phase]);
 
   const resetForNextQuestion = (nextQ: Question) => {
     stopMicRef.current?.();
+    stopSpeaking();
     setQuestion(nextQ);
     setInputVal('');
     setSelectedTiles([]);
@@ -164,7 +193,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   };
 
   const normalizeAns = (val: string) =>
-    val
+    stripNikud(val)
       .trim()
       .toLowerCase()
       .replace(/,/g, '')
@@ -173,12 +202,16 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   const checkAnswerValue = (userAnswer: string): boolean => {
     const cleanUser = normalizeAns(userAnswer);
+    const cleanCorrect = normalizeAns(question.correctAnswer);
+    if (!cleanUser) return false;
     const validList = [question.correctAnswer, ...(question.acceptedAnswers || [])].map(normalizeAns);
     if (validList.includes(cleanUser)) return true;
-    // Also numeric equality (e.g. 4.5 == 4.50)
-    const numU = Number(cleanUser);
-    const numC = Number(normalizeAns(question.correctAnswer));
-    if (!Number.isNaN(numU) && !Number.isNaN(numC) && Math.abs(numU - numC) < 1e-6) return true;
+    // Numeric equality (guarded against empty string -> 0!)
+    if (cleanCorrect !== '') {
+      const numU = Number(cleanUser);
+      const numC = Number(cleanCorrect);
+      if (!Number.isNaN(numU) && !Number.isNaN(numC) && Math.abs(numU - numC) < 1e-6) return true;
+    }
     return false;
   };
 
@@ -186,30 +219,34 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     setOutcome(res);
     setChosenOption(answerText ?? null);
 
+    let msg = '';
     if (res === 'correct') {
       playSound('correct', soundEnabled);
-      setFeedbackMsg(getCorrectPraise(child));
+      msg = getCorrectPraise(child);
+      if (isHebrewKinder && soundEnabled) {
+        setTimeout(() => speakHebrew(msg), 240);
+      }
     } else if (res === 'dont-know') {
       playSound('hint', soundEnabled);
-      setFeedbackMsg(
-        isDiagnostic
-          ? g(
-              child,
-              'תודה על הכנות! זה עוזר לי להכיר בדיוק מאיפה להתחיל איתך 🌟',
-              'תודה על הכנות! זה עוזר לי להכיר בדיוק מאיפה להתחיל איתך 🌟'
-            )
-          : getDontKnowEmpathy(child)
-      );
+      msg = isDiagnostic
+        ? 'תודה על הכנות! זה עוזר לי להכיר בדיוק מאיפה להתחיל איתך 🌟'
+        : getDontKnowEmpathy(child);
+      if (isHebrewKinder && soundEnabled) {
+        const spokenStep = question.explanationSteps[0] || '';
+        setTimeout(() => speakHebrew(isDiagnostic ? msg : `${msg} ${spokenStep}`), 220);
+      }
     } else {
       playSound('gentle-try', soundEnabled);
-      setFeedbackMsg(
-        isDiagnostic
-          ? 'מעולה שניסית! נמשיך לשאלה הבאה כדי לדייק את המסלול שלך.'
-          : getWrongEmpathy(child)
-      );
+      msg = isDiagnostic
+        ? 'מעולה שניסית! נמשיך לשאלה הבאה כדי לדייק את המסלול שלך.'
+        : getWrongEmpathy(child);
+      if (isHebrewKinder && soundEnabled) {
+        const spokenStep = question.explanationSteps[0] || '';
+        setTimeout(() => speakHebrew(isDiagnostic ? msg : `${msg} ${spokenStep}`), 220);
+      }
     }
+    setFeedbackMsg(msg);
 
-    // Don't double-count reinforcement questions toward main progress
     if (!isReinforcementStep) {
       if (isDiagnostic) {
         onDiagnosticAnswer(mode.subject, question, res);
@@ -237,7 +274,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const handleSubmitTypedOrTiles = () => {
     if (phase !== 'answering') return;
     if (question.kind === 'word-tiles' && question.tiles) {
-      const built = selectedTiles.map((idx) => question.tiles![idx]).join(' ');
+      const joiner = question.tileJoin ?? ' ';
+      const built = selectedTiles.map((idx) => question.tiles![idx]).join(joiner);
       if (!built) return;
       recordOutcome(checkAnswerValue(built) ? 'correct' : 'wrong', built);
       return;
@@ -274,13 +312,17 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   };
 
   const handleNext = () => {
+    stopSpeaking();
     if (isReinforcementStep) {
       setIsReinforcementStep(false);
     }
-    const nextIdx = isReinforcementStep ? stepIndex + 1 : stepIndex + 1;
+    const nextIdx = stepIndex + 1;
 
     if (nextIdx >= targetTotal) {
       playSound('celebrate', soundEnabled);
+      if (isHebrewKinder && soundEnabled) {
+        speakHebrew(`כל הכבוד תהילה! סיימת בהצלחה וזכית בכוכבים ובמטבעות!`);
+      }
       setPhase('finished');
       const durationSec = Math.max(15, Math.round((Date.now() - startedAtRef.current) / 1000));
       onSessionComplete({
@@ -301,7 +343,6 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     setStepIndex(nextIdx);
 
     if (mode.type === 'diagnostic') {
-      // Child's diagnostic state has already been updated via onDiagnosticAnswer!
       const nextQ = getNextDiagnosticQuestion(child.diagnostics[mode.subject], child);
       resetForNextQuestion(nextQ);
     } else if (mode.type === 'topic') {
@@ -334,20 +375,30 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     const diagNow = child.diagnostics[mode.subject];
     return (
       <div className="arena-page">
+        <div className="arena-topbar">
+          <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
+            <Home size={16} /> תפריט ראשי / החלף ילד
+          </button>
+          <div />
+        </div>
         <div className="celebration-card">
           <div className="celebration-icon">{isDiagnostic ? '🧭' : pct >= 80 ? '🏆' : '🌟'}</div>
           <h1>
             {isDiagnostic
-              ? g(child, `כל הכבוד ${child.name}! סיימת את אבחון ההיכרות!`, `כל הכבוד ${child.name}! סיימת את אבחון ההיכרות!`)
+              ? `כל הכבוד ${child.name}! סיימת את משחק ההיכרות!`
               : isMockExam
                 ? `סיימנו את מבחן הדמה — ציון: ${pct}%!`
-                : g(child, `איזה אלוף ${child.name}! סיימת את האימון!`, `איזו אלופה ${child.name}! סיימת את האימון!`)}
+                : g(
+                    child,
+                    `איזה אלוף ${child.name}! סיימת את האימון!`,
+                    `איזו אלופה ${child.name}! סיימת את האימון!`
+                  )}
           </h1>
 
           {isDiagnostic ? (
             <div className="diag-result-box">
               <div className="diag-result-grade">
-                רמה משוערת ב{subjectLabel(mode.subject)}:{' '}
+                רמה מאובחנת ב{subjectLabel(mode.subject)}:{' '}
                 <strong>{gradeEstimateDescription(diagNow.currentEstGrade, child.grade)}</strong>
               </div>
               {diagNow.strengths.length > 0 && (
@@ -384,7 +435,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           )}
 
           <div className="celebration-actions">
-            {missedQuestions.length > 0 && onRetryMissed && !isDiagnostic && (
+            {missedQuestions.length > 0 && onRetryMissed && !isDiagnostic && !isHebrewKinder && (
               <button
                 type="button"
                 className="btn btn-accent btn-lg"
@@ -404,17 +455,37 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   // ---------- ACTIVE QUESTION VIEW ----------
   return (
-    <div className="arena-page">
+    <div className={`arena-page ${isHebrewKinder ? 'kinder-arena' : ''}`}>
       <header className="arena-topbar">
-        <button type="button" className="btn btn-soft btn-sm" onClick={onExit}>
-          <ArrowRight size={16} /> {isDiagnostic ? 'שמור וצא (אפשר להמשיך אחר כך)' : 'חזרה'}
-        </button>
+        <div className="topbar-nav-group">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm btn-home-switch"
+            onClick={() => {
+              stopSpeaking();
+              onSwitchChild();
+            }}
+            title="חזרה לתפריט הראשי לבחירת ילד"
+          >
+            <Home size={16} /> החלף ילד
+          </button>
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            onClick={() => {
+              stopSpeaking();
+              onExit();
+            }}
+          >
+            <ArrowRight size={16} /> {isDiagnostic ? 'שמור וצא' : 'חזרה'}
+          </button>
+        </div>
 
         <div className="arena-progress-wrap">
           <div className="arena-title-line">
             <span>
               {isDiagnostic
-                ? `🧭 אבחון היכרות — ${subjectLabel(mode.subject)}`
+                ? `🧭 ${isHebrewKinder ? 'מִשְׂחַק הֶכֵּרוּת' : 'אבחון היכרות'} — ${subjectLabel(mode.subject)}`
                 : isMockExam
                   ? `🎯 מבחן דמה: ${mode.title}`
                   : isReinforcementStep
@@ -465,14 +536,26 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <button
                     type="button"
                     className="btn btn-soft btn-xs"
-                    onClick={() => speakEnglish(`${question.passage!.title}. ${question.passage!.paragraphs.join(' ')}`, englishAccent, false)}
+                    onClick={() =>
+                      speakEnglish(
+                        `${question.passage!.title}. ${question.passage!.paragraphs.join(' ')}`,
+                        englishAccent,
+                        false
+                      )
+                    }
                   >
                     <Volume2 size={15} /> הקרא סיפור
                   </button>
                   <button
                     type="button"
                     className="btn btn-soft btn-xs"
-                    onClick={() => speakEnglish(`${question.passage!.title}. ${question.passage!.paragraphs.join(' ')}`, englishAccent, true)}
+                    onClick={() =>
+                      speakEnglish(
+                        `${question.passage!.title}. ${question.passage!.paragraphs.join(' ')}`,
+                        englishAccent,
+                        true
+                      )
+                    }
                   >
                     🐢 לאט
                   </button>
@@ -484,12 +567,42 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </article>
           )}
 
+          {/* Big Friendly Visual Emoji for Tehila's Kindergarten Reading */}
+          {question.visualEmoji && (
+            <div className="kinder-visual-hero" aria-hidden="true">
+              <span>{question.visualEmoji}</span>
+            </div>
+          )}
+
+          {/* Hebrew Voice Replay Bar for Tehila */}
+          {question.audioHe && (
+            <div className="audio-controls-bar center">
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => speakHebrew(question.audioHe!, false)}
+              >
+                <Volume2 size={22} /> הַקְשִׁיבִי שׁוּב 🔊
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft"
+                onClick={() => speakHebrew(question.audioHe!, true)}
+              >
+                🐢 לְאַט
+              </button>
+            </div>
+          )}
+
           {/* Prompt */}
           <h2 className="question-prompt">{question.promptHe}</h2>
 
-          {/* Stimulus (English sentence or Math formula) */}
+          {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula) */}
           {question.stimulus && (
-            <div className="question-stimulus" dir={question.stimulusDir || 'ltr'}>
+            <div
+              className={`question-stimulus ${isHebrewKinder ? 'kinder-stimulus' : ''}`}
+              dir={question.stimulusDir || 'ltr'}
+            >
               {question.stimulus}
             </div>
           )}
@@ -520,19 +633,37 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           {/* ANSWER INTERACTION AREA */}
           {phase === 'answering' && (
             <div className="answer-area">
+              {/* 0. Guided Hebrew Letter/Word Tracing (Tehila!) */}
+              {question.kind === 'letter-trace' && question.traceTarget && (
+                <LetterTracingPad
+                  key={question.id}
+                  text={question.traceTarget.text}
+                  spokenText={question.traceTarget.letterName}
+                  emoji={question.traceTarget.emoji}
+                  subtitle={question.traceTarget.wordExample}
+                  soundEnabled={soundEnabled}
+                  onComplete={() => {
+                    onRecordTracedLetter?.(question.traceTarget!.text);
+                    recordOutcome('correct', question.traceTarget!.text);
+                  }}
+                />
+              )}
+
               {/* 1. Multiple Choice / Listening MC */}
               {(question.kind === 'multiple-choice' || question.kind === 'listening-mc') && question.options && (
-                <div className="options-grid">
+                <div className={`options-grid ${isHebrewKinder ? 'kinder-options' : ''}`}>
                   {question.options.map((opt, idx) => {
                     const isLtr = /^[A-Za-z0-9\-+/.<>=\s()'?!:%]+$/.test(opt);
                     return (
                       <button
                         key={idx}
                         type="button"
-                        className="option-btn"
+                        className={`option-btn ${isHebrewKinder ? 'kinder-option-btn' : ''}`}
                         onClick={() => recordOutcome(checkAnswerValue(opt) ? 'correct' : 'wrong', opt)}
                       >
-                        <span className="opt-letter">{['א', 'ב', 'ג', 'ד'][idx] || idx + 1}</span>
+                        {!isHebrewKinder && (
+                          <span className="opt-letter">{['א', 'ב', 'ג', 'ד'][idx] || idx + 1}</span>
+                        )}
                         <span className="opt-text" dir={isLtr ? 'ltr' : 'rtl'}>
                           {opt}
                         </span>
@@ -546,11 +677,13 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               {(question.kind === 'numeric-input' || question.kind === 'text-input') && (
                 <div className="typed-answer-box">
                   <input
-                    type={question.kind === 'numeric-input' ? 'text' : 'text'}
+                    type="text"
                     inputMode={question.kind === 'numeric-input' ? 'decimal' : 'text'}
                     dir="ltr"
                     className="big-answer-input"
-                    placeholder={question.kind === 'numeric-input' ? 'הקלידו את המספר...' : 'Type the English word...'}
+                    placeholder={
+                      question.kind === 'numeric-input' ? 'הקלידו את המספר...' : 'Type the English word...'
+                    }
                     value={inputVal}
                     onChange={(e) => setInputVal(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSubmitTypedOrTiles()}
@@ -583,18 +716,22 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 </div>
               )}
 
-              {/* 3. Word Tiles Sentence Builder */}
+              {/* 3. Word / Syllable Tiles Builder (English LTR or Hebrew RTL!) */}
               {question.kind === 'word-tiles' && question.tiles && (
                 <div className="tiles-builder">
-                  <div className="tiles-dropzone" dir="ltr">
+                  <div className="tiles-dropzone" dir={isHebrewKinder ? 'rtl' : 'ltr'}>
                     {selectedTiles.length === 0 ? (
-                      <span className="tiles-placeholder">לחצו על המילים למטה לפי הסדר הנכון...</span>
+                      <span className="tiles-placeholder">
+                        {isHebrewKinder
+                          ? 'לַחֲצִי עַל הָאוֹתִיּוֹת לְמַטָּה לְפִי הַסֵּדֶר...'
+                          : 'לחצו על המילים למטה לפי הסדר הנכון...'}
+                      </span>
                     ) : (
                       selectedTiles.map((tileIdx, pos) => (
                         <button
                           key={`${tileIdx}-${pos}`}
                           type="button"
-                          className="word-tile placed"
+                          className={`word-tile placed ${isHebrewKinder ? 'kinder-tile' : ''}`}
                           onClick={() => setSelectedTiles((prev) => prev.filter((_, p) => p !== pos))}
                         >
                           {question.tiles![tileIdx]}
@@ -602,7 +739,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       ))
                     )}
                   </div>
-                  <div className="tiles-bank" dir="ltr">
+                  <div className="tiles-bank" dir={isHebrewKinder ? 'rtl' : 'ltr'}>
                     {question.tiles.map((word, idx) => {
                       const used = selectedTiles.includes(idx);
                       return (
@@ -610,8 +747,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                           key={idx}
                           type="button"
                           disabled={used}
-                          className={`word-tile ${used ? 'used' : ''}`}
-                          onClick={() => setSelectedTiles((prev) => [...prev, idx])}
+                          className={`word-tile ${used ? 'used' : ''} ${isHebrewKinder ? 'kinder-tile' : ''}`}
+                          onClick={() => {
+                            if (isHebrewKinder && soundEnabled) speakHebrew(word);
+                            setSelectedTiles((prev) => [...prev, idx]);
+                          }}
                         >
                           {word}
                         </button>
@@ -624,7 +764,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                     disabled={selectedTiles.length !== question.tiles.length}
                     onClick={handleSubmitTypedOrTiles}
                   >
-                    <Check size={18} /> בדוק את המשפט
+                    <Check size={18} /> {isHebrewKinder ? 'בִּדְקִי אֶת הַמִּלָּה! ✨' : 'בדוק את המשפט'}
                   </button>
                 </div>
               )}
@@ -674,10 +814,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                     className="btn btn-soft btn-sm"
                     onClick={() => {
                       playSound('hint', soundEnabled);
-                      setHintLevel((h) => (h < 2 ? ((h + 1) as 1 | 2) : 2));
+                      const nextLevel = hintLevel < 2 ? ((hintLevel + 1) as 1 | 2) : 2;
+                      setHintLevel(nextLevel);
+                      if (isHebrewKinder && soundEnabled) {
+                        speakHebrew(question.hints[nextLevel - 1]);
+                      }
                     }}
                   >
-                    <Lightbulb size={16} /> {hintLevel === 0 ? 'אפשר רמז?' : 'עוד רמז קטן'}
+                    <Lightbulb size={16} /> {hintLevel === 0 ? 'אֶפְשָׁר רֶמֶז? 💡' : 'עוֹד רֶמֶז קָטָן'}
                   </button>
                 )}
 
@@ -686,7 +830,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   className="btn btn-dontknow btn-sm"
                   onClick={() => recordOutcome('dont-know')}
                 >
-                  <HelpCircle size={16} /> {g(child, 'עוד לא למדתי / לא יודע', 'עוד לא למדתי / לא יודעת')}
+                  <HelpCircle size={16} />{' '}
+                  {g(child, 'עוד לא למדתי / לא יודע', 'עוֹד לֹא לָמַדְתִּי / לֹא יוֹדַעַת')}
                 </button>
               </div>
             </div>
@@ -738,7 +883,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
               <div className="feedback-actions">
                 <button type="button" className="btn btn-primary btn-lg" onClick={handleNext}>
-                  {stepIndex + 1 >= targetTotal ? 'לסיכום התוצאות ←' : 'לשאלה הבאה ←'}
+                  {stepIndex + 1 >= targetTotal ? 'לְסִכּוּם הַתּוֹצָאוֹת ←' : 'לַשְּׁאֵלָה הַבָּאָה ←'}
                 </button>
 
                 {outcome !== 'correct' && !isDiagnostic && !isMockExam && !isReinforcementStep && (
@@ -747,7 +892,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   </button>
                 )}
 
-                {outcome !== 'correct' && !isDiagnostic && geminiApiKey && !aiExplain && (
+                {outcome !== 'correct' && !isDiagnostic && geminiApiKey && !aiExplain && !isHebrewKinder && (
                   <button
                     type="button"
                     className="btn btn-soft btn-sm"

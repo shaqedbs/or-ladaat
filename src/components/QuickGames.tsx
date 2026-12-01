@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ArrowRight, Mic, MicOff, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Check, Home, Mic, MicOff, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { ENGLISH_VOCAB_LIST } from '../data/englishBank';
+import { HEBREW_LETTERS, HEBREW_WORD_BANK, TRACING_SPECIAL_WORDS } from '../data/hebrewBank';
 import type { ChildProfile, Subject } from '../types';
 import { g } from '../utils/hebrew';
 import {
@@ -9,44 +10,90 @@ import {
   listenEnglishSpeech,
   playSound,
   speakEnglish,
+  speakHebrew,
+  stopSpeaking,
 } from '../utils/sound';
+import { LetterTracingPad } from './LetterTracingPad';
 
 interface QuickGamesProps {
   child: ChildProfile;
   subject: Subject;
+  initialTab?: 'writing' | 'match';
   soundEnabled: boolean;
   englishAccent: 'en-US' | 'en-GB';
   speechMicEnabled: boolean;
   onRecordMultiplication: (factKey: string, isCorrect: boolean) => void;
+  onRecordTracedLetter: (text: string) => void;
   onRewardCoins: (coins: number, badgeId?: string) => void;
   onBack: () => void;
+  onSwitchChild: () => void;
 }
 
 export const QuickGames: React.FC<QuickGamesProps> = ({
   child,
   subject,
+  initialTab,
   soundEnabled,
   englishAccent,
   speechMicEnabled,
   onRecordMultiplication,
+  onRecordTracedLetter,
   onRewardCoins,
   onBack,
+  onSwitchChild,
 }) => {
+  useEffect(() => {
+    return () => stopSpeaking();
+  }, []);
+
   return (
     <div className="subpage-wrap">
       <header className="subpage-header">
-        <button type="button" className="btn btn-soft btn-sm" onClick={onBack}>
-          <ArrowRight size={16} /> חזרה למסך הבית
-        </button>
+        <div className="topbar-nav-group">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm btn-home-switch"
+            onClick={() => {
+              stopSpeaking();
+              onSwitchChild();
+            }}
+          >
+            <Home size={16} /> החלף ילד
+          </button>
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            onClick={() => {
+              stopSpeaking();
+              onBack();
+            }}
+          >
+            <ArrowRight size={16} /> חזרה למסך הבית
+          </button>
+        </div>
         <div className="subpage-title">
           <Sparkles size={22} />
-          <h1>{subject === 'math' ? 'אלוף/ת לוח הכפל — אימון רגוע' : 'כרטיסיות אנגלית וסטודיו דיבור'}</h1>
+          <h1>
+            {subject === 'hebrew'
+              ? 'לוּחַ כְּתִיבָה וּמִשְׂחֲקֵי קְרִיאָה שֶׁל תְּהִילָּה'
+              : subject === 'math'
+                ? 'אלוף/ת לוח הכפל — אימון רגוע'
+                : 'כרטיסיות אנגלית וסטודיו דיבור'}
+          </h1>
         </div>
         <span className="stat-chip coin-chip">🪙 {child.coins}</span>
       </header>
 
       <main className="subpage-main">
-        {subject === 'math' ? (
+        {subject === 'hebrew' ? (
+          <HebrewKinderGames
+            child={child}
+            initialTab={initialTab || 'writing'}
+            soundEnabled={soundEnabled}
+            onRecordTraced={onRecordTracedLetter}
+            onReward={onRewardCoins}
+          />
+        ) : subject === 'math' ? (
           <MultiplicationGame
             child={child}
             soundEnabled={soundEnabled}
@@ -63,6 +110,281 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
           />
         )}
       </main>
+    </div>
+  );
+};
+
+/* =========================================================================
+   HEBREW KINDERGARTEN: LETTER & WORD TRACING STUDIO + PICTURE-WORD MATCH
+   ========================================================================= */
+const HebrewKinderGames: React.FC<{
+  child: ChildProfile;
+  initialTab: 'writing' | 'match';
+  soundEnabled: boolean;
+  onRecordTraced: (text: string) => void;
+  onReward: (coins: number, badgeId?: string) => void;
+}> = ({ child, initialTab, soundEnabled, onRecordTraced, onReward }) => {
+  const [tab, setTab] = useState<'writing' | 'match'>(initialTab);
+  const [writeMode, setWriteMode] = useState<'words' | 'letters'>('words');
+  const [selectedWordIdx, setSelectedWordIdx] = useState(0);
+  const [selectedLetterIdx, setSelectedLetterIdx] = useState(0);
+  const [tracePraise, setTracePraise] = useState('');
+
+  const traced = child.tracedLetters || [];
+  const activeWord = TRACING_SPECIAL_WORDS[selectedWordIdx % TRACING_SPECIAL_WORDS.length];
+  const activeLetter = HEBREW_LETTERS[selectedLetterIdx % HEBREW_LETTERS.length];
+
+  // Picture-Word Match state (pure lazy state initialization)
+  const makeHebrewRound = () => {
+    const picked = [...HEBREW_WORD_BANK].sort(() => Math.random() - 0.5).slice(0, 5);
+    const pics = [...picked].sort(() => Math.random() - 0.5);
+    return { words: picked, pics };
+  };
+  const [hebrewRound, setHebrewRound] = useState(makeHebrewRound);
+  const roundWords = hebrewRound.words;
+  const shuffledPics = hebrewRound.pics;
+  const [pickedWord, setPickedWord] = useState<string | null>(null);
+  const [matchedWords, setMatchedWords] = useState<string[]>([]);
+  const [wrongFlash, setWrongFlash] = useState<string | null>(null);
+
+  const handleTraceSuccess = (text: string, spoken: string) => {
+    playSound('celebrate', soundEnabled);
+    onRecordTraced(text);
+    const nextCount = traced.includes(text) ? traced.length : traced.length + 1;
+    onReward(10, nextCount >= 5 ? 'badge-heb-writer' : undefined);
+    setTracePraise(`🌟 כָּל הַכָּבוֹד ${child.name}! כָּתַבְתְּ מְעֻלֶּה אֶת "${text}" (+10 מטבעות!)`);
+    if (soundEnabled) speakHebrew(`כל הכבוד ${child.name}! כתבת מעולה את ${spoken}!`);
+  };
+
+  const handlePickPic = (plain: string) => {
+    if (!pickedWord || matchedWords.includes(plain)) return;
+    if (pickedWord === plain) {
+      playSound('correct', soundEnabled);
+      const next = [...matchedWords, plain];
+      setMatchedWords(next);
+      setPickedWord(null);
+      if (next.length === roundWords.length) {
+        playSound('celebrate', soundEnabled);
+        onReward(15);
+        if (soundEnabled) speakHebrew(`איזו אלופה ${child.name}! התאמת את כל התמונות והמילים!`);
+      }
+    } else {
+      playSound('gentle-try', soundEnabled);
+      setWrongFlash(plain);
+      setTimeout(() => setWrongFlash(null), 480);
+    }
+  };
+
+  return (
+    <div className="games-stack">
+      <div className="section-switch-bar">
+        <button
+          type="button"
+          className={`seg-btn ${tab === 'writing' ? 'active' : ''}`}
+          onClick={() => setTab('writing')}
+        >
+          ✏️ לוּחַ כְּתִיבָה וְאוֹתִיּוֹת
+        </button>
+        <button
+          type="button"
+          className={`seg-btn ${tab === 'match' ? 'active' : ''}`}
+          onClick={() => setTab('match')}
+        >
+          🎵 מִשְׂחַק תְּמוּנוֹת וּמִלִּים
+        </button>
+      </div>
+
+      {tab === 'writing' && (
+        <section className="card-panel">
+          <div className="match-header">
+            <div className="table-filter-row" style={{ marginBottom: 0 }}>
+              <button
+                type="button"
+                className={`filter-pill ${writeMode === 'words' ? 'active' : ''}`}
+                onClick={() => {
+                  setWriteMode('words');
+                  setTracePraise('');
+                }}
+              >
+                🌟 מִלִּים מְיֻחָדוֹת (תְּהִילָּה, אַבָּא, אִמָּא...)
+              </button>
+              <button
+                type="button"
+                className={`filter-pill ${writeMode === 'letters' ? 'active' : ''}`}
+                onClick={() => {
+                  setWriteMode('letters');
+                  setTracePraise('');
+                }}
+              >
+                🅰️ כָּל הָאוֹתִיּוֹת (א׳–ת׳)
+              </button>
+            </div>
+            <span className="meta-chip">✏️ נכתבו: {traced.length}</span>
+          </div>
+
+          {writeMode === 'words' ? (
+            <div className="kinder-picker-strip">
+              {TRACING_SPECIAL_WORDS.map((w, idx) => {
+                const isDone = traced.includes(w.text);
+                return (
+                  <button
+                    key={w.text}
+                    type="button"
+                    className={`kinder-pick-pill ${selectedWordIdx === idx ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                    onClick={() => {
+                      setSelectedWordIdx(idx);
+                      setTracePraise('');
+                      if (soundEnabled) speakHebrew(w.spoken);
+                    }}
+                  >
+                    <span>{w.emoji}</span> <strong>{w.text}</strong> {isDone && <Check size={14} />}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="kinder-letters-strip">
+              {HEBREW_LETTERS.map((l, idx) => {
+                const isDone = traced.includes(l.letter);
+                return (
+                  <button
+                    key={l.letter}
+                    type="button"
+                    className={`kinder-letter-btn ${selectedLetterIdx === idx ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                    onClick={() => {
+                      setSelectedLetterIdx(idx);
+                      setTracePraise('');
+                      if (soundEnabled) speakHebrew(`${l.nameSpoken}, כמו ${l.wordPlain}`);
+                    }}
+                  >
+                    {l.letter}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <LetterTracingPad
+            key={writeMode === 'words' ? activeWord.text : activeLetter.letter}
+            text={writeMode === 'words' ? activeWord.text : activeLetter.letter}
+            spokenText={
+              writeMode === 'words'
+                ? activeWord.spoken
+                : `${activeLetter.nameSpoken}, כמו ${activeLetter.wordPlain}`
+            }
+            emoji={writeMode === 'words' ? activeWord.emoji : activeLetter.emoji}
+            subtitle={
+              writeMode === 'words'
+                ? activeWord.label
+                : `${activeLetter.name} — כְּמוֹ ${activeLetter.wordNikud}`
+            }
+            soundEnabled={soundEnabled}
+            onComplete={() =>
+              handleTraceSuccess(
+                writeMode === 'words' ? activeWord.text : activeLetter.letter,
+                writeMode === 'words' ? activeWord.spoken : activeLetter.nameSpoken
+              )
+            }
+          />
+
+          {tracePraise && (
+            <div className="match-win-banner">
+              <span>{tracePraise}</span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setTracePraise('');
+                  if (writeMode === 'words') setSelectedWordIdx((i) => (i + 1) % TRACING_SPECIAL_WORDS.length);
+                  else setSelectedLetterIdx((i) => (i + 1) % HEBREW_LETTERS.length);
+                }}
+              >
+                לַבָּא בַּתּוֹר ←
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'match' && (
+        <section className="card-panel">
+          <div className="match-header">
+            <div>
+              <h2>לַחֲצִי עַל מִלָּה וְהַתְאִימִי לַתְּמוּנָה הַנְּכוֹנָה!</h2>
+              <p className="muted-note">כְּשֶׁלּוֹחֲצִים עַל מִלָּה הִיא גַּם מַקְרִיאָה אֶת עַצְמָהּ בְּקוֹל 🔊</p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              onClick={() => {
+                setHebrewRound(makeHebrewRound());
+                setMatchedWords([]);
+                setPickedWord(null);
+              }}
+            >
+              <RotateCcw size={15} /> מִלִּים חֲדָשׁוֹת
+            </button>
+          </div>
+
+          <div className="match-columns">
+            <div className="match-col">
+              {roundWords.map((w) => {
+                const isDone = matchedWords.includes(w.plain);
+                const isPicked = pickedWord === w.plain;
+                return (
+                  <button
+                    key={w.plain}
+                    type="button"
+                    disabled={isDone}
+                    className={`match-card kinder-match-word ${isPicked ? 'picked' : ''} ${isDone ? 'matched' : ''}`}
+                    onClick={() => {
+                      setPickedWord(w.plain);
+                      if (soundEnabled) speakHebrew(w.plain);
+                    }}
+                  >
+                    <Volume2 size={18} /> <span>{w.nikud}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="match-col">
+              {shuffledPics.map((w) => {
+                const isDone = matchedWords.includes(w.plain);
+                const isWrong = wrongFlash === w.plain;
+                return (
+                  <button
+                    key={w.plain}
+                    type="button"
+                    disabled={isDone}
+                    className={`match-card kinder-match-pic ${isDone ? 'matched' : ''} ${isWrong ? 'shake' : ''}`}
+                    onClick={() => handlePickPic(w.plain)}
+                  >
+                    <span className="kinder-match-emoji">{w.emoji}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {matchedWords.length === roundWords.length && (
+            <div className="match-win-banner">
+              🏆 כָּל הַכָּבוֹד {child.name}! הִתְאַמְתְּ אֶת כָּל הַתְּמוּנוֹת (+15 מַטְבְּעוֹת!)
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setHebrewRound(makeHebrewRound());
+                  setMatchedWords([]);
+                  setPickedWord(null);
+                }}
+              >
+                לְסִבּוּב חָדָשׁ ←
+              </button>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };
@@ -187,11 +509,7 @@ const MultiplicationGame: React.FC<{
             </button>
           </div>
 
-          {feedback && (
-            <div className={`mul-feedback ${feedback.ok ? 'ok' : 'learn'}`}>
-              {feedback.text}
-            </div>
-          )}
+          {feedback && <div className={`mul-feedback ${feedback.ok ? 'ok' : 'learn'}`}>{feedback.text}</div>}
         </div>
       </section>
 
@@ -215,11 +533,7 @@ const MultiplicationGame: React.FC<{
                   {[2, 3, 4, 5, 6, 7, 8, 9].map((c) => {
                     const key = `${Math.min(r, c)}x${Math.max(r, c)}`;
                     const st = child.multiplicationStats[key];
-                    const cls = !st
-                      ? 'unseen'
-                      : st.correct / st.attempts >= 0.8
-                        ? 'mastered'
-                        : 'learning';
+                    const cls = !st ? 'unseen' : st.correct / st.attempts >= 0.8 ? 'mastered' : 'learning';
                     return (
                       <td key={c}>
                         <button
@@ -259,38 +573,37 @@ const EnglishMiniGames: React.FC<{
 }> = ({ child, soundEnabled, englishAccent, speechMicEnabled, onReward }) => {
   const [tab, setTab] = useState<'match' | 'speak'>('match');
 
-  // Word Match State
   const pool = useMemo(() => {
     const filtered = ENGLISH_VOCAB_LIST.filter((w) => w.grade <= child.grade + 1);
     return filtered.length >= 6 ? filtered : ENGLISH_VOCAB_LIST;
   }, [child.grade]);
 
-  const [roundSeed, setRoundSeed] = useState(0);
-  const roundWords = useMemo(() => {
-    const copy = [...pool].sort(() => Math.random() - 0.5);
-    return copy.slice(0, 6);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pool, roundSeed]);
-
-  const shuffledHe = useMemo(
-    () => [...roundWords].sort(() => Math.random() - 0.5),
-    [roundWords]
-  );
+  const makeEnglishRound = (source: typeof ENGLISH_VOCAB_LIST) => {
+    const words = [...source].sort(() => Math.random() - 0.5).slice(0, 6);
+    const he = [...words].sort(() => Math.random() - 0.5);
+    return { words, he };
+  };
+  const [engRound, setEngRound] = useState(() => makeEnglishRound(pool));
+  const roundWords = engRound.words;
+  const shuffledHe = engRound.he;
 
   const [pickedEn, setPickedEn] = useState<string | null>(null);
   const [matchedEn, setMatchedEn] = useState<string[]>([]);
   const [wrongFlash, setWrongFlash] = useState<string | null>(null);
 
-  // Speaking Studio State
   const [speakIdx, setSpeakIdx] = useState(0);
   const [listening, setListening] = useState(false);
   const [speakFeedback, setSpeakFeedback] = useState('');
   const stopRef = useRef<(() => void) | null>(null);
 
-  const speakList = useMemo(
-    () => pool.slice(0, 14),
-    [pool]
-  );
+  // Clean up mic on unmount!
+  useEffect(() => {
+    return () => {
+      stopRef.current?.();
+    };
+  }, []);
+
+  const speakList = useMemo(() => pool.slice(0, 14), [pool]);
   const currentSpeak = speakList[speakIdx % speakList.length];
 
   const handlePickHe = (enOfHe: string) => {
@@ -367,7 +680,7 @@ const EnglishMiniGames: React.FC<{
               type="button"
               className="btn btn-soft btn-sm"
               onClick={() => {
-                setRoundSeed((s) => s + 1);
+                  setEngRound(makeEnglishRound(pool));
                 setMatchedEn([]);
                 setPickedEn(null);
               }}
@@ -419,12 +732,17 @@ const EnglishMiniGames: React.FC<{
 
           {matchedEn.length === roundWords.length && (
             <div className="match-win-banner">
-              🏆 {g(child, `כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`, `כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`)}
+              🏆{' '}
+              {g(
+                child,
+                `כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`,
+                `כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`
+              )}
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => {
-                  setRoundSeed((s) => s + 1);
+                    setEngRound(makeEnglishRound(pool));
                   setMatchedEn([]);
                   setPickedEn(null);
                 }}

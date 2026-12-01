@@ -6,6 +6,7 @@ import {
   Cloud,
   Copy,
   Download,
+  Home,
   KeyRound,
   Lock,
   QrCode,
@@ -19,8 +20,8 @@ import {
 import { getTopicsBySubject } from '../data/curriculum';
 import { createExamPlan, matchTopicsFromSyllabus } from '../engine/examPrep';
 import type { AppState, ChildId, CloudProvider, ExamPlan, Subject, SyncStatus } from '../types';
-import { formatHebrewDate, gradeEstimateDescription, gradeLabel, subjectLabel } from '../utils/hebrew';
-import { decodePairingCode, encodePairingCode } from '../utils/storage';
+import { formatHebrewDate, getChildSubjects, gradeEstimateDescription, gradeLabel, subjectLabel } from '../utils/hebrew';
+import { createInitialAppState, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
 
 interface ParentZoneProps {
   state: AppState;
@@ -29,6 +30,7 @@ interface ParentZoneProps {
   onUpdateState: (updater: (prev: AppState) => AppState) => void;
   onTriggerSync: () => Promise<void>;
   onClose: () => void;
+  onSwitchChild: () => void;
 }
 
 type ParentTab = 'reports' | 'exams' | 'goals' | 'sync' | 'ai';
@@ -40,6 +42,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   onUpdateState,
   onTriggerSync,
   onClose,
+  onSwitchChild,
 }) => {
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -77,13 +80,18 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
       : '';
 
   useEffect(() => {
-    if (!pairingCode) {
-      setQrDataUrl('');
-      return;
-    }
+    if (!pairingCode) return;
+    let active = true;
     QRCode.toDataURL(pairingCode, { width: 220, margin: 2 })
-      .then((url) => setQrDataUrl(url))
-      .catch(() => setQrDataUrl(''));
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
   }, [pairingCode]);
 
   const handleUnlock = (e: React.FormEvent) => {
@@ -100,9 +108,14 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     return (
       <div className="subpage-wrap">
         <header className="subpage-header">
-          <button type="button" className="btn btn-soft btn-sm" onClick={onClose}>
-            <ArrowRight size={16} /> חזרה
-          </button>
+          <div className="topbar-nav-group">
+            <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
+              <Home size={16} /> תפריט ראשי
+            </button>
+            <button type="button" className="btn btn-soft btn-sm" onClick={onClose}>
+              <ArrowRight size={16} /> חזרה
+            </button>
+          </div>
           <div className="subpage-title">
             <Lock size={20} />
             <h1>אזור הורים מוגן</h1>
@@ -234,8 +247,8 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
       try {
         const parsed = JSON.parse(String(reader.result)) as AppState;
         if (parsed.profiles?.eliav && parsed.profiles?.hodaya) {
-          onUpdateState(() => parsed);
-          setPairingNotice('הגיבוי שוחזר בהצלחה!');
+          onUpdateState(() => mergeAppStates(createInitialAppState(), parsed));
+          setPairingNotice('הגיבוי שוחזר ומוזג בהצלחה (כולל שמירה על פרופיל תהילה)!');
         }
       } catch {
         setPairingNotice('קובץ הגיבוי אינו תקין.');
@@ -300,12 +313,19 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
 alter table or_ladaat_sync enable row level security;
 create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (true);`;
 
+  const childSubjects = getChildSubjects(child);
+
   return (
     <div className="subpage-wrap">
       <header className="subpage-header">
-        <button type="button" className="btn btn-soft btn-sm" onClick={onClose}>
-          <ArrowRight size={16} /> יציאה מאזור ההורים
-        </button>
+        <div className="topbar-nav-group">
+          <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
+            <Home size={16} /> תפריט ראשי
+          </button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={onClose}>
+            <ArrowRight size={16} /> יציאה מאזור ההורים
+          </button>
+        </div>
         <div className="subpage-title">
           <Settings size={21} />
           <h1>אזור הורים — מעקב, מבחנים וסנכרון ענן</h1>
@@ -338,7 +358,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
         {tab === 'reports' && (
           <div className="games-stack">
             <div className="child-switch-row">
-              {(['eliav', 'hodaya'] as ChildId[]).map((cid) => (
+              {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => (
                 <button
                   key={cid}
                   type="button"
@@ -367,15 +387,23 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   <span>סך אימונים שהושלמו</span>
                   <strong>{child.sessions.length}</strong>
                 </div>
-                <div className="kpi-box">
-                  <span>נקודות ניסיון (XP)</span>
-                  <strong>⭐ {child.xp}</strong>
-                </div>
+                {child.id === 'tehila' ? (
+                  <div className="kpi-box">
+                    <span>אותיות ומילים שנכתבו</span>
+                    <strong>✏️ {child.tracedLetters?.length || 0}</strong>
+                  </div>
+                ) : (
+                  <div className="kpi-box">
+                    <span>נקודות ניסיון (XP)</span>
+                    <strong>⭐ {child.xp}</strong>
+                  </div>
+                )}
               </div>
 
               <div className="diag-report-grid">
-                {(['math', 'english'] as Subject[]).map((sub) => {
+                {childSubjects.map((sub) => {
                   const d = child.diagnostics[sub];
+                  if (!d) return null;
                   return (
                     <div key={sub} className="diag-report-card">
                       <div className="diag-report-head">
@@ -415,7 +443,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
 
             <section className="card-panel">
               <h3>מיפוי שליטה לפי נושאים</h3>
-              {(['math', 'english'] as Subject[]).map((sub) => {
+              {childSubjects.map((sub) => {
                 const topics = getTopicsBySubject(sub);
                 const practiced = topics.filter((t) => child.mastery[t.id]);
                 return (
@@ -555,17 +583,17 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
             <section className="card-panel">
               <h2>יעד יומי גמיש לכל ילד</h2>
               <div className="form-grid-2">
-                {(['eliav', 'hodaya'] as ChildId[]).map((cid) => (
+                {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => (
                   <label key={cid} className="field-label">
-                    יעד תרגילים יומי ל{state.profiles[cid].name}
+                    יעד תרגילים יומי ל{state.profiles[cid].name} ({gradeLabel(state.profiles[cid].grade)})
                     <input
                       type="number"
-                      min={4}
+                      min={3}
                       max={40}
                       className="text-input"
                       value={state.profiles[cid].dailyGoalCount}
                       onChange={(e) => {
-                        const val = Math.max(4, Math.min(40, Number(e.target.value) || 10));
+                        const val = Math.max(3, Math.min(40, Number(e.target.value) || 8));
                         onUpdateState((prev) => ({
                           ...prev,
                           profiles: {

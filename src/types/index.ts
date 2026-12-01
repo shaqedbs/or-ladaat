@@ -1,11 +1,12 @@
-export type ChildId = 'eliav' | 'hodaya';
+export type ChildId = 'eliav' | 'hodaya' | 'tehila';
 export type Gender = 'male' | 'female';
-export type Subject = 'math' | 'english';
-export type GradeLevel = 2 | 3 | 4 | 5 | 6 | 7;
+export type Subject = 'math' | 'english' | 'hebrew';
+export type GradeLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type ThemeId =
   | 'space-explorer'
   | 'botanical-nature'
+  | 'sunshine-garden'
   | 'jerusalem-gold'
   | 'ocean-breeze'
   | 'desert-sunset'
@@ -17,7 +18,8 @@ export type QuestionKind =
   | 'text-input'
   | 'word-tiles'
   | 'listening-mc'
-  | 'speaking';
+  | 'speaking'
+  | 'letter-trace';
 
 export interface DiagramSpec {
   type:
@@ -36,6 +38,13 @@ export interface DiagramSpec {
   data: Record<string, unknown>;
 }
 
+export interface TraceTargetSpec {
+  text: string;
+  letterName: string;
+  emoji: string;
+  wordExample?: string;
+}
+
 export interface Question {
   id: string;
   topicId: string;
@@ -44,7 +53,11 @@ export interface Question {
   strand: string;
   kind: QuestionKind;
   promptHe: string;
-  /** Optional English passage, sentence, or big math expression */
+  /** Optional Hebrew voice narration (spoken automatically for Kindergarten / Hebrew reading!) */
+  audioHe?: string;
+  /** Big friendly visual emoji/illustration for Kindergarten questions */
+  visualEmoji?: string;
+  /** Optional English passage, sentence, Hebrew nikud word, or big math expression */
   stimulus?: string;
   stimulusDir?: 'ltr' | 'rtl';
   /** Optional audio text for English TTS */
@@ -56,9 +69,13 @@ export interface Question {
   };
   /** Visual diagram for Math & Geometry */
   diagram?: DiagramSpec;
+  /** Guided Hebrew letter/word tracing target */
+  traceTarget?: TraceTargetSpec;
   options?: string[];
-  /** Word tiles for sentence building (shuffled) */
+  /** Word or syllable tiles (shuffled) */
   tiles?: string[];
+  /** How to join selected tiles: ' ' for English sentences, '' for Hebrew words */
+  tileJoin?: '' | ' ';
   /** Accepted canonical answer (and optional alternate spellings/formats) */
   correctAnswer: string;
   acceptedAnswers?: string[];
@@ -198,6 +215,8 @@ export interface ChildProfile {
   journeyStageIndex: Record<Subject, number>;
   /** Multiplication facts mastery map e.g. "7x8": { correct, attempts } */
   multiplicationStats: Record<string, { correct: number; attempts: number }>;
+  /** Hebrew letters & words mastered in Letter Tracing Studio */
+  tracedLetters?: string[];
   sessions: PracticeSessionLog[];
   updatedAt: number;
 }
@@ -206,13 +225,9 @@ export type CloudProvider = 'none' | 'firebase-rtdb' | 'supabase';
 
 export interface CloudSyncConfig {
   provider: CloudProvider;
-  /** Firebase RTDB URL e.g. https://my-app-default-rtdb.europe-west1.firebasedatabase.app */
   firebaseUrl: string;
-  /** Secret family sync code hashed into the path */
   familyCode: string;
-  /** Supabase Project URL */
   supabaseUrl: string;
-  /** Supabase Anon Key */
   supabaseAnonKey: string;
   lastSyncedAt: number | null;
 }

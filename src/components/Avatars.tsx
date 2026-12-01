@@ -40,8 +40,13 @@ export const ChildAvatar: React.FC<AvatarProps> = ({ avatarId, frameId = 'frame-
     background: '#EEF4F9',
   };
 
-  if (avatarId === 'portrait-eliav' || avatarId === 'portrait-hodaya') {
-    const src = avatarId === 'portrait-eliav' ? './assets/avatar-eliav.jpg' : './assets/avatar-hodaya.jpg';
+  if (avatarId === 'portrait-eliav' || avatarId === 'portrait-hodaya' || avatarId === 'portrait-tehila') {
+    const src =
+      avatarId === 'portrait-eliav'
+        ? './assets/avatar-eliav.jpg'
+        : avatarId === 'portrait-tehila'
+          ? './assets/avatar-tehila.jpg'
+          : './assets/avatar-hodaya.jpg';
     return (
       <div style={baseStyle} className="avatar-ring">
         <img

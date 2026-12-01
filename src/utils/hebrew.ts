@@ -7,8 +7,10 @@ export function g(genderOrChild: Gender | ChildProfile, masc: string, fem: strin
 }
 
 export function gradeLabel(grade: GradeLevel | number): string {
-  const rounded = Math.max(2, Math.min(7, Math.round(grade)));
+  const rounded = Math.max(0, Math.min(7, Math.round(grade)));
   const map: Record<number, string> = {
+    0: 'גן חובה',
+    1: "כיתה א' (העשרה)",
     2: "כיתה ב'",
     3: "כיתה ג'",
     4: "כיתה ד'",
@@ -20,6 +22,11 @@ export function gradeLabel(grade: GradeLevel | number): string {
 }
 
 export function gradeEstimateDescription(estGrade: number, childGrade: GradeLevel): string {
+  if (childGrade === 0) {
+    if (estGrade >= 0.85) return 'מוכנה לקריאת מילים ומשפטים (כיתה א׳)!';
+    if (estGrade >= 0.45) return 'גן חובה מתקדמת — ניקוד וחיבור הברות!';
+    return 'גן חובה — מתחילים בחגיגת אותיות וצלילים!';
+  }
   const rounded = Math.round(estGrade * 2) / 2;
   const base = gradeLabel(Math.round(estGrade));
   if (estGrade >= childGrade + 0.5) {
@@ -35,7 +42,13 @@ export function gradeEstimateDescription(estGrade: number, childGrade: GradeLeve
 }
 
 export function subjectLabel(subject: Subject): string {
+  if (subject === 'hebrew') return 'קריאה וכתיבה';
   return subject === 'math' ? 'חשבון וגאומטריה' : 'אנגלית';
+}
+
+export function getChildSubjects(child: ChildProfile): Subject[] {
+  if (child.id === 'tehila' || child.grade === 0) return ['hebrew'];
+  return ['math', 'english'];
 }
 
 export function todayIso(): string {
@@ -61,6 +74,10 @@ export function daysUntil(iso: string): number {
   const target = new Date(y, m - 1, d);
   target.setHours(0, 0, 0, 0);
   return Math.round((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+export function stripNikud(text: string): string {
+  return text.replace(/[\u0591-\u05C7]/g, '');
 }
 
 export interface WisdomQuote {
@@ -97,11 +114,11 @@ export function getCorrectPraise(child: ChildProfile): string {
         ]
       : [
           `כל הכבוד ${child.name}! תשובה מדויקת!`,
-          `אלופה! פיצחת את זה בקלות!`,
-          `מצוינת ${child.name}! רואים את ההשקעה שלך!`,
-          `יופי של חשיבה, ${child.name}! המשיכי כך!`,
-          `בול בפוני! ממש מרשים!`,
-          `איזה יופי! עוד צעד קדימה במסע!`,
+          `אלופה ${child.name}! הצלחת בקלות!`,
+          `מצוינת ${child.name}! איזה כיף לראות איך את לומדת!`,
+          `יופי של עבודה, ${child.name}! המשיכי כך!`,
+          `מדהימה! עוד כוכב נוצץ בדרך!`,
+          `איזה יופי ${child.name}! צעד נהדר קדימה!`,
         ];
   return phrases[Math.floor(Math.random() * phrases.length)];
 }
@@ -110,7 +127,7 @@ export function getDontKnowEmpathy(child: ChildProfile): string {
   return g(
     child,
     `איזה אומץ לומר "לא יודע", ${child.name}! בדיוק ככה לומדים דברים חדשים — בוא נראה ביחד איך פותרים את זה:`,
-    `איזה אומץ לומר "לא יודעת", ${child.name}! בדיוק ככה לומדים דברים חדשים — בואי נראה ביחד איך פותרים את זה:`
+    `איזה אומץ לומר "לא יודעת", ${child.name}! בדיוק ככה לומדים דברים חדשים — בואי נראה ביחד:`
   );
 }
 
@@ -118,7 +135,7 @@ export function getWrongEmpathy(child: ChildProfile): string {
   return g(
     child,
     `כמעט ${child.name}! טעות היא חלק נהדר מהלמידה. בוא נראה ביחד את הדרך לפתרון:`,
-    `כמעט ${child.name}! טעות היא חלק נהדר מהלמידה. בואי נראה ביחד את הדרך לפתרון:`
+    `כמעט ${child.name}! כל ניסיון מלמד אותנו. בואי נראה ביחד את התשובה הנכונה:`
   );
 }
 

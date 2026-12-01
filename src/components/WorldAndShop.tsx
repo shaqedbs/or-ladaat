@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Award, Check, Lock, Palette, ShoppingBag, Sparkles } from 'lucide-react';
+import { ArrowRight, Award, Check, Home, Lock, Palette, ShoppingBag, Sparkles } from 'lucide-react';
 import { BADGE_DEFS, SHOP_AVATARS, SHOP_FRAMES, SHOP_THEMES, WORLD_ITEMS } from '../data/shopItems';
 import type { ChildProfile, ThemeId } from '../types';
 import { g } from '../utils/hebrew';
@@ -11,6 +11,7 @@ interface WorldAndShopProps {
   soundEnabled: boolean;
   onUpdateChild: (updater: (c: ChildProfile) => ChildProfile) => void;
   onBack: () => void;
+  onSwitchChild: () => void;
 }
 
 type ShopTab = 'world' | 'themes' | 'avatars' | 'badges';
@@ -20,6 +21,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   soundEnabled,
   onUpdateChild,
   onBack,
+  onSwitchChild,
 }) => {
   const [tab, setTab] = useState<ShopTab>('world');
 
@@ -122,9 +124,14 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   return (
     <div className="subpage-wrap">
       <header className="subpage-header">
-        <button type="button" className="btn btn-soft btn-sm" onClick={onBack}>
-          <ArrowRight size={16} /> חזרה למסך הבית
-        </button>
+        <div className="topbar-nav-group">
+          <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
+            <Home size={16} /> החלף ילד
+          </button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={onBack}>
+            <ArrowRight size={16} /> חזרה למסך הבית
+          </button>
+        </div>
         <div className="subpage-title">
           <ShoppingBag size={22} />
           <h1>העולם והחנות של {child.name}</h1>

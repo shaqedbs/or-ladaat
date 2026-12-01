@@ -1,6 +1,8 @@
+import { stripNikud } from './hebrew';
+
 /**
  * Pleasant synthesized Web Audio sound effects (zero external mp3 failures!)
- * + Web Speech API English pronunciation (normal & slow speed)
+ * + Web Speech API English & Hebrew pronunciation (normal & slow speed)
  * + Web Speech Recognition for optional microphone speaking practice
  */
 
@@ -9,7 +11,9 @@ let audioCtx: AudioContext | null = null;
 function getCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (!audioCtx) {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (Ctor) {
       audioCtx = new Ctor();
     }
@@ -20,7 +24,13 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-function playTone(freq: number, startOffset: number, duration: number, type: OscillatorType = 'sine', volume = 0.12) {
+function playTone(
+  freq: number,
+  startOffset: number,
+  duration: number,
+  type: OscillatorType = 'sine',
+  volume = 0.12
+) {
   const ctx = getCtx();
   if (!ctx) return;
   const now = ctx.currentTime + startOffset;
@@ -45,13 +55,11 @@ export function playSound(
   try {
     switch (effect) {
       case 'correct':
-        // Bright ascending major triad chime
         playTone(523.25, 0, 0.16, 'triangle', 0.13);
         playTone(659.25, 0.09, 0.18, 'triangle', 0.13);
         playTone(783.99, 0.18, 0.28, 'sine', 0.14);
         break;
       case 'gentle-try':
-        // Soft, warm, non-harsh woodwind-like two-note step
         playTone(392.0, 0, 0.18, 'sine', 0.09);
         playTone(349.23, 0.14, 0.24, 'sine', 0.08);
         break;
@@ -78,6 +86,15 @@ export function playSound(
   }
 }
 
+export function stopSpeaking(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // ignore
+  }
+}
+
 export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', slow = false): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
@@ -90,6 +107,29 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
     const preferred =
       voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase())) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+    if (preferred) utter.voice = preferred;
+    window.speechSynthesis.speak(utter);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Speak clear, warm Hebrew audio (automatically strips nikud so TTS pronounces naturally!) */
+export function speakHebrew(text: string, slow = false): boolean {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  try {
+    const clean = stripNikud(text).replace(/\p{Extended_Pictographic}/gu, '').trim();
+    if (!clean) return false;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = 'he-IL';
+    utter.rate = slow ? 0.72 : 0.9;
+    utter.pitch = 1.06;
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find((v) => v.lang.toLowerCase().startsWith('he')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('iw'));
     if (preferred) utter.voice = preferred;
     window.speechSynthesis.speak(utter);
     return true;
@@ -145,10 +185,8 @@ export function listenEnglishSpeech(
     rec.lang = accent;
     rec.interimResults = false;
     rec.maxAlternatives = 3;
-    let settled = false;
 
     rec.onresult = (event) => {
-      settled = true;
       const first = event.results?.[0]?.[0];
       if (first) {
         onResult({ transcript: first.transcript.trim(), confidence: first.confidence || 0.85 });
@@ -156,7 +194,6 @@ export function listenEnglishSpeech(
     };
 
     rec.onerror = (event) => {
-      settled = true;
       if (event.error === 'not-allowed') {
         onError('יש לאשר גישה למיקרופון בהגדרות המכשיר או הדפדפן.');
       } else if (event.error === 'no-speech') {
@@ -167,9 +204,6 @@ export function listenEnglishSpeech(
     };
 
     rec.onend = () => {
-      if (!settled) {
-        // user stopped without speech
-      }
       onEnd?.();
     };
 

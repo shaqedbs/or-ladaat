@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v1';
+const CACHE_NAME = 'or-ladaat-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
   './assets/icon-512.png',
   './assets/avatar-eliav.jpg',
   './assets/avatar-hodaya.jpg',
+  './assets/avatar-tehila.jpg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -38,6 +39,23 @@ self.addEventListener('fetch', (event) => {
   ) {
     return;
   }
+
+  // Network-first for HTML navigation so updates (like new profiles/features) apply immediately!
+  if (req.mode === 'navigate' || req.destination === 'document') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)

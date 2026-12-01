@@ -2,6 +2,7 @@ import React from 'react';
 import { Cloud, CloudOff, Download, Lock, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import type { AppState, ChildId, SyncStatus } from '../types';
 import { daysUntil, getChildRank, getDailyQuote, gradeLabel } from '../utils/hebrew';
+import { speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
 
 interface ProfilePickerProps {
@@ -26,7 +27,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   onInstallPwa,
 }) => {
   const quote = getDailyQuote();
-  const children: ChildId[] = ['eliav', 'hodaya'];
+  const children: ChildId[] = ['eliav', 'hodaya', 'tehila'];
 
   const renderSyncBadge = () => {
     if (syncStatus === 'syncing') {
@@ -71,7 +72,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
           <img src="./assets/icon-192.png" alt="אור לדעת" className="brand-logo-img" />
           <div>
             <div className="brand-name">אור לדעת</div>
-            <div className="brand-sub">חשבון · גאומטריה · אנגלית</div>
+            <div className="brand-sub">אליאב · הודיה · תהילה</div>
           </div>
         </div>
 
@@ -100,32 +101,41 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
       <main className="welcome-main">
         <div className="welcome-hero-copy">
           <h1>שלום! מי מתחיל ללמוד עכשיו?</h1>
-          <p>בחרו את השם שלכם וצאו למסע למידה צבעוני, רגוע ומותאם בדיוק לקצב שלכם.</p>
+          <p>בחרו את התמונה והשם שלכם וצאו למסע למידה שמח, רגוע ומותאם בדיוק בשבילכם.</p>
         </div>
 
-        <section className="profile-grid" aria-label="בחירת פרופיל">
+        <section className="profile-grid profile-grid-3" aria-label="בחירת פרופיל">
           {children.map((id) => {
             const child = state.profiles[id];
             const rank = getChildRank(child);
+            const isTehila = id === 'tehila';
             const upcomingExams = Object.values(state.exams).filter(
               (e) => e.childId === id && daysUntil(e.examDateIso) >= 0
             );
-            const mathDone = child.diagnostics.math.status === 'completed';
-            const engDone = child.diagnostics.english.status === 'completed';
+            const mathDone = child.diagnostics.math?.status === 'completed';
+            const engDone = child.diagnostics.english?.status === 'completed';
+            const hebDone = child.diagnostics.hebrew?.status === 'completed';
 
             return (
               <button
                 key={id}
                 type="button"
                 className={`profile-card profile-${id}`}
-                onClick={() => onSelectChild(id)}
+                onClick={() => {
+                  if (isTehila && state.settings.soundEnabled) {
+                    speakHebrew('שלום תהילה! בואי נשחק ונלמד לקרוא ולכתוב!');
+                  }
+                  onSelectChild(id);
+                }}
               >
                 <div className="profile-card-glow" />
                 <div className="profile-avatar-wrap">
                   <ChildAvatar avatarId={child.avatarId} frameId={child.frameId} size={108} alt={child.name} />
                 </div>
-                <div className="profile-name">{child.name}</div>
-                <div className="profile-grade">{gradeLabel(child.grade)} · {rank.title}</div>
+                <div className="profile-name">{isTehila ? 'תְּהִילָּה' : child.name}</div>
+                <div className="profile-grade">
+                  {gradeLabel(child.grade)} · {rank.title}
+                </div>
 
                 <div className="profile-meta-row">
                   <span className="meta-chip">⭐ {child.xp} נק׳</span>
@@ -134,12 +144,23 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                 </div>
 
                 <div className="profile-status-row">
-                  <span className={`mini-status ${mathDone ? 'done' : ''}`}>
-                    📐 חשבון {mathDone ? '✓ מותאם' : '· היכרות'}
-                  </span>
-                  <span className={`mini-status ${engDone ? 'done' : ''}`}>
-                    🔤 אנגלית {engDone ? '✓ מותאם' : '· היכרות'}
-                  </span>
+                  {isTehila ? (
+                    <>
+                      <span className={`mini-status ${hebDone ? 'done' : ''}`}>
+                        📖 קְרִיאָה {hebDone ? '✓ מותאם' : '· היכרות'}
+                      </span>
+                      <span className="mini-status done">✏️ כְּתִיבָה</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className={`mini-status ${mathDone ? 'done' : ''}`}>
+                        📐 חשבון {mathDone ? '✓ מותאם' : '· היכרות'}
+                      </span>
+                      <span className={`mini-status ${engDone ? 'done' : ''}`}>
+                        🔤 אנגלית {engDone ? '✓ מותאם' : '· היכרות'}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 {upcomingExams.length > 0 && (
@@ -149,7 +170,11 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                 )}
 
                 <span className="profile-cta">
-                  {child.gender === 'male' ? 'בוא נתחיל ללמוד ←' : 'בואי נתחיל ללמוד ←'}
+                  {isTehila
+                    ? '🌟 בּוֹאִי נְשַׂחֵק וְנִלְמַד ←'
+                    : child.gender === 'male'
+                      ? 'בוא נתחיל ללמוד ←'
+                      : 'בואי נתחיל ללמוד ←'}
                 </span>
               </button>
             );
