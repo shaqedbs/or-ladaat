@@ -5,6 +5,7 @@ import { ParentZone } from './components/ParentZone';
 import { PracticeArena, type ArenaMode } from './components/PracticeArena';
 import { ProfilePicker } from './components/ProfilePicker';
 import { QuickGames } from './components/QuickGames';
+import { FloatingStopSpeechBar } from './components/StopSpeechControl';
 import { WorldAndShop } from './components/WorldAndShop';
 import {
   buildDailyChallengeQuestions,
@@ -445,6 +446,7 @@ export const App: React.FC = () => {
   };
 
   // ---------- SCREEN ROUTER ----------
+  const renderScreen = () => {
   if (screen.name === 'parent') {
     return (
       <ParentZone
@@ -774,6 +776,14 @@ export const App: React.FC = () => {
         }));
       }}
     />
+  );
+  };
+
+  return (
+    <>
+      {renderScreen()}
+      <FloatingStopSpeechBar />
+    </>
   );
 };
 

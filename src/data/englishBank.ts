@@ -735,7 +735,7 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
       correctAnswer: target.en,
       hints: [
         `חפשו מילה שמתאימה למשמעות: "${target.he}".`,
-        `הקשיבו למשפט המלא בעזרת הרמקול!`,
+        `אפשר להקשיב למשפט — ההקראה תעשה השהיה קצרה במקום המילה החסרה!`,
       ],
       explanationSteps: [
         `המילה המתאימה היא "${target.en}" (${target.he}).`,

@@ -1,7 +1,8 @@
 import React from 'react';
 import { BookOpen, Lightbulb, Volume2, X } from 'lucide-react';
 import type { CurriculumTopic } from '../types';
-import { speakEnglish } from '../utils/sound';
+import { speakEnglish, stopSpeaking } from '../utils/sound';
+import { StopSpeechButton } from './StopSpeechControl';
 
 interface SummaryModalProps {
   topic: CurriculumTopic;
@@ -16,8 +17,13 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   onClose,
   onStartPractice,
 }) => {
+  const handleClose = () => {
+    stopSpeaking();
+    onClose();
+  };
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={handleClose}>
       <div className="modal-card summary-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="modal-header">
           <div className="modal-title-row">
@@ -29,9 +35,12 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
               <h2>{topic.summary.title}</h2>
             </div>
           </div>
-          <button type="button" className="icon-pill" onClick={onClose} aria-label="סגור">
-            <X size={20} />
-          </button>
+          <div className="topbar-nav-group">
+            {topic.subject === 'english' && <StopSpeechButton size="xs" label="עצור" alwaysShow={false} />}
+            <button type="button" className="icon-pill" onClick={handleClose} aria-label="סגור">
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
         <div className="summary-rules-list">

@@ -1,8 +1,10 @@
 /**
  * Pleasant synthesized Web Audio sound effects (zero external mp3 failures!)
- * + Precision English & Hebrew Speech Synthesis with slower child-friendly defaults,
- *   Hebrew nikud/phonetic pronunciation fixes (for Tehila!), configurable speed,
- *   and optional device voice selector
+ * + Precision English & Hebrew Speech Synthesis with:
+ *   - Slower child-friendly defaults + configurable rates & device voices
+ *   - Real timed pause on English fill-in-the-blank slots ("_____") so TTS NEVER spoils the answer!
+ *   - Live reactive isSpeaking subscription + instant stopSpeaking() cancellation
+ *   - Hebrew nikud/phonetic pronunciation fixes (for Tehila!)
  * + Web Speech Recognition for optional microphone speaking practice
  */
 
@@ -19,6 +21,36 @@ let speechConfig: SpeechRuntimeConfig = {
   englishVoiceName: '',
   hebrewVoiceName: '',
 };
+
+let speechSessionId = 0;
+let speakingNow = false;
+const speakingListeners = new Set<(speaking: boolean) => void>();
+const pendingSpeechTimers: number[] = [];
+
+function clearPendingSpeechTimers(): void {
+  while (pendingSpeechTimers.length > 0) {
+    const id = pendingSpeechTimers.pop();
+    if (id !== undefined) window.clearTimeout(id);
+  }
+}
+
+function setSpeakingState(val: boolean): void {
+  if (speakingNow === val) return;
+  speakingNow = val;
+  speakingListeners.forEach((fn) => fn(val));
+}
+
+export function isCurrentlySpeaking(): boolean {
+  return speakingNow;
+}
+
+export function subscribeSpeaking(listener: (speaking: boolean) => void): () => void {
+  speakingListeners.add(listener);
+  listener(speakingNow);
+  return () => {
+    speakingListeners.delete(listener);
+  };
+}
 
 export function configureSpeechSettings(partial: Partial<SpeechRuntimeConfig>): void {
   speechConfig = {
@@ -136,6 +168,9 @@ export function playSound(
 }
 
 export function stopSpeaking(): void {
+  speechSessionId++;
+  clearPendingSpeechTimers();
+  setSpeakingState(false);
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
@@ -144,25 +179,70 @@ export function stopSpeaking(): void {
   }
 }
 
+interface SpeechStep {
+  type: 'speak' | 'blank-pause';
+  text?: string;
+  pauseMs?: number;
+}
+
 /**
  * Child-friendly English pronunciation:
- * - Normal speed defaults to 0.74 (clear and unhurried for elementary school kids!)
- * - Slow turtle mode uses ~0.46 (truly slow & articulate!) and adds gentle pause phrasing for longer sentences.
+ * - Normal speed defaults to 0.74, slow turtle mode uses ~0.46
+ * - Whenever text contains a fill-in-the-blank ("___" / "_____"), it SKIPS the missing word
+ *   and inserts a clear ~750ms–950ms timed pause (+ subtle soft cue) so the child hears the exact gap
+ *   WITHOUT ever spoiling the missing answer!
+ * - Tracks live speaking state so "⏹️ עצור הקראה" works instantly everywhere!
  */
 export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', slow = false): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
-    const clean = text.replace(/\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim();
+    const clean = text
+      .replace(/\p{Extended_Pictographic}/gu, '')
+      .replace(/→/g, ' , ')
+      .replace(/\s*—\s*/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!clean) return false;
-    window.speechSynthesis.cancel();
+
+    stopSpeaking();
+    const mySession = speechSessionId;
 
     const baseRate = speechConfig.englishRate || 0.74;
     const rate = slow ? Math.max(0.36, Math.min(0.48, baseRate * 0.6)) : baseRate;
+    const blankPauseMs = slow ? 1100 : 850;
 
-    // In turtle-slow mode, gently break long sentences into short chunks so Android TTS doesn't rush!
-    const chunks = slow && clean.split(' ').length >= 5
-      ? clean.split(/([,.;!?])|\s+(?=(?:and|but|or|because|with|in|on|at|to|for)\b)/i).filter((c) => c && c.trim().length > 0)
-      : [clean];
+    // Build sequential speech + blank-pause steps
+    const steps: SpeechStep[] = [];
+    const hasBlank = /__+/.test(clean);
+
+    if (hasBlank) {
+      const parts = clean.split(/(__+)/);
+      for (const part of parts) {
+        if (!part) continue;
+        if (/^__+$/.test(part)) {
+          steps.push({ type: 'blank-pause', pauseMs: blankPauseMs });
+        } else {
+          const t = part.replace(/^[,.\s]+|[\s]+$/g, '').trim();
+          if (t && /[a-zA-Z0-9]/.test(t)) {
+            steps.push({ type: 'speak', text: t });
+          }
+        }
+      }
+    } else if (slow && clean.split(' ').length >= 5) {
+      const chunks = clean
+        .split(/([,.;!?])|\s+(?=(?:and|but|or|because|with|in|on|at|to|for)\b)/i)
+        .filter((c) => c && c.trim().length > 0);
+      for (const chunk of chunks) {
+        const t = chunk.trim();
+        if (t && !/^[,.;!?]$/.test(t)) {
+          steps.push({ type: 'speak', text: t });
+        }
+      }
+    } else {
+      steps.push({ type: 'speak', text: clean });
+    }
+
+    if (steps.length === 0) return false;
 
     const voices = window.speechSynthesis.getVoices();
     const chosenVoice =
@@ -173,29 +253,46 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
       voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase())) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('en'));
 
-    for (const chunk of chunks) {
-      const t = chunk.trim();
-      if (!t || /^[,.;!?]$/.test(t)) continue;
-      const utter = new SpeechSynthesisUtterance(t);
+    setSpeakingState(true);
+
+    const runStep = (idx: number) => {
+      if (mySession !== speechSessionId) return;
+      if (idx >= steps.length) {
+        setSpeakingState(false);
+        return;
+      }
+      const step = steps[idx];
+      if (step.type === 'blank-pause') {
+        const tid = window.setTimeout(() => runStep(idx + 1), step.pauseMs || blankPauseMs);
+        pendingSpeechTimers.push(tid);
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(step.text || '');
       utter.lang = accent;
       utter.rate = rate;
       utter.pitch = 1.0;
       if (chosenVoice) utter.voice = chosenVoice;
+      utter.onend = () => {
+        if (mySession !== speechSessionId) return;
+        runStep(idx + 1);
+      };
+      utter.onerror = () => {
+        if (mySession !== speechSessionId) return;
+        setSpeakingState(false);
+      };
       window.speechSynthesis.speak(utter);
-    }
+    };
+
+    runStep(0);
     return true;
   } catch {
+    setSpeakingState(false);
     return false;
   }
 }
 
 /**
  * Precision Hebrew TTS preprocessor — fixes Android & Windows Hebrew mispronunciations!
- * Key insight:
- * - Preserves Hebrew nikud on vocalized words (modern Google he-IL TTS reads vocalized Hebrew much more accurately!)
- * - Replaces single-letter geresh notations ("א׳", "ב׳", "א׳–ת׳") with explicit unambiguous letter names
- * - Fixes classic Hebrew TTS homographs ("ספר" -> "סֵפֶר", "חלה" -> "חַלָּה", "פרח" -> "פֶּרַח", "שבת" -> "שַׁבָּת", "למד" -> "לָמֶד", etc.)
- * - Cleans mathematical/UI symbols (+, =, →, emojis) that TTS otherwise reads awkwardly.
  */
 const SINGLE_LETTER_SPOKEN: Record<string, string> = {
   א: 'אָלֶף',
@@ -229,7 +326,6 @@ const SINGLE_LETTER_SPOKEN: Record<string, string> = {
 
 const HEBREW_TTS_FIXES: [RegExp, string][] = [
   [/א[׳']\s*[–-]\s*ת[׳']/g, 'מֵאָלֶף עַד תָּאו'],
-  // Fix ambiguous unvocalized letter names in speech
   [/האות\s+בית\b/g, 'הָאוֹת בֵּת'],
   [/האות\s+דלת\b/g, 'הָאוֹת דָּאלֶת'],
   [/האות\s+הא\b/g, 'הָאוֹת הֵיי'],
@@ -241,7 +337,6 @@ const HEBREW_TTS_FIXES: [RegExp, string][] = [
   [/האות\s+פא\b/g, 'הָאוֹת פֵּיי'],
   [/האות\s+צדי\b/g, 'הָאוֹת צָאדִי'],
   [/האות\s+תו\b/g, 'הָאוֹת תָּאו'],
-  // Fix classic unvocalized homographs frequently used in Kindergarten reading
   [/(^|[\s"״(])ספר(?=[\s"״.,!?)]|$)/g, '$1סֵפֶר'],
   [/(^|[\s"״(])חלה(?=[\s"״.,!?)]|$)/g, '$1חַלָּה'],
   [/(^|[\s"״(])פרח(?=[\s"״.,!?)]|$)/g, '$1פֶּרַח'],
@@ -256,7 +351,6 @@ const HEBREW_TTS_FIXES: [RegExp, string][] = [
   [/(^|[\s"״(])תהילה(?=[\s"״.,!?)]|$)/g, '$1תְּהִילָּה'],
   [/(^|[\s"״(])אליאב(?=[\s"״.,!?)]|$)/g, '$1אֱלִיאָב'],
   [/(^|[\s"״(])הודיה(?=[\s"״.,!?)]|$)/g, '$1הוֹדָיָה'],
-  // Clean visual UI symbols that TTS reads clumsily
   [/\s*\+\s*/g, ' וְעוֹד '],
   [/\s*=\s*/g, ' שָׁוֶה '],
   [/[→←↓↑•·|]/g, ', '],
@@ -268,13 +362,11 @@ export function prepareHebrewForTTS(raw: string): string {
   let clean = raw.replace(/\p{Extended_Pictographic}/gu, '').replace(/\uFE0F/g, '').trim();
   if (!clean) return '';
 
-  // If it's a single bare Hebrew letter (no nikud), pronounce its clear name
   const bare = clean.replace(/[\u0591-\u05C7]/g, '');
   if (clean.length === 1 && SINGLE_LETTER_SPOKEN[clean]) {
     return `הָאוֹת ${SINGLE_LETTER_SPOKEN[clean]}`;
   }
   if (bare.length === 1 && clean.length > 1) {
-    // Single letter with nikud — keep vocalized so TTS reads the syllable cleanly
     return clean;
   }
 
@@ -286,13 +378,14 @@ export function prepareHebrewForTTS(raw: string): string {
   return clean.replace(/\s+/g, ' ').trim();
 }
 
-/** Speak clear, accurate, child-paced Hebrew audio (keeps nikud + applies phonetic fixes!) */
+/** Speak clear, accurate, child-paced Hebrew audio (with reactive speaking state for instant stop!) */
 export function speakHebrew(text: string, slow = false): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
     const clean = prepareHebrewForTTS(text);
     if (!clean) return false;
-    window.speechSynthesis.cancel();
+    stopSpeaking();
+    const mySession = speechSessionId;
     const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = 'he-IL';
     const baseRate = speechConfig.hebrewRate || 0.78;
@@ -308,9 +401,18 @@ export function speakHebrew(text: string, slow = false): boolean {
       voices.find((v) => v.lang.toLowerCase().startsWith('he')) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('iw'));
     if (preferred) utter.voice = preferred;
+
+    setSpeakingState(true);
+    utter.onend = () => {
+      if (mySession === speechSessionId) setSpeakingState(false);
+    };
+    utter.onerror = () => {
+      if (mySession === speechSessionId) setSpeakingState(false);
+    };
     window.speechSynthesis.speak(utter);
     return true;
   } catch {
+    setSpeakingState(false);
     return false;
   }
 }

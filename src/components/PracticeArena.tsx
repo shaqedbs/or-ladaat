@@ -43,7 +43,57 @@ import {
 import { LetterTracingPad } from './LetterTracingPad';
 import { MathDiagram } from './MathDiagram';
 import { Scratchpad } from './Scratchpad';
+import { StopSpeechButton } from './StopSpeechControl';
 import { SummaryModal } from './SummaryModal';
+
+/**
+ * Prevents English TTS from ever spoiling the missing answer before the child responds:
+ * - Fill-in-the-blank sentences ("___" / "_____") speak the blanked stimulus (with a word-length silent pause!)
+ * - Hebrew-to-English vocab, word-tile sentence ordering, and "cap + e → ?" hide pre-answer audio
+ * - After answering (feedback phase), the full completed English sentence/word can be heard for reinforcement!
+ */
+function getSafeEnglishAudio(
+  question: Question,
+  phase: 'answering' | 'feedback' | 'reinforce' | 'finished'
+): { text: string; isBlanked: boolean } | null {
+  if (!question.audioText || question.passage) return null;
+
+  if (phase !== 'answering') {
+    return { text: question.audioText, isBlanked: false };
+  }
+
+  if (
+    question.kind === 'listening-mc' ||
+    question.kind === 'text-input' ||
+    question.kind === 'speaking'
+  ) {
+    return { text: question.audioText, isBlanked: false };
+  }
+
+  const stim = (question.stimulus || '').trim();
+
+  if (/__+/.test(stim)) {
+    const cleanedStim = stim.replace(/\([^)]*[\u0590-\u05FF][^)]*\)/g, '').trim();
+    const hasEnglishContext = /[A-Za-z]/.test(cleanedStim.replace(/__+/g, ''));
+    if (!hasEnglishContext) return null;
+    return { text: cleanedStim, isBlanked: true };
+  }
+
+  if (question.kind === 'word-tiles') {
+    return null;
+  }
+
+  const normAudio = question.audioText.trim().toLowerCase().replace(/[.?!]+$/g, '');
+  const normAns = question.correctAnswer.trim().toLowerCase().replace(/[.?!]+$/g, '');
+  if (normAns && normAudio === normAns) {
+    const stimHasWord = stim.toLowerCase().includes(normAns);
+    if (!stimHasWord) {
+      return null;
+    }
+  }
+
+  return { text: question.audioText, isBlanked: false };
+}
 
 export type ArenaMode =
   | { type: 'diagnostic'; subject: Subject }
@@ -369,6 +419,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   const currentTopic = getTopicById(question.topicId);
   const progressPct = Math.min(100, Math.round((stepIndex / Math.max(1, targetTotal)) * 100));
+  const safeEnglishAudio = getSafeEnglishAudio(question, phase);
 
   // ---------- FINISHED CELEBRATION VIEW ----------
   if (phase === 'finished') {
@@ -456,7 +507,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   // ---------- ACTIVE QUESTION VIEW ----------
   return (
-    <div className={`arena-page ${isHebrewKinder ? 'kinder-arena' : ''}`}>
+    <div className={`arena-page ${isHebrewKinder ? 'kinder-arena' : ''} ${showScratchpad ? 'arena-wide' : ''}`}>
       <header className="arena-topbar">
         <div className="topbar-nav-group">
           <button
@@ -560,6 +611,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   >
                     🐢 לאט
                   </button>
+                  <StopSpeechButton size="xs" label="עצור" />
                 </div>
               </div>
               {question.passage.paragraphs.map((p, i) => (
@@ -592,6 +644,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               >
                 🐢 לְאַט
               </button>
+              <StopSpeechButton size="md" label="עֲצוֹר" />
             </div>
           )}
 
@@ -608,23 +661,34 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </div>
           )}
 
-          {/* Audio Player for English */}
-          {question.audioText && !question.passage && (
-            <div className="audio-controls-bar">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => speakEnglish(question.audioText!, englishAccent, false)}
-              >
-                <Volume2 size={18} /> השמע באנגלית
-              </button>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                onClick={() => speakEnglish(question.audioText!, englishAccent, true)}
-              >
-                🐢 השמע לאט וברור
-              </button>
+          {/* Audio Player for English (Zero-Spoiler blank-pause while answering; full sentence after answering!) */}
+          {safeEnglishAudio && (
+            <div className="audio-controls-stack">
+              <div className="audio-controls-bar">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => speakEnglish(safeEnglishAudio.text, englishAccent, false)}
+                >
+                  <Volume2 size={18} />{' '}
+                  {phase === 'feedback' && /__+/.test(question.stimulus || '')
+                    ? 'השמע משפט מלא באנגלית'
+                    : 'השמע באנגלית'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() => speakEnglish(safeEnglishAudio.text, englishAccent, true)}
+                >
+                  🐢 השמע לאט וברור
+                </button>
+                <StopSpeechButton size="sm" label="עצור הקראה" />
+              </div>
+              {safeEnglishAudio.isBlanked && (
+                <div className="audio-blank-hint">
+                  ✨ ההקראה מדלגת על המילה החסרה עם השהיה קצרה כדי שתשימו לב לרווח
+                </div>
+              )}
             </div>
           )}
 
@@ -908,7 +972,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           )}
         </main>
 
-        {showScratchpad && <Scratchpad onClose={() => setShowScratchpad(false)} />}
+        {showScratchpad && (
+          <Scratchpad
+            onClose={() => setShowScratchpad(false)}
+            questionHint={`${question.promptHe}${question.stimulus ? ` — ${question.stimulus}` : ''}`}
+          />
+        )}
       </div>
 
       {showSummary && currentTopic && (

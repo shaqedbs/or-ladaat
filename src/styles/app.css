@@ -2721,7 +2721,14 @@ p {
   line-height: 1;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 960px) and (min-width: 760px) {
+  .profile-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+@media (max-width: 759px) {
   .profile-grid-3,
   .kinder-big-actions {
     grid-template-columns: 1fr;
@@ -3539,4 +3546,625 @@ p {
     height: 310px;
   }
 }
+
+/* =========================================================================
+   v2.1.0 — STOP SPEECH CONTROLS + ENLARGED HYBRID MATH & GEOMETRY SCRATCHPAD
+   + RESPONSIVE DESKTOP / 11" TABLET / PHONE ADAPTATION
+   ========================================================================= */
+
+/* Stop Speech Buttons & Global Floating Pill */
+.audio-controls-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.audio-controls-stack .audio-controls-bar {
+  margin-bottom: 0;
+}
+
+.audio-blank-hint {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px dashed rgba(20, 91, 130, 0.35);
+  border-radius: 10px;
+  padding: 5px 11px;
+  width: fit-content;
+}
+
+.btn-stop-speech {
+  background: #fff1f2;
+  color: #b91c1c;
+  border: 1.5px solid #fecdd3;
+  font-weight: 800;
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.btn-stop-speech.is-idle {
+  opacity: 0.72;
+}
+
+.btn-stop-speech:hover {
+  background: #ffe4e6;
+  border-color: #fb7185;
+  opacity: 1;
+}
+
+.btn-stop-speech.is-speaking {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #b91c1c;
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.22);
+  animation: stopPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes stopPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.12);
+  }
+}
+
+.floating-stop-speech {
+  position: fixed;
+  bottom: 18px;
+  left: 18px;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid #fca5a5;
+  box-shadow: 0 10px 28px rgba(185, 28, 28, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+.speaking-wave {
+  font-size: 1.15rem;
+  animation: floatGentle 0.9s ease-in-out infinite;
+}
+
+/* Enlarged Desktop Arena with Scratchpad */
+.arena-page.arena-wide {
+  max-width: 1480px;
+}
+
+.arena-layout.with-scratchpad {
+  max-width: 1460px;
+  grid-template-columns: minmax(380px, 0.86fr) minmax(560px, 1.34fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.question-card,
+.scratchpad-panel,
+.scratchpad-canvas-section,
+.scratchpad-notebook-section {
+  min-width: 0;
+}
+
+/* Hybrid Scratchpad Panel */
+.scratchpad-panel {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scratchpad-toolbar {
+  margin-bottom: 0;
+}
+
+.scratchpad-tools {
+  flex-wrap: wrap;
+}
+
+.stroke-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+}
+
+.stroke-dot.thick {
+  width: 11px;
+  height: 11px;
+}
+
+.scratchpad-question-banner {
+  background: var(--primary-soft);
+  border: 1.5px solid rgba(20, 91, 130, 0.25);
+  border-radius: var(--radius-md);
+  padding: 9px 14px;
+  font-size: 0.98rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.scratchpad-mobile-tabs {
+  display: none;
+}
+
+.scratchpad-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scratchpad-workspace.expanded-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+/* Shape Stamps Bar */
+.shape-stamps-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.stamps-label {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  margin-left: 2px;
+}
+
+.shape-stamp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--surface-soft);
+  color: var(--text-main);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.shape-stamp-btn:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+/* Enlarged Canvas Area */
+.scratchpad-canvas-wrap {
+  position: relative;
+  height: 360px;
+  border: 1.5px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: #fffdf8;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scratchpad-canvas-wrap.with-grid {
+  background-image:
+    linear-gradient(rgba(20, 91, 130, 0.085) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(20, 91, 130, 0.085) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.scratchpad-panel.is-expanded .scratchpad-canvas-wrap {
+  height: min(65vh, 580px);
+}
+
+.scratchpad-canvas.tool-eraser {
+  cursor: cell;
+}
+
+.scratchpad-canvas.tool-line {
+  cursor: crosshair;
+}
+
+.canvas-empty-hint {
+  position: absolute;
+  inset-inline: 16px;
+  bottom: 12px;
+  pointer-events: none;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: rgba(30, 41, 59, 0.45);
+  background: rgba(255, 253, 248, 0.82);
+  border-radius: 999px;
+  padding: 4px 12px;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+/* Draggable Geometry Shapes & Pinned Labels on Canvas */
+.canvas-overlay-item {
+  position: absolute;
+  cursor: grab;
+  touch-action: none;
+  z-index: 4;
+  border-radius: 10px;
+  padding: 2px;
+  border: 1.5px dashed transparent;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.canvas-overlay-item:active {
+  cursor: grabbing;
+}
+
+.canvas-overlay-item.selected {
+  border-color: var(--primary);
+  background: rgba(20, 91, 130, 0.06);
+  z-index: 8;
+}
+
+.stamp-svg {
+  display: block;
+  pointer-events: none;
+}
+
+.pinned-math-chip {
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--primary);
+  background: rgba(255, 255, 255, 0.94);
+  font-family: ui-monospace, 'Cascadia Code', 'Courier New', monospace;
+  font-size: 1.08rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.1);
+}
+
+.overlay-mini-bar {
+  position: absolute;
+  top: -30px;
+  left: 0;
+  display: flex;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  padding: 2px 4px;
+  box-shadow: var(--shadow-sm);
+  z-index: 12;
+}
+
+.overlay-mini-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--surface-soft);
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.overlay-mini-btn:hover {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.overlay-mini-btn.danger:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+/* Spacious Multi-Line Math Notebook + Clickable Symbols Keypad */
+.scratchpad-notebook-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.notebook-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notebook-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.notebook-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mini-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mini-chip-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.mini-chip-btn.pin-btn {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.mini-chip-btn.pin-btn:hover {
+  filter: brightness(1.08);
+  color: #ffffff;
+}
+
+.mini-chip-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scratchpad-pin-toast {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #166534;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
+.scratchpad-notes-area {
+  width: 100%;
+  min-height: 130px;
+  resize: vertical;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-soft);
+  background: #ffffff;
+  background-image: repeating-linear-gradient(
+    transparent,
+    transparent 30px,
+    rgba(20, 91, 130, 0.08) 30px,
+    rgba(20, 91, 130, 0.08) 31px
+  );
+  padding: 10px 14px;
+  font-family: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 31px;
+  color: var(--text-main);
+  outline: none;
+}
+
+.scratchpad-notes-area:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.scratchpad-panel.is-expanded .scratchpad-notes-area {
+  min-height: 220px;
+  flex: 1;
+}
+
+.math-pad-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.math-pad-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.math-key-btn {
+  min-width: 38px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 1.02rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+
+.math-key-btn:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.math-key-btn:active {
+  transform: scale(0.95);
+}
+
+.math-key-btn.op {
+  background: #f0f7fb;
+  color: var(--primary);
+}
+
+.math-key-btn.action {
+  min-width: 46px;
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+
+.math-template-btn {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.math-template-btn:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* Fullscreen Scratchpad Backdrop */
+.scratchpad-fullscreen-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.scratchpad-panel.is-expanded {
+  width: min(1400px, 96vw);
+  max-height: 93vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.35);
+}
+
+/* 11" Tablet Landscape Adaptive Split (860px – 1099px) */
+@media (max-width: 1099px) and (min-width: 860px) {
+  .arena-page.arena-wide {
+    max-width: 100%;
+    padding: 14px 16px 32px;
+  }
+
+  .arena-layout.with-scratchpad {
+    grid-template-columns: minmax(320px, 0.92fr) minmax(380px, 1.08fr);
+    gap: 16px;
+  }
+
+  .scratchpad-canvas-wrap {
+    height: 340px;
+  }
+
+  .math-key-btn {
+    min-width: 34px;
+    min-height: 38px;
+  }
+}
+
+/* Tablet Portrait (760px – 859px): Full-width stacked with both canvas & notebook visible */
+@media (max-width: 859px) {
+  .arena-layout.with-scratchpad {
+    grid-template-columns: 1fr;
+  }
+
+  .scratchpad-workspace.expanded-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .scratchpad-canvas-wrap {
+    height: 340px;
+  }
+}
+
+/* Mobile Phone (< 760px): Clean 2-tab Scratchpad switch, large touch controls, zero horizontal overflow */
+@media (max-width: 759px) {
+  .scratchpad-panel {
+    padding: 12px;
+  }
+
+  .scratchpad-mobile-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .sp-tab-btn {
+    padding: 10px 8px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border-soft);
+    background: var(--surface-soft);
+    color: var(--text-main);
+    font-size: 0.88rem;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .sp-tab-btn.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+  }
+
+  .mobile-hidden {
+    display: none !important;
+  }
+
+  .scratchpad-canvas-wrap {
+    height: 300px;
+  }
+
+  .shape-stamps-bar {
+    gap: 5px;
+  }
+
+  .shape-stamp-btn {
+    padding: 6px 9px;
+    font-size: 0.8rem;
+  }
+
+  .scratchpad-notes-area {
+    min-height: 115px;
+    font-size: 1.05rem;
+  }
+
+  .math-key-btn {
+    min-width: 32px;
+    min-height: 38px;
+    font-size: 0.98rem;
+  }
+
+  .floating-stop-speech {
+    left: 12px;
+    bottom: 12px;
+  }
+}
+
 

@@ -28,6 +28,7 @@ import { daysUntil, formatHebrewDate, g, gradeLabel, subjectLabel } from '../uti
 import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
 import { speakEnglish } from '../utils/sound';
 import { HebrewDateInput } from './HebrewDateInput';
+import { StopSpeechButton } from './StopSpeechControl';
 import { SummaryModal } from './SummaryModal';
 
 interface ExamPrepViewProps {
@@ -473,6 +474,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                       >
                         🐢 לאט מאוד
                       </button>
+                      <StopSpeechButton size="sm" label="עצור" />
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"

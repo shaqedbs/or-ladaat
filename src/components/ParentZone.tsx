@@ -30,6 +30,7 @@ import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
 import { configureSpeechSettings, getAvailableVoices, speakEnglish, speakHebrew } from '../utils/sound';
 import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
 import { HebrewDateInput } from './HebrewDateInput';
+import { StopSpeechButton } from './StopSpeechControl';
 
 interface ParentZoneProps {
   state: AppState;
@@ -1019,6 +1020,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     >
                       🐢 בדוק אנגלית לאט
                     </button>
+                    <StopSpeechButton size="sm" label="עצור" />
                   </div>
                 </div>
 
@@ -1056,6 +1058,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     >
                       🐢 בדוק לאט
                     </button>
+                    <StopSpeechButton size="sm" label="עצור" />
                   </div>
                 </div>
 

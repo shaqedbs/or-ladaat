@@ -14,6 +14,7 @@ import {
   stopSpeaking,
 } from '../utils/sound';
 import { LetterTracingPad } from './LetterTracingPad';
+import { StopSpeechButton } from './StopSpeechControl';
 
 interface QuickGamesProps {
   child: ChildProfile;
@@ -786,6 +787,7 @@ const EnglishMiniGames: React.FC<{
             >
               <Volume2 size={18} /> השמע משפט
             </button>
+            <StopSpeechButton size="md" label="עצור הקראה" />
           </div>
 
           <div className="speak-mic-area">

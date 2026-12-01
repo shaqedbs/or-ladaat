@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v3';
+const CACHE_NAME = 'or-ladaat-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
