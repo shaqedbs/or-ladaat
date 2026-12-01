@@ -89,10 +89,17 @@ function createInitialProfile(
             { itemId: 'world-olive', x: 20, y: 66 },
             { itemId: 'world-flowers', x: 68, y: 72 },
           ],
-    worldScene: isEliav ? 'space-station' : isTehila ? 'israel-day' : 'israel-day',
-    unlockedScenes: isEliav ? ['israel-day', 'space-station'] : ['israel-day'],
+    worldScene: isEliav ? 'space-station' : isTehila ? 'israel-day' : 'kinneret-sunset',
+    unlockedScenes: isEliav
+      ? ['space-station', 'israel-day']
+      : isTehila
+        ? ['israel-day']
+        : ['kinneret-sunset', 'israel-day'],
     worldEffect: 'none',
     unlockedEffects: ['none'],
+    baseStations: {},
+    worldHighScore: 0,
+    worldMiniGameDateIso: null,
     pet: {
       petId: isEliav ? 'lion-cub' : isTehila ? 'golden-butterfly' : 'israel-deer',
       name: isEliav ? 'אריאל הגור' : isTehila ? 'פַּרְפָּרוֹן' : 'צְבִי הַגָּן',
@@ -184,34 +191,163 @@ export function saveLocalState(state: AppState): void {
 }
 
 /**
+ * Firebase Realtime Database automatically strips empty arrays `[]` and empty objects `{}`
+ * from JSON! These sanitizers guarantee every array and map is ALWAYS safely restored
+ * after reading local storage or syncing from Firebase/Supabase.
+ */
+function sanitizeDiagnostic(
+  raw: Partial<DiagnosticState> | undefined,
+  subject: Subject,
+  fallbackGrade: GradeLevel
+): DiagnosticState {
+  const base = createInitialDiagnostic(subject, fallbackGrade);
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    ...base,
+    ...raw,
+    subject,
+    status: raw.status === 'completed' || raw.status === 'in-progress' ? raw.status : 'not-started',
+    currentEstGrade: typeof raw.currentEstGrade === 'number' && !Number.isNaN(raw.currentEstGrade)
+      ? raw.currentEstGrade
+      : fallbackGrade,
+    strandEstimates: raw.strandEstimates && typeof raw.strandEstimates === 'object' ? { ...raw.strandEstimates } : {},
+    answers: Array.isArray(raw.answers) ? raw.answers : [],
+    recommendedTopicIds: Array.isArray(raw.recommendedTopicIds) ? raw.recommendedTopicIds : [],
+    strengths: Array.isArray(raw.strengths) ? raw.strengths : [],
+    areasToGrow: Array.isArray(raw.areasToGrow) ? raw.areasToGrow : [],
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+  };
+}
+
+function sanitizeExamPlan(raw: Partial<ExamPlan> | undefined): ExamPlan | null {
+  if (!raw || typeof raw !== 'object' || !raw.id || !raw.childId) return null;
+  return {
+    id: raw.id,
+    childId: raw.childId,
+    subject: raw.subject || 'math',
+    title: raw.title || 'מבחן',
+    examDateIso: raw.examDateIso || todayIso(),
+    examDateHebrew: raw.examDateHebrew,
+    syllabusText: raw.syllabusText || '',
+    topicIds: Array.isArray(raw.topicIds) ? raw.topicIds : [],
+    customVocabWords: Array.isArray(raw.customVocabWords) ? raw.customVocabWords : [],
+    createdBy: raw.createdBy === 'parent' ? 'parent' : 'child',
+    studyDays: Array.isArray(raw.studyDays)
+      ? raw.studyDays.map((d, idx) => ({
+          dayIndex: typeof d?.dayIndex === 'number' ? d.dayIndex : idx + 1,
+          dateIso: d?.dateIso || todayIso(),
+          title: d?.title || `יום ${idx + 1}`,
+          topicIds: Array.isArray(d?.topicIds) ? d.topicIds : [],
+          activityType: d?.activityType || 'summary-and-practice',
+          completed: Boolean(d?.completed),
+        }))
+      : [],
+    mockResults: Array.isArray(raw.mockResults)
+      ? raw.mockResults.map((m, idx) => ({
+          id: m?.id || `mock_${idx}`,
+          takenAt: typeof m?.takenAt === 'number' ? m.takenAt : Date.now(),
+          scorePercent: typeof m?.scorePercent === 'number' ? m.scorePercent : 0,
+          totalQuestions: typeof m?.totalQuestions === 'number' ? m.totalQuestions : 0,
+          correctCount: typeof m?.correctCount === 'number' ? m.correctCount : 0,
+          missedTopicIds: Array.isArray(m?.missedTopicIds) ? m.missedTopicIds : [],
+          missedQuestions: Array.isArray(m?.missedQuestions) ? m.missedQuestions : [],
+        }))
+      : [],
+    customAiQuestions: Array.isArray(raw.customAiQuestions) ? raw.customAiQuestions : undefined,
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+  };
+}
+
+function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: ChildProfile): ChildProfile {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const grade = typeof raw.grade === 'number' ? (raw.grade as GradeLevel) : fallback.grade;
+  const rawDiag = raw.diagnostics || ({} as Partial<Record<Subject, DiagnosticState>>);
+  return {
+    ...fallback,
+    ...raw,
+    id: fallback.id,
+    grade,
+    coins: typeof raw.coins === 'number' ? raw.coins : fallback.coins,
+    totalCoinsEarned: typeof raw.totalCoinsEarned === 'number' ? raw.totalCoinsEarned : fallback.totalCoinsEarned,
+    xp: typeof raw.xp === 'number' ? raw.xp : fallback.xp,
+    streakDays: typeof raw.streakDays === 'number' ? raw.streakDays : fallback.streakDays,
+    dailyGoalCount: typeof raw.dailyGoalCount === 'number' ? raw.dailyGoalCount : fallback.dailyGoalCount,
+    dailyGoalMinutes: typeof raw.dailyGoalMinutes === 'number' ? raw.dailyGoalMinutes : fallback.dailyGoalMinutes,
+    todayExercises: typeof raw.todayExercises === 'number' ? raw.todayExercises : 0,
+    todayMinutes: typeof raw.todayMinutes === 'number' ? raw.todayMinutes : 0,
+    unlockedThemes: Array.isArray(raw.unlockedThemes) ? raw.unlockedThemes : fallback.unlockedThemes,
+    unlockedAvatars: Array.isArray(raw.unlockedAvatars) ? raw.unlockedAvatars : fallback.unlockedAvatars,
+    unlockedFrames: Array.isArray(raw.unlockedFrames) ? raw.unlockedFrames : fallback.unlockedFrames,
+    unlockedWorldItems: Array.isArray(raw.unlockedWorldItems) ? raw.unlockedWorldItems : fallback.unlockedWorldItems,
+    placedWorldItems: Array.isArray(raw.placedWorldItems) ? raw.placedWorldItems : fallback.placedWorldItems,
+    unlockedScenes: Array.isArray(raw.unlockedScenes) ? raw.unlockedScenes : fallback.unlockedScenes,
+    unlockedEffects: Array.isArray(raw.unlockedEffects) ? raw.unlockedEffects : fallback.unlockedEffects,
+    baseStations: raw.baseStations && typeof raw.baseStations === 'object' ? { ...raw.baseStations } : {},
+    worldHighScore: typeof raw.worldHighScore === 'number' ? raw.worldHighScore : 0,
+    worldMiniGameDateIso: raw.worldMiniGameDateIso ?? null,
+    parentNotes: Array.isArray(raw.parentNotes) ? raw.parentNotes : [],
+    badges: Array.isArray(raw.badges) ? raw.badges : fallback.badges,
+    tracedLetters: Array.isArray(raw.tracedLetters) ? raw.tracedLetters : [],
+    diagnostics: {
+      math: sanitizeDiagnostic(rawDiag.math, 'math', grade),
+      english: sanitizeDiagnostic(rawDiag.english, 'english', grade),
+      hebrew: sanitizeDiagnostic(rawDiag.hebrew, 'hebrew', grade),
+    },
+    mastery: raw.mastery && typeof raw.mastery === 'object' ? { ...raw.mastery } : {},
+    journeyStageIndex: {
+      math: raw.journeyStageIndex?.math || 0,
+      english: raw.journeyStageIndex?.english || 0,
+      hebrew: raw.journeyStageIndex?.hebrew || 0,
+    },
+    multiplicationStats:
+      raw.multiplicationStats && typeof raw.multiplicationStats === 'object' ? { ...raw.multiplicationStats } : {},
+    sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+  };
+}
+
+/**
  * Conflict-free deep merge between local and remote states!
  * 100% backward-compatible with v1 cloud data (that only had eliav & hodaya) —
- * seamlessly preserves all existing cloud progress & sync settings while adding Tehila!
+ * seamlessly preserves all existing cloud progress & sync settings while adding Tehila
+ * and safely restoring any empty arrays/objects stripped by Firebase RTDB!
  */
 export function mergeAppStates(local: AppState, remote: AppState): AppState {
   const defaults = createInitialAppState();
   const safeLocalProfiles = {
-    eliav: local.profiles?.eliav || defaults.profiles.eliav,
-    hodaya: local.profiles?.hodaya || defaults.profiles.hodaya,
-    tehila: local.profiles?.tehila || defaults.profiles.tehila,
+    eliav: sanitizeProfile(local.profiles?.eliav, defaults.profiles.eliav),
+    hodaya: sanitizeProfile(local.profiles?.hodaya, defaults.profiles.hodaya),
+    tehila: sanitizeProfile(local.profiles?.tehila, defaults.profiles.tehila),
   };
 
   if (!remote || !remote.profiles) {
-    return { ...local, profiles: safeLocalProfiles };
+    const cleanLocalExams: Record<string, ExamPlan> = {};
+    for (const [id, ex] of Object.entries(local.exams || {})) {
+      const clean = sanitizeExamPlan(ex);
+      if (clean) cleanLocalExams[id] = clean;
+    }
+    return { ...local, profiles: safeLocalProfiles, exams: cleanLocalExams };
   }
 
   const mergedProfiles: Record<ChildId, ChildProfile> = {
-    eliav: mergeProfile(safeLocalProfiles.eliav, remote.profiles.eliav),
-    hodaya: mergeProfile(safeLocalProfiles.hodaya, remote.profiles.hodaya),
-    tehila: mergeProfile(safeLocalProfiles.tehila, remote.profiles.tehila),
+    eliav: mergeProfile(safeLocalProfiles.eliav, remote.profiles.eliav, defaults.profiles.eliav),
+    hodaya: mergeProfile(safeLocalProfiles.hodaya, remote.profiles.hodaya, defaults.profiles.hodaya),
+    tehila: mergeProfile(safeLocalProfiles.tehila, remote.profiles.tehila, defaults.profiles.tehila),
   };
 
-  // Merge exams by id & updatedAt
-  const mergedExams: Record<string, ExamPlan> = { ...(local.exams || {}) };
+  // Merge exams by id & updatedAt (sanitizing Firebase-stripped arrays!)
+  const mergedExams: Record<string, ExamPlan> = {};
+  for (const [id, lExam] of Object.entries(local.exams || {})) {
+    const clean = sanitizeExamPlan(lExam);
+    if (clean) mergedExams[id] = clean;
+  }
   for (const [id, rExam] of Object.entries(remote.exams || {})) {
+    const cleanR = sanitizeExamPlan(rExam);
+    if (!cleanR) continue;
     const lExam = mergedExams[id];
-    if (!lExam || (rExam.updatedAt || 0) > (lExam.updatedAt || 0)) {
-      mergedExams[id] = rExam;
+    if (!lExam || (cleanR.updatedAt || 0) > (lExam.updatedAt || 0)) {
+      mergedExams[id] = cleanR;
     }
   }
 
@@ -232,15 +368,18 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
   };
 
   return {
-    version: Math.max(2, local.version || 1, remote.version || 1),
+    version: Math.max(3, local.version || 1, remote.version || 1),
     profiles: mergedProfiles,
     exams: mergedExams,
     settings: mergedSettings,
   };
 }
 
-function mergeProfile(local: ChildProfile, remote?: ChildProfile): ChildProfile {
-  if (!remote) return local;
+function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefined, fallback: ChildProfile): ChildProfile {
+  const local = sanitizeProfile(localRaw, fallback);
+  if (!remoteRaw) return local;
+  const remote = sanitizeProfile(remoteRaw, fallback);
+
   const localTs = local.updatedAt || 0;
   const remoteTs = remote.updatedAt || 0;
   const newer = remoteTs >= localTs && remoteTs > 0 ? remote : localTs > 0 ? local : remote;
@@ -287,14 +426,20 @@ function mergeProfile(local: ChildProfile, remote?: ChildProfile): ChildProfile 
       : rv;
   }
 
-  // Merge diagnostics per subject safely (including backward-compatibility when remote lacks 'hebrew')
+  // Merge upgradeable base stations taking max level per station
+  const baseStations: Record<string, number> = { ...(local.baseStations || {}) };
+  for (const [sid, lvl] of Object.entries(remote.baseStations || {})) {
+    baseStations[sid] = Math.max(baseStations[sid] || 0, typeof lvl === 'number' ? lvl : 0);
+  }
+
+  // Merge diagnostics per subject safely (ALWAYS sanitized against Firebase-stripped empty arrays!)
   const mergeDiag = (sub: Subject): DiagnosticState => {
-    const ld = local.diagnostics?.[sub] || createInitialDiagnostic(sub, local.grade);
-    const rd = remote.diagnostics?.[sub];
-    if (!rd) return ld;
+    const ld = sanitizeDiagnostic(local.diagnostics?.[sub], sub, local.grade);
+    const rd = sanitizeDiagnostic(remote.diagnostics?.[sub], sub, remote.grade);
     if ((rd.updatedAt || 0) > (ld.updatedAt || 0)) return rd;
     if ((ld.updatedAt || 0) > (rd.updatedAt || 0)) return ld;
     if (rd.status === 'completed' && ld.status !== 'completed') return rd;
+    if ((rd.answers?.length || 0) > (ld.answers?.length || 0)) return rd;
     return ld;
   };
 
@@ -347,14 +492,22 @@ function mergeProfile(local: ChildProfile, remote?: ChildProfile): ChildProfile 
     unlockedWorldItems: Array.from(
       new Set([...(local.unlockedWorldItems || []), ...(remote.unlockedWorldItems || [])])
     ),
+    placedWorldItems: Array.isArray(newer.placedWorldItems)
+      ? newer.placedWorldItems
+      : Array.isArray(local.placedWorldItems)
+        ? local.placedWorldItems
+        : [],
     unlockedScenes: Array.from(
-      new Set([...(local.unlockedScenes || ['israel-day']), ...(remote.unlockedScenes || [])])
+      new Set([...(local.unlockedScenes || fallback.unlockedScenes || ['israel-day']), ...(remote.unlockedScenes || [])])
     ),
     unlockedEffects: Array.from(
       new Set([...(local.unlockedEffects || ['none']), ...(remote.unlockedEffects || [])])
     ),
-    worldScene: newer.worldScene || local.worldScene || 'israel-day',
+    worldScene: newer.worldScene || local.worldScene || fallback.worldScene || 'israel-day',
     worldEffect: newer.worldEffect || local.worldEffect || 'none',
+    baseStations,
+    worldHighScore: Math.max(local.worldHighScore || 0, remote.worldHighScore || 0),
+    worldMiniGameDateIso: pickLatestIso(local.worldMiniGameDateIso, remote.worldMiniGameDateIso),
     pet: mergedPet,
     parentNotes,
     dailyRiddleDoneDate: pickLatestIso(local.dailyRiddleDoneDate, remote.dailyRiddleDoneDate),

@@ -36,11 +36,29 @@ export interface WorldItem {
   speechLines: string[];
 }
 
+export type AgeTier = 'senior' | 'middle' | 'kinder';
+
 export interface WorldSceneDef {
   id: WorldSceneId;
   name: string;
+  subtitle: string;
   emoji: string;
+  imageSrc: string;
   price: number;
+}
+
+export interface BaseStationDef {
+  id: string;
+  tier: AgeTier;
+  name: string;
+  icon: string;
+  x: number;
+  y: number;
+  desc: string;
+  perk: string;
+  levelNames: [string, string, string];
+  costs: [number, number, number];
+  powerPerLevel: [number, number, number];
 }
 
 export interface WorldEffectDef {
@@ -202,11 +220,232 @@ export const SHOP_FRAMES: ShopFrame[] = [
 ];
 
 export const WORLD_SCENES: WorldSceneDef[] = [
-  { id: 'israel-day', name: 'יום שמש בגן ישראל', emoji: '☀️', price: 0 },
-  { id: 'jerusalem-night', name: 'ליל כוכבים בירושלים', emoji: '🌙', price: 110 },
-  { id: 'space-station', name: 'תחנת גילוי בחלל', emoji: '🌌', price: 140 },
-  { id: 'kinneret-sunset', name: 'שקיעה מוזהבת בכינרת', emoji: '🌅', price: 160 },
+  {
+    id: 'space-station',
+    name: 'מפקדת האור והחלל',
+    subtitle: 'מרכז פיקוד חללי הצופה לגלקסיה ולירושלים',
+    emoji: '🚀',
+    imageSrc: './assets/world-space-hq.jpg',
+    price: 0,
+  },
+  {
+    id: 'jerusalem-night',
+    name: 'מצודת ירושלים הלילית',
+    subtitle: 'מבצר אבן מוזהב תחת גשם כוכבים ומדורת גיבורים',
+    emoji: '🏰',
+    imageSrc: './assets/world-jerusalem-citadel.jpg',
+    price: 110,
+  },
+  {
+    id: 'kinneret-sunset',
+    name: 'שמורת בית העץ והמפל',
+    subtitle: 'בית עץ עם טלסקופ, מפל טורקיז ושקדיות פורחות',
+    emoji: '🌿',
+    imageSrc: './assets/world-nature-sanctuary.jpg',
+    price: 90,
+  },
+  {
+    id: 'israel-day',
+    name: 'גן הקשת הקסום',
+    subtitle: 'אחו פרחים שמח עם קשת בשמיים ובית פיות',
+    emoji: '🌈',
+    imageSrc: './assets/world-kinder-meadow.jpg',
+    price: 0,
+  },
 ];
+
+export const BASE_STATIONS: BaseStationDef[] = [
+  // SENIOR (Grade 5–7 — Eliav's Hero Command HQ)
+  {
+    id: 'hq-radar',
+    tier: 'senior',
+    name: 'מכ״ם הגלקסיה',
+    icon: '📡',
+    x: 18,
+    y: 44,
+    desc: 'סורק כוכבי אנרגיה ופותח אתגרי ניקוד כפול',
+    perk: '+25% סיכוי לכוכבי זהב במשימת הבסיס',
+    levelNames: ['מכ״ם בסיסי', 'מכ״ם קוונטי', 'מכ״ם אגדי של האור'],
+    costs: [55, 130, 240],
+    powerPerLevel: [35, 80, 150],
+  },
+  {
+    id: 'hq-shield',
+    tier: 'senior',
+    name: 'מחולל מגן האור',
+    icon: '🛡️',
+    x: 82,
+    y: 46,
+    desc: 'מגן אנרגיה זהוב שמאריך את זמן משימת ההגנה',
+    perk: '+3 שניות לכל רמה במשחק ההגנה!',
+    levelNames: ['שדה מגן 1', 'מגן פלזמה זהוב', 'כיפת תרי״ג בלתי חדירה'],
+    costs: [65, 150, 260],
+    powerPerLevel: [40, 90, 170],
+  },
+  {
+    id: 'hq-vault',
+    tier: 'senior',
+    name: 'כספת אוצר החכמה',
+    icon: '📜',
+    x: 50,
+    y: 40,
+    desc: 'מגילת ההישגים והכוח של המפקדה',
+    perk: 'מגדיל עוצמת בסיס ומקפיץ דרגת מפקד!',
+    levelNames: ['ארון המגילות', 'היכל החכמה', 'כספת הזהב של ירושלים'],
+    costs: [80, 170, 300],
+    powerPerLevel: [50, 110, 210],
+  },
+  {
+    id: 'hq-launcher',
+    tier: 'senior',
+    name: 'כן שיגור שביטים',
+    icon: '🚀',
+    x: 24,
+    y: 74,
+    desc: 'משגר גשושיות אור לחקר הכוכבים',
+    perk: 'בונוס נקודות בכל פגיעה בקומבו!',
+    levelNames: ['כן שיגור α', 'מאיץ שביטים', 'ספינת הדגל של אור לדעת'],
+    costs: [90, 190, 340],
+    powerPerLevel: [55, 125, 240],
+  },
+
+  // MIDDLE (Grade 2–4 — Hodaya's Enchanted Nature Sanctuary)
+  {
+    id: 'sanct-observatory',
+    tier: 'middle',
+    name: 'מצפה הכוכבים בעץ',
+    icon: '🔭',
+    x: 24,
+    y: 38,
+    desc: 'מרפסת עץ קסומה לצפייה בכוכבים ובציפורים',
+    perk: '+3 שניות נוספות במשחק הגחליליות!',
+    levelNames: ['מרפסת תצפית', 'מצפה הפנסים', 'מגדל הכוכבים הקסום'],
+    costs: [55, 125, 220],
+    powerPerLevel: [35, 80, 150],
+  },
+  {
+    id: 'sanct-greenhouse',
+    tier: 'middle',
+    name: 'חממת הפרחים הנדירים',
+    icon: '🌸',
+    x: 78,
+    y: 66,
+    desc: 'מטפחת שקדיות, כלניות ופרחי אור זוהרים',
+    perk: 'מוסיף פרחים נדירים שווים ×2 במשחק!',
+    levelNames: ['ערוגת אביב', 'גן השקדיות', 'חממת הפלאות הזוהרת'],
+    costs: [60, 135, 240],
+    powerPerLevel: [40, 85, 165],
+  },
+  {
+    id: 'sanct-studio',
+    tier: 'middle',
+    name: 'סטודיו היצירה והאור',
+    icon: '🎨',
+    x: 48,
+    y: 54,
+    desc: 'פינת אומנות, סיפורים ופנסי נייר זוהרים',
+    perk: 'מגדיל את עוצמת השמורה והדרגה!',
+    levelNames: ['שולחן צבעים', 'סדנת האומנית', 'היכל היצירה הזהוב'],
+    costs: [75, 160, 270],
+    powerPerLevel: [45, 100, 190],
+  },
+  {
+    id: 'sanct-harp',
+    tier: 'middle',
+    name: 'במת הנבל והמפל',
+    icon: '🎵',
+    x: 76,
+    y: 38,
+    desc: 'מוזיקה נעימה שמזמינה פרפרים וגחליליות',
+    perk: 'מכפיל את ניקוד הקומבו בשמורה!',
+    levelNames: ['פעמוני רוח', 'נבל המפל', 'תזמורת האור המלאה'],
+    costs: [85, 175, 310],
+    powerPerLevel: [55, 115, 220],
+  },
+
+  // KINDER (Kindergarten — Tehila's Magic Rainbow Meadow)
+  {
+    id: 'kinder-rainbow-arch',
+    tier: 'kinder',
+    name: 'קֶשֶׁת הַפְּרָחִים',
+    icon: '🌈',
+    x: 50,
+    y: 28,
+    desc: 'קֶשֶׁת צִבְעוֹנִית עִם בּוּעוֹת שְׂמֵחוֹת',
+    perk: 'עוֹד בּוּעוֹת קֶסֶם בַּמִּשְׂחָק!',
+    levelNames: ['קֶשֶׁת קְטַנָּה', 'קֶשֶׁת מְנַצְנֶצֶת', 'קֶשֶׁת הַפְּלָאוֹת!'],
+    costs: [40, 90, 160],
+    powerPerLevel: [30, 70, 130],
+  },
+  {
+    id: 'kinder-cottage',
+    tier: 'kinder',
+    name: 'בֵּית הַפֵּיוֹת',
+    icon: '🏡',
+    x: 78,
+    y: 54,
+    desc: 'בַּיִת חָמוּד עִם פְּרָחִים עַל הַגַּג',
+    perk: 'פַּרְפָּרִים חֲדָשִׁים מַגִּיעִים לַגָּן!',
+    levelNames: ['בֵּית פְּרָחִים', 'בֵּית הַפַּרְפָּרִים', 'אַרְמוֹן הַגָּן הַקָּסוּם!'],
+    costs: [50, 110, 190],
+    powerPerLevel: [35, 80, 150],
+  },
+  {
+    id: 'kinder-carousel',
+    tier: 'kinder',
+    name: 'גַּן הַבּוּעוֹת',
+    icon: '🫧',
+    x: 24,
+    y: 62,
+    desc: 'מְעַיַּן בּוּעוֹת סַבּוֹן צִבְעוֹנִיּוֹת',
+    perk: 'כּוֹכְבֵי זָהָב מְרַקְּדִים בַּגָּן!',
+    levelNames: ['בּוּעוֹת שְׂמֵחוֹת', 'מַזְרֵקַת בּוּעוֹת', 'מְסִבַּת הַקֶּשֶׁת!'],
+    costs: [45, 100, 180],
+    powerPerLevel: [35, 75, 145],
+  },
+];
+
+export function getChildAgeTier(child: { id: string; grade: number }): AgeTier {
+  if (child.id === 'tehila' || child.grade === 0) return 'kinder';
+  if (child.grade >= 5 || child.id === 'eliav') return 'senior';
+  return 'middle';
+}
+
+export function getWorldRank(power: number, tier: AgeTier): { title: string; badge: string; nextAt: number | null } {
+  const ranks =
+    tier === 'senior'
+      ? [
+          { min: 0, title: 'סייר כוכבים', badge: '🛰️' },
+          { min: 140, title: 'מפקד סיור', badge: '🧭' },
+          { min: 320, title: 'אביר האור', badge: '🛡️' },
+          { min: 560, title: 'מפקד שליחי המצוות', badge: '⚡' },
+          { min: 850, title: 'קפטן תרי״ג אגדי!', badge: '👑' },
+        ]
+      : tier === 'middle'
+        ? [
+            { min: 0, title: 'חוקרת אביב', badge: '🌱' },
+            { min: 140, title: 'שומרת הפרחים', badge: '🌸' },
+            { min: 320, title: 'אומנית השמורה', badge: '🎨' },
+            { min: 560, title: 'כוכבת החכמה', badge: '✨' },
+            { min: 850, title: 'מלכת הגן הקסום!', badge: '👑' },
+          ]
+        : [
+            { min: 0, title: 'חֲבֵרַת הַפַּרְפָּר', badge: '🦋' },
+            { min: 100, title: 'כּוֹכֶבֶת הַגָּן', badge: '⭐' },
+            { min: 250, title: 'נְסִיכַת הַקֶּשֶׁת', badge: '🌈' },
+            { min: 450, title: 'מַלְכַּת הַפְּרָחִים!', badge: '👑' },
+          ];
+
+  let idx = 0;
+  for (let i = 0; i < ranks.length; i++) {
+    if (power >= ranks[i].min) idx = i;
+  }
+  return {
+    title: ranks[idx].title,
+    badge: ranks[idx].badge,
+    nextAt: ranks[idx + 1] ? ranks[idx + 1].min : null,
+  };
+}
 
 export const WORLD_EFFECTS: WorldEffectDef[] = [
   { id: 'none', name: 'רגוע וצלול', emoji: '🍃', price: 0 },
@@ -375,6 +614,34 @@ export const WORLD_ITEMS: WorldItem[] = [
     speechLines: [
       'מצאתי רמז חדש במגילה! האם פתרת כבר את חידת היום? 🔍',
       'זכוכית המגדלת שלי מגלה שהתקדמת המון השבוע! 📜',
+    ],
+  },
+  {
+    id: 'world-hero-inventor',
+    name: 'ממציאת החכמה בעולם',
+    category: 'heroes',
+    price: 260,
+    emoji: '⚙️',
+    imageSrc: './assets/hero-inventor.jpg',
+    defaultX: 68,
+    defaultY: 58,
+    speechLines: [
+      'המצאתי מצפן גאומטרי חדש לבסיס! בואי/בוא נבדוק אותו! ⚙️',
+      'כל תרגיל חשבון הוא המצאה קטנה של המוח! 💡',
+    ],
+  },
+  {
+    id: 'world-hero-navigator',
+    name: 'נווט ארץ ישראל בעולם',
+    category: 'heroes',
+    price: 340,
+    emoji: '🧭',
+    imageSrc: './assets/hero-navigator.jpg',
+    defaultX: 38,
+    defaultY: 66,
+    speechLines: [
+      'המפה פתוחה — מאילת ועד החרמון, יוצאים למשימה! 🧭',
+      'בואו נחקור שבילי ארץ ישראל ונאסוף עוד כוכבים! 🏔️',
     ],
   },
   {

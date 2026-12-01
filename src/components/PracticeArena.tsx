@@ -163,7 +163,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   });
 
   const [stepIndex, setStepIndex] = useState<number>(() =>
-    mode.type === 'diagnostic' ? child.diagnostics[mode.subject].answers.length : 0
+    mode.type === 'diagnostic' ? (child.diagnostics[mode.subject]?.answers || []).length : 0
   );
   const [inputVal, setInputVal] = useState('');
   const [selectedTiles, setSelectedTiles] = useState<number[]>([]);
@@ -191,12 +191,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const startedAtRef = useRef(0);
   const [correctCount, setCorrectCount] = useState(() =>
     mode.type === 'diagnostic'
-      ? child.diagnostics[mode.subject].answers.filter((a) => a.outcome === 'correct').length
+      ? (child.diagnostics[mode.subject]?.answers || []).filter((a) => a.outcome === 'correct').length
       : 0
   );
   const [dontKnowCount, setDontKnowCount] = useState(() =>
     mode.type === 'diagnostic'
-      ? child.diagnostics[mode.subject].answers.filter((a) => a.outcome === 'dont-know').length
+      ? (child.diagnostics[mode.subject]?.answers || []).filter((a) => a.outcome === 'dont-know').length
       : 0
   );
   const [missedQuestions, setMissedQuestions] = useState<Question[]>([]);
@@ -453,14 +453,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 רמה מאובחנת ב{subjectLabel(mode.subject)}:{' '}
                 <strong>{gradeEstimateDescription(diagNow.currentEstGrade, child.grade)}</strong>
               </div>
-              {diagNow.strengths.length > 0 && (
+              {(diagNow?.strengths || []).length > 0 && (
                 <p>
-                  <strong>💪 חוזקות שזיהינו:</strong> {diagNow.strengths.join(' · ')}
+                  <strong>💪 חוזקות שזיהינו:</strong> {(diagNow?.strengths || []).join(' · ')}
                 </p>
               )}
-              {diagNow.areasToGrow.length > 0 && (
+              {(diagNow?.areasToGrow || []).length > 0 && (
                 <p>
-                  <strong>🌱 מה שנחזק ונצמיח ביחד:</strong> {diagNow.areasToGrow.join(' · ')}
+                  <strong>🌱 מה שנחזק ונצמיח ביחד:</strong> {(diagNow?.areasToGrow || []).join(' · ')}
                 </p>
               )}
               <p className="diag-note">בניתי עבורך מפת מסע אישית שמתחילה בדיוק מהמקום שהכי מתאים לך!</p>
@@ -627,15 +627,62 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </div>
           )}
 
+          {/* Zero-Reading Visual Gesture Guide Strip for Tehila */}
+          {isHebrewKinder && phase === 'answering' && (
+            <div
+              className="kinder-gesture-guide"
+              role="button"
+              tabIndex={0}
+              onClick={() => question.audioHe && speakHebrew(question.audioHe, false)}
+              onKeyDown={(e) => e.key === 'Enter' && question.audioHe && speakHebrew(question.audioHe, false)}
+              title="לחצי כדי לשמוע שוב"
+            >
+              <div className="gesture-steps-icons">
+                {question.kind === 'letter-trace' ? (
+                  <>
+                    <span>✍️ 👆</span>
+                    <span className="gesture-arrow">←</span>
+                    <span>🅰️</span>
+                    <span className="gesture-arrow">←</span>
+                    <span>✨</span>
+                  </>
+                ) : question.kind === 'word-tiles' ? (
+                  <>
+                    <span>👂</span>
+                    <span className="gesture-arrow">←</span>
+                    <span>👆 🟦 🟦</span>
+                    <span className="gesture-arrow">←</span>
+                    <span>⭐</span>
+                  </>
+                ) : (
+                  <>
+                    <span>👂 🔊</span>
+                    <span className="gesture-arrow">←</span>
+                    <span>👀</span>
+                    <span className="gesture-arrow">←</span>
+                    <span>👆 ⭐</span>
+                  </>
+                )}
+              </div>
+              <small className="kinder-adult-caption">
+                {question.kind === 'letter-trace'
+                  ? 'העבירי אצבע לאורך האות ואז לחצי סיימתי'
+                  : question.kind === 'word-tiles'
+                    ? 'לחצי על האותיות למטה לפי הסדר'
+                    : 'הקשיבי ובחרי את התשובה הנכונה'}
+              </small>
+            </div>
+          )}
+
           {/* Hebrew Voice Replay Bar for Tehila */}
           {question.audioHe && (
             <div className="audio-controls-bar center">
               <button
                 type="button"
-                className="btn btn-primary btn-lg"
+                className="btn btn-primary btn-lg kinder-listen-hero-btn"
                 onClick={() => speakHebrew(question.audioHe!, false)}
               >
-                <Volume2 size={22} /> הַקְשִׁיבִי שׁוּב 🔊
+                <Volume2 size={24} /> הַקְשִׁיבִי שׁוּב 🔊
               </button>
               <button
                 type="button"
@@ -649,7 +696,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           )}
 
           {/* Prompt */}
-          <h2 className="question-prompt">{question.promptHe}</h2>
+          <h2 className={`question-prompt ${isHebrewKinder ? 'kinder-prompt-sub' : ''}`}>{question.promptHe}</h2>
 
           {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula) */}
           {question.stimulus && (
@@ -719,20 +766,51 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 <div className={`options-grid ${isHebrewKinder ? 'kinder-options' : ''}`}>
                   {question.options.map((opt, idx) => {
                     const isLtr = /^[A-Za-z0-9\-+/.<>=\s()'?!:%]+$/.test(opt);
+                    const allowKinderOptSpeak =
+                      isHebrewKinder &&
+                      (question.subject === 'math' ||
+                        question.subSkill === 'rhyme' ||
+                        question.subSkill === 'letter-to-pic');
+                    const emojiMatch = isHebrewKinder
+                      ? opt.match(/^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*(.*)$/u)
+                      : null;
+
                     return (
-                      <button
-                        key={idx}
-                        type="button"
-                        className={`option-btn ${isHebrewKinder ? 'kinder-option-btn' : ''}`}
-                        onClick={() => recordOutcome(checkAnswerValue(opt) ? 'correct' : 'wrong', opt)}
-                      >
-                        {!isHebrewKinder && (
-                          <span className="opt-letter">{['א', 'ב', 'ג', 'ד'][idx] || idx + 1}</span>
+                      <div key={idx} className={`option-btn-shell ${isHebrewKinder ? 'kinder-opt-shell' : ''}`}>
+                        <button
+                          type="button"
+                          className={`option-btn ${isHebrewKinder ? 'kinder-option-btn' : ''}`}
+                          onClick={() => recordOutcome(checkAnswerValue(opt) ? 'correct' : 'wrong', opt)}
+                        >
+                          {!isHebrewKinder && (
+                            <span className="opt-letter">{['א', 'ב', 'ג', 'ד'][idx] || idx + 1}</span>
+                          )}
+                          {emojiMatch ? (
+                            <span className="kinder-opt-visual-stack">
+                              <span className="kinder-opt-big-emoji">{emojiMatch[1]}</span>
+                              {emojiMatch[2] && <span className="kinder-opt-word-sub">{emojiMatch[2]}</span>}
+                            </span>
+                          ) : (
+                            <span className="opt-text" dir={isLtr ? 'ltr' : 'rtl'}>
+                              {opt}
+                            </span>
+                          )}
+                        </button>
+                        {allowKinderOptSpeak && (
+                          <button
+                            type="button"
+                            className="kinder-opt-speak-pill"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              speakHebrew(opt, false);
+                            }}
+                            title="שמעי אפשרות זו"
+                            aria-label={`הקרא ${opt}`}
+                          >
+                            <Volume2 size={16} />
+                          </button>
                         )}
-                        <span className="opt-text" dir={isLtr ? 'ltr' : 'rtl'}>
-                          {opt}
-                        </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -947,8 +1025,18 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               )}
 
               <div className="feedback-actions">
-                <button type="button" className="btn btn-primary btn-lg" onClick={handleNext}>
-                  {stepIndex + 1 >= targetTotal ? 'לְסִכּוּם הַתּוֹצָאוֹת ←' : 'לַשְּׁאֵלָה הַבָּאָה ←'}
+                <button
+                  type="button"
+                  className={`btn btn-primary btn-lg ${isHebrewKinder ? 'kinder-pulse-go' : ''}`}
+                  onClick={handleNext}
+                >
+                  {stepIndex + 1 >= targetTotal
+                    ? isHebrewKinder
+                      ? '🏆 לַפְּרָס שֶׁלִּי! ←'
+                      : 'לְסִכּוּם הַתּוֹצָאוֹת ←'
+                    : isHebrewKinder
+                      ? '➡️ קָדִימָה! לַבָּא ←'
+                      : 'לַשְּׁאֵלָה הַבָּאָה ←'}
                 </button>
 
                 {outcome !== 'correct' && !isDiagnostic && !isMockExam && !isReinforcementStep && (

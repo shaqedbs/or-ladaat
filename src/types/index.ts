@@ -243,6 +243,12 @@ export interface ChildProfile {
   unlockedScenes?: WorldSceneId[];
   worldEffect?: WorldEffectId;
   unlockedEffects?: WorldEffectId[];
+  /** Upgradeable base/garden station levels (1..3) inside Personal World */
+  baseStations?: Record<string, number>;
+  /** Best score achieved in the Personal World arcade mini-game */
+  worldHighScore?: number;
+  /** Last date (YYYY-MM-DD) the child claimed the daily mini-game coin bonus */
+  worldMiniGameDateIso?: string | null;
   pet?: PetCompanion;
   parentNotes?: ParentNoteGift[];
   dailyRiddleDoneDate?: string | null;

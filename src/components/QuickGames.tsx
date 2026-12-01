@@ -309,6 +309,16 @@ const HebrewKinderGames: React.FC<{
 
       {tab === 'match' && (
         <section className="card-panel">
+          <div className="kinder-gesture-guide" role="button" tabIndex={0} onClick={() => speakHebrew('לַחֲצִי עַל מִלָּה וְאַחַר כָּךְ לַחֲצִי עַל הַתְּמוּנָה שֶׁלָּהּ!')}>
+            <div className="gesture-steps-icons">
+              <span>👆 🔊</span>
+              <span className="gesture-arrow">←</span>
+              <span>👆 🖼️</span>
+              <span className="gesture-arrow">←</span>
+              <span>⭐</span>
+            </div>
+            <small className="kinder-adult-caption">לחצי על מילה (היא מדברת!) ואז על התמונה המתאימה</small>
+          </div>
           <div className="match-header">
             <div>
               <h2>לַחֲצִי עַל מִלָּה וְהַתְאִימִי לַתְּמוּנָה הַנְּכוֹנָה!</h2>
@@ -340,7 +350,7 @@ const HebrewKinderGames: React.FC<{
                     className={`match-card kinder-match-word ${isPicked ? 'picked' : ''} ${isDone ? 'matched' : ''}`}
                     onClick={() => {
                       setPickedWord(w.plain);
-                      if (soundEnabled) speakHebrew(w.plain);
+                      if (soundEnabled) speakHebrew(w.nikud);
                     }}
                   >
                     <Volume2 size={18} /> <span>{w.nikud}</span>

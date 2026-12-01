@@ -37,6 +37,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
   const [color, setColor] = useState(TRACE_COLORS[0].hex);
   const [coveragePct, setCoveragePct] = useState(0);
   const [hasEnoughStroke, setHasEnoughStroke] = useState(false);
+  const [hasStartedDrawing, setHasStartedDrawing] = useState(false);
   const [done, setDone] = useState(false);
 
   const initCanvases = useCallback(() => {
@@ -79,6 +80,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
     strokedLengthRef.current = 0;
     setCoveragePct(0);
     setHasEnoughStroke(false);
+    setHasStartedDrawing(false);
     setDone(false);
   }, [text]);
 
@@ -117,6 +119,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
   const handleDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
+    setHasStartedDrawing(true);
     const pt = getPoint(e);
     lastPosRef.current = pt;
     const ctx = drawCanvasRef.current?.getContext('2d');
@@ -204,12 +207,17 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
         </div>
       </div>
 
-      {/* Guided Notebook Canvas */}
+      {/* Guided Notebook Canvas with Animated Finger Gesture Demo */}
       <div className="tracing-stage">
         <div className="tracing-notebook-lines" aria-hidden="true" />
         <div className="tracing-ghost-text" dir="rtl" style={{ fontSize: guideFontSize }} aria-hidden="true">
           {traceText}
         </div>
+        {!hasStartedDrawing && !done && (
+          <div className="tracing-finger-guide" aria-hidden="true">
+            <span className="finger-glide-icon">✍️👆</span>
+          </div>
+        )}
         <canvas
           ref={drawCanvasRef}
           className="tracing-canvas"
@@ -224,7 +232,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
       <div className="tracing-footer">
         <div className="tracing-progress-wrap">
           <span>
-            <Sparkles size={16} /> הִתְקַדְּמוּת הַכְּתִיבָה: <strong>{coveragePct}%</strong>
+            <Sparkles size={16} /> ⭐ <strong>{coveragePct}%</strong>
           </span>
           <div className="progress-track">
             <div className="progress-fill" style={{ width: `${coveragePct}%` }} />
@@ -234,7 +242,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
         {!done && (
           <button
             type="button"
-            className="btn btn-primary btn-lg"
+            className={`btn btn-primary btn-lg ${coveragePct >= 20 || hasEnoughStroke ? 'kinder-pulse-go' : ''}`}
             disabled={coveragePct < 20 && !hasEnoughStroke}
             onClick={() => {
               setDone(true);
@@ -242,7 +250,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
               onComplete();
             }}
           >
-            <Check size={20} /> סִיַּמְתִּי לִכְתֹּב! ✨
+            <Check size={22} /> סִיַּמְתִּי! ✨
           </button>
         )}
       </div>

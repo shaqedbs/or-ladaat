@@ -1,8 +1,28 @@
-import React, { useRef, useState } from 'react';
-import { ArrowRight, Award, Check, Heart, Home, Lock, Palette, Shield, ShoppingBag, Sparkles, Wand2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Award,
+  Check,
+  Gamepad2,
+  Heart,
+  Home,
+  Lock,
+  Palette,
+  Play,
+  Shield,
+  ShoppingBag,
+  Sparkles,
+  Trophy,
+  Volume2,
+  Wand2,
+  Zap,
+} from 'lucide-react';
 import {
   BADGE_DEFS,
+  BASE_STATIONS,
+  getChildAgeTier,
   getPetStage,
+  getWorldRank,
   PET_CATALOG,
   SHOP_AVATARS,
   SHOP_FRAMES,
@@ -26,7 +46,35 @@ interface WorldAndShopProps {
 
 type ShopTab = 'world' | 'heroes' | 'themes' | 'avatars' | 'badges';
 
+interface ArcadeTarget {
+  id: number;
+  x: number;
+  y: number;
+  emoji: string;
+  points: number;
+  isHazard?: boolean;
+  size: number;
+  createdAt: number;
+  lifeMs: number;
+}
+
+interface PopFloat {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  negative?: boolean;
+}
+
 const FEED_COST = 15;
+const DAILY_MINIGAME_BONUS = 15;
+
+function rarityForPrice(price: number): { label: string; cls: string } {
+  if (price >= 400) return { label: 'אגדי 👑', cls: 'rarity-legendary' };
+  if (price >= 220) return { label: 'אפי ⚡', cls: 'rarity-epic' };
+  if (price >= 120) return { label: 'נדיר ✨', cls: 'rarity-rare' };
+  return { label: 'רגיל', cls: 'rarity-common' };
+}
 
 export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   child,
@@ -35,27 +83,96 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   onBack,
   onSwitchChild,
 }) => {
+  const tier = getChildAgeTier(child);
+  const isSenior = tier === 'senior';
+  const isKinder = tier === 'kinder';
+
   const [tab, setTab] = useState<ShopTab>('world');
   const [speechBubble, setSpeechBubble] = useState<{ text: string; x: number; y: number } | null>(null);
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [petFeedback, setPetFeedback] = useState<string>('');
+  const [itemFilter, setItemFilter] = useState<'all' | 'heroes' | 'space' | 'nature' | 'israel'>('all');
   const sceneRef = useRef<HTMLDivElement | null>(null);
   const dragMovedRef = useRef(false);
 
-  const isKinder = child.id === 'tehila' || child.grade === 0;
-  const activeScene: WorldSceneId = child.worldScene || 'israel-day';
-  const unlockedScenes: WorldSceneId[] = child.unlockedScenes || ['israel-day'];
+  // Playable 25-second World Arcade Mini-Game state
+  const [gameActive, setGameActive] = useState(false);
+  const [gameScore, setGameScore] = useState(0);
+  const [gameCombo, setGameCombo] = useState(0);
+  const [gameTimeLeft, setGameTimeLeft] = useState(25);
+  const [targets, setTargets] = useState<ArcadeTarget[]>([]);
+  const [pops, setPops] = useState<PopFloat[]>([]);
+  const [gameResult, setGameResult] = useState<{
+    score: number;
+    isNewRecord: boolean;
+    petXp: number;
+    bonusCoins: number;
+  } | null>(null);
+  const targetSeqRef = useRef(1);
+  const scoreRef = useRef(0);
+
+  // Pick smart age-appropriate default scene even for migrated cloud saves!
+  const defaultSceneForChild: WorldSceneId = isSenior
+    ? 'space-station'
+    : isKinder
+      ? 'israel-day'
+      : 'kinneret-sunset';
+
+  const unlockedScenes: WorldSceneId[] = useMemo(() => {
+    const base: WorldSceneId[] = Array.isArray(child.unlockedScenes) ? child.unlockedScenes : ['israel-day'];
+    return Array.from(new Set([...base, defaultSceneForChild]));
+  }, [child.unlockedScenes, defaultSceneForChild]);
+
+  // If Hodaya migrated from v1/v2 with 'israel-day' and hasn't explicitly bought others, showcase her sanctuary!
+  const activeScene: WorldSceneId = useMemo(() => {
+    if (child.worldScene && unlockedScenes.includes(child.worldScene)) {
+      if (!isKinder && !isSenior && child.worldScene === 'israel-day' && unlockedScenes.length <= 2) {
+        return 'kinneret-sunset';
+      }
+      return child.worldScene;
+    }
+    return defaultSceneForChild;
+  }, [child.worldScene, unlockedScenes, isKinder, isSenior, defaultSceneForChild]);
+
+  const activeSceneDef = WORLD_SCENES.find((s) => s.id === activeScene) || WORLD_SCENES[0];
   const activeEffect: WorldEffectId = child.worldEffect || 'none';
-  const unlockedEffects: WorldEffectId[] = child.unlockedEffects || ['none'];
-  const pet: PetCompanion = child.pet || {
-    petId: child.id === 'eliav' ? 'lion-cub' : isKinder ? 'golden-butterfly' : 'israel-deer',
-    name: child.id === 'eliav' ? 'אריאל הגור' : isKinder ? 'פַּרְפָּרוֹן' : 'צְבִי הַגָּן',
-    xp: 0,
-    happiness: 80,
-    lastFedDateIso: null,
-  };
+  const unlockedEffects: WorldEffectId[] = Array.isArray(child.unlockedEffects) ? child.unlockedEffects : ['none'];
+  const baseStations = useMemo(() => child.baseStations || {}, [child.baseStations]);
+  const tierStations = useMemo(() => BASE_STATIONS.filter((st) => st.tier === tier), [tier]);
+  const placedItems = Array.isArray(child.placedWorldItems) ? child.placedWorldItems : [];
+
+  const pet: PetCompanion = useMemo(
+    () =>
+      child.pet || {
+        petId: isSenior ? 'lion-cub' : isKinder ? 'golden-butterfly' : 'israel-deer',
+        name: isSenior ? 'אריאל הגור' : isKinder ? 'פַּרְפָּרוֹן' : 'צְבִי הַגָּן',
+        xp: 0,
+        happiness: 80,
+        lastFedDateIso: null,
+      },
+    [child.pet, isSenior, isKinder]
+  );
   const petInfo = getPetStage(pet);
+
+  // Compute Base Power from upgraded stations + unlocked heroes/items + pet XP
+  const basePower = useMemo(() => {
+    let p = 50 + Math.round((pet.xp || 0) * 0.6) + (child.unlockedWorldItems?.length || 0) * 18;
+    const heroCount = (child.unlockedAvatars || []).filter((id) => id.startsWith('hero-')).length;
+    p += heroCount * 55;
+    for (const st of tierStations) {
+      const lvl = baseStations[st.id] || 0;
+      if (lvl >= 1) p += st.powerPerLevel[Math.min(2, lvl - 1)];
+    }
+    return p;
+  }, [pet.xp, child.unlockedWorldItems, child.unlockedAvatars, tierStations, baseStations]);
+
+  const rankInfo = getWorldRank(basePower, tier);
+
+  // Station perks for mini-game!
+  const shieldLevel = baseStations['hq-shield'] || baseStations['sanct-observatory'] || 0;
+  const radarLevel = baseStations['hq-radar'] || baseStations['sanct-greenhouse'] || baseStations['kinder-rainbow-arch'] || 0;
+  const launcherLevel = baseStations['hq-launcher'] || baseStations['sanct-harp'] || baseStations['kinder-carousel'] || 0;
 
   const triggerBubble = (id: string, text: string, x: number, y: number, magical = false) => {
     setBouncingId(id);
@@ -69,7 +186,208 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     }, 600);
   };
 
+  // ---------- MINI-GAME ENGINE ----------
+  const finishMiniGame = useCallback(
+    (finalScore: number) => {
+      setGameActive(false);
+      setTargets([]);
+      const prevHigh = child.worldHighScore || 0;
+      const isNewRecord = finalScore > prevHigh;
+      const petXp = Math.max(10, Math.min(35, Math.round(finalScore / 8) + 8));
+      const today = todayIso();
+      const canClaimDailyBonus = child.worldMiniGameDateIso !== today && finalScore >= 20;
+      const bonusCoins = canClaimDailyBonus ? DAILY_MINIGAME_BONUS : 0;
+
+      playSound('celebrate', soundEnabled);
+      if (isKinder && soundEnabled) {
+        speakHebrew(`וואו תהילה! תפסת כל כך הרבה בועות קסם! זכית ב-${finalScore} נקודות!`);
+      }
+
+      setGameResult({ score: finalScore, isNewRecord, petXp, bonusCoins });
+
+      onUpdateChild((c) => {
+        const curPet = c.pet || pet;
+        const nextXp = (curPet.xp || 0) + petXp;
+        return {
+          ...c,
+          coins: c.coins + bonusCoins,
+          totalCoinsEarned: c.totalCoinsEarned + bonusCoins,
+          worldHighScore: Math.max(c.worldHighScore || 0, finalScore),
+          worldMiniGameDateIso: canClaimDailyBonus ? today : c.worldMiniGameDateIso || null,
+          pet: {
+            ...curPet,
+            xp: nextXp,
+            happiness: Math.min(100, (curPet.happiness || 80) + 12),
+          },
+          updatedAt: Date.now(),
+        };
+      });
+    },
+    [child.worldHighScore, child.worldMiniGameDateIso, isKinder, onUpdateChild, pet, soundEnabled]
+  );
+
+  const startMiniGame = () => {
+    const duration = 25 + shieldLevel * 3;
+    scoreRef.current = 0;
+    setGameScore(0);
+    setGameCombo(0);
+    setGameTimeLeft(duration);
+    setTargets([]);
+    setPops([]);
+    setGameResult(null);
+    setSpeechBubble(null);
+    setGameActive(true);
+    playSound('magic', soundEnabled);
+    if (isKinder && soundEnabled) {
+      speakHebrew('בועות הקסם מתחילות! לחצי מהר על הבועות והכוכבים!');
+    }
+  };
+
+  useEffect(() => {
+    if (!gameActive) return;
+
+    const timerInterval = window.setInterval(() => {
+      setGameTimeLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timerInterval);
+          window.setTimeout(() => finishMiniGame(scoreRef.current), 40);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    const spawnMs = isKinder ? 880 : isSenior ? 620 : 720;
+    const spawnInterval = window.setInterval(() => {
+      const now = Date.now();
+      const roll = Math.random();
+      const goldChance = 0.22 + radarLevel * 0.08;
+      let emoji = '💎';
+      let points = 10;
+      let isHazard = false;
+      let size = isKinder ? 68 : 54;
+      let lifeMs = isKinder ? 3400 : isSenior ? 2050 : 2500;
+
+      if (isSenior) {
+        if (roll < 0.16) {
+          emoji = '🪨';
+          points = -15;
+          isHazard = true;
+          size = 52;
+          lifeMs = 2100;
+        } else if (roll < 0.16 + goldChance * 0.45) {
+          emoji = '☄️';
+          points = 40;
+          size = 58;
+          lifeMs = 1750;
+        } else if (roll < 0.16 + goldChance) {
+          emoji = '⭐';
+          points = 25;
+          size = 56;
+        } else {
+          emoji = '💎';
+          points = 12;
+        }
+      } else if (isKinder) {
+        const pool = ['🫧', '🦋', '⭐', '🌸', '🎈'];
+        emoji = pool[Math.floor(Math.random() * pool.length)];
+        points = emoji === '⭐' ? 20 : 10;
+        size = 72;
+      } else {
+        if (roll < goldChance * 0.5) {
+          emoji = '🦋';
+          points = 35;
+          size = 58;
+        } else if (roll < goldChance) {
+          emoji = '🌸';
+          points = 25;
+          size = 56;
+        } else {
+          emoji = '✨';
+          points = 12;
+          size = 54;
+        }
+      }
+
+      const id = ++targetSeqRef.current;
+      const nextTarget: ArcadeTarget = {
+        id,
+        x: 10 + Math.random() * 80,
+        y: 16 + Math.random() * 68,
+        emoji,
+        points,
+        isHazard,
+        size,
+        createdAt: now,
+        lifeMs,
+      };
+
+      setTargets((prev) => [...prev.filter((t) => now - t.createdAt < t.lifeMs).slice(-7), nextTarget]);
+    }, spawnMs);
+
+    return () => {
+      window.clearInterval(timerInterval);
+      window.clearInterval(spawnInterval);
+    };
+  }, [gameActive, finishMiniGame, isKinder, isSenior, radarLevel]);
+
+  const hitArcadeTarget = (e: React.PointerEvent, t: ArcadeTarget) => {
+    e.stopPropagation();
+    setTargets((prev) => prev.filter((item) => item.id !== t.id));
+
+    let delta = t.points;
+    if (t.isHazard) {
+      setGameCombo(0);
+      playSound('gentle-try', soundEnabled);
+    } else {
+      const nextCombo = gameCombo + 1;
+      setGameCombo(nextCombo);
+      const mult = nextCombo >= 8 ? 3 : nextCombo >= 4 ? 2 : 1;
+      delta = t.points * mult + launcherLevel * 3;
+      playSound(t.points >= 25 ? 'magic' : 'pop', soundEnabled);
+    }
+
+    scoreRef.current = Math.max(0, scoreRef.current + delta);
+    setGameScore(scoreRef.current);
+
+    const popId = ++targetSeqRef.current;
+    setPops((prev) => [
+      ...prev.slice(-6),
+      {
+        id: popId,
+        x: t.x,
+        y: t.y,
+        text: delta >= 0 ? `+${delta}` : `${delta}`,
+        negative: delta < 0,
+      },
+    ]);
+    window.setTimeout(() => {
+      setPops((prev) => prev.filter((p) => p.id !== popId));
+    }, 650);
+  };
+
+  // ---------- STATION UPGRADES ----------
+  const upgradeStation = (stationId: string, nextLevel: number, cost: number, label: string) => {
+    if (child.coins < cost) return;
+    playSound('celebrate', soundEnabled);
+    onUpdateChild((c) => ({
+      ...c,
+      coins: c.coins - cost,
+      baseStations: {
+        ...(c.baseStations || {}),
+        [stationId]: nextLevel,
+      },
+      badges:
+        !c.badges.includes('badge-collector') ? [...c.badges, 'badge-collector'] : c.badges,
+      updatedAt: Date.now(),
+    }));
+    const msg = `⚡ שודרג ל-${label} (רמה ${nextLevel})!`;
+    triggerBubble(stationId, msg, 50, 48, true);
+  };
+
+  // ---------- DRAG & TAP WORLD ITEMS ----------
   const handleWorldItemPointerDown = (e: React.PointerEvent, itemId: string) => {
+    if (gameActive) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setDraggingId(itemId);
@@ -77,14 +395,14 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   };
 
   const handleWorldPointerMove = (e: React.PointerEvent) => {
-    if (!draggingId || !sceneRef.current) return;
+    if (!draggingId || !sceneRef.current || gameActive) return;
     const rect = sceneRef.current.getBoundingClientRect();
     const x = Math.max(8, Math.min(92, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
     const y = Math.max(14, Math.min(86, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
     dragMovedRef.current = true;
     onUpdateChild((c) => ({
       ...c,
-      placedWorldItems: c.placedWorldItems.map((p) => (p.itemId === draggingId ? { ...p, x, y } : p)),
+      placedWorldItems: (c.placedWorldItems || []).map((p) => (p.itemId === draggingId ? { ...p, x, y } : p)),
     }));
   };
 
@@ -173,7 +491,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       ...c,
       coins: c.coins - price,
       worldScene: sceneId,
-      unlockedScenes: Array.from(new Set([...(c.unlockedScenes || ['israel-day']), sceneId])),
+      unlockedScenes: Array.from(new Set([...(c.unlockedScenes || [defaultSceneForChild]), sceneId])),
       updatedAt: Date.now(),
     }));
   };
@@ -196,7 +514,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   };
 
   const buyOrEquipTheme = (id: ThemeId, price: number) => {
-    const owned = child.unlockedThemes.includes(id);
+    const owned = (child.unlockedThemes || []).includes(id);
     if (owned) {
       playSound('click', soundEnabled);
       onUpdateChild((c) => ({ ...c, themeId: id, updatedAt: Date.now() }));
@@ -205,10 +523,8 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     if (child.coins < price) return;
     playSound('coin', soundEnabled);
     onUpdateChild((c) => {
-      const nextUnlocked = [...c.unlockedThemes, id];
-      const totalBought = nextUnlocked.length + c.unlockedAvatars.length + c.unlockedWorldItems.length - 10;
-      const badges =
-        totalBought >= 3 && !c.badges.includes('badge-collector') ? [...c.badges, 'badge-collector'] : c.badges;
+      const nextUnlocked = [...(c.unlockedThemes || []), id];
+      const badges = !c.badges.includes('badge-collector') ? [...c.badges, 'badge-collector'] : c.badges;
       return {
         ...c,
         coins: c.coins - price,
@@ -221,7 +537,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   };
 
   const buyOrEquipAvatar = (id: string, price: number, isHero = false) => {
-    const owned = child.unlockedAvatars.includes(id);
+    const owned = (child.unlockedAvatars || []).includes(id);
     if (owned) {
       playSound('click', soundEnabled);
       onUpdateChild((c) => ({ ...c, avatarId: id, updatedAt: Date.now() }));
@@ -236,7 +552,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         ...c,
         coins: c.coins - price,
         avatarId: id,
-        unlockedAvatars: [...c.unlockedAvatars, id],
+        unlockedAvatars: [...(c.unlockedAvatars || []), id],
         badges,
         updatedAt: Date.now(),
       };
@@ -244,7 +560,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   };
 
   const buyOrEquipFrame = (id: string, price: number) => {
-    const owned = child.unlockedFrames.includes(id);
+    const owned = (child.unlockedFrames || []).includes(id);
     if (owned) {
       playSound('click', soundEnabled);
       onUpdateChild((c) => ({ ...c, frameId: id, updatedAt: Date.now() }));
@@ -256,23 +572,23 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       ...c,
       coins: c.coins - price,
       frameId: id,
-      unlockedFrames: [...c.unlockedFrames, id],
+      unlockedFrames: [...(c.unlockedFrames || []), id],
       updatedAt: Date.now(),
     }));
   };
 
   const buyOrToggleWorldItem = (itemId: string, price: number, defaultX: number, defaultY: number) => {
-    const owned = child.unlockedWorldItems.includes(itemId);
+    const owned = (child.unlockedWorldItems || []).includes(itemId);
     if (!owned) {
       if (child.coins < price) return;
       playSound('coin', soundEnabled);
       onUpdateChild((c) => ({
         ...c,
         coins: c.coins - price,
-        unlockedWorldItems: [...c.unlockedWorldItems, itemId],
-        placedWorldItems: [...c.placedWorldItems, { itemId, x: defaultX, y: defaultY }],
+        unlockedWorldItems: [...(c.unlockedWorldItems || []), itemId],
+        placedWorldItems: [...(c.placedWorldItems || []), { itemId, x: defaultX, y: defaultY }],
         badges:
-          c.unlockedWorldItems.length + 1 >= 5 && !c.badges.includes('badge-collector')
+          (c.unlockedWorldItems || []).length + 1 >= 5 && !c.badges.includes('badge-collector')
             ? [...c.badges, 'badge-collector']
             : c.badges,
         updatedAt: Date.now(),
@@ -282,12 +598,13 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
 
     playSound('click', soundEnabled);
     onUpdateChild((c) => {
-      const placed = c.placedWorldItems.some((p) => p.itemId === itemId);
+      const curPlaced = c.placedWorldItems || [];
+      const placed = curPlaced.some((p) => p.itemId === itemId);
       return {
         ...c,
         placedWorldItems: placed
-          ? c.placedWorldItems.filter((p) => p.itemId !== itemId)
-          : [...c.placedWorldItems, { itemId, x: defaultX, y: defaultY }],
+          ? curPlaced.filter((p) => p.itemId !== itemId)
+          : [...curPlaced, { itemId, x: defaultX, y: defaultY }],
         updatedAt: Date.now(),
       };
     });
@@ -295,9 +612,31 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
 
   const heroAvatars = SHOP_AVATARS.filter((a) => a.category === 'heroes');
   const regularAvatars = SHOP_AVATARS.filter((a) => a.category !== 'heroes');
+  const filteredWorldItems =
+    itemFilter === 'all' ? WORLD_ITEMS : WORLD_ITEMS.filter((it) => it.category === itemFilter);
+
+  const worldHeading = isSenior
+    ? `🚀 מפקדת שליחי האור של ${child.name}`
+    : isKinder
+      ? `🦋 הַגָּן הַקָּסוּם שֶׁל ${child.name}`
+      : `🌿 שמורת החכמה והקסם של ${child.name}`;
+
+  const miniGameBtnLabel = isSenior
+    ? '⚡ הפעל משימת הגנת הבסיס!'
+    : isKinder
+      ? '🫧 שַׂחֲקִי בּוּעוֹת קֶסֶם!'
+      : '✨ שחקי ציד גחליליות בשמורה!';
+
+  const miniGameDesc = isSenior
+    ? 'תפוס כוכבי אנרגיה ושביטים (והיזהר מאסטרואידים 🪨!) כדי לשבור שיא ולחזק את הגור!'
+    : isKinder
+      ? 'לַחֲצִי עַל הַבּוּעוֹת וְהַכּוֹכָבִים הַשְּׂמֵחִים!'
+      : 'תפסי גחליליות, פרפרים ושקדיות זוהרות כדי לשבור שיא ולפתח את החבר למסע!';
+
+  const dailyBonusAvailable = child.worldMiniGameDateIso !== todayIso();
 
   return (
-    <div className="subpage-wrap">
+    <div className={`subpage-wrap world-tier-${tier}`}>
       <header className="subpage-header">
         <div className="topbar-nav-group">
           <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
@@ -309,15 +648,67 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         </div>
         <div className="subpage-title">
           <ShoppingBag size={22} />
-          <h1>העולם והחנות של {child.name}</h1>
+          <h1>{worldHeading}</h1>
         </div>
-        <span className="stat-chip coin-chip big">🪙 {child.coins} מטבעות</span>
+        <div className="topbar-nav-group">
+          {isKinder && (
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              onClick={() =>
+                speakHebrew(
+                  'ברוכה הבאה לגן הקסום של תהילה! לחצי על הכפתור הגדול כדי לשחק בבועות קסם, או לחצי על הפרפר כדי להאכיל ולשחק איתו!'
+                )
+              }
+            >
+              <Volume2 size={16} /> שִׁמְעִי
+            </button>
+          )}
+          <span className="stat-chip coin-chip big">🪙 {child.coins} מטבעות</span>
+        </div>
       </header>
 
       <main className="subpage-main">
+        {/* AGE-TAILORED COMMANDER / EXPLORER / GARDENER HUD BANNER */}
+        <section className={`world-hud-banner tier-${tier}`}>
+          <div className="hud-rank-block">
+            <span className="hud-rank-badge">{rankInfo.badge}</span>
+            <div>
+              <div className="hud-rank-eyebrow">
+                {isSenior ? 'דרגת מפקד בסיס' : isKinder ? 'הַגָּן שֶׁלִּי' : 'דרגת חוקרת השמורה'}
+              </div>
+              <strong className="hud-rank-title">{rankInfo.title}</strong>
+            </div>
+          </div>
+
+          <div className="hud-stats-strip">
+            <div className="hud-stat-pill">
+              <Zap size={16} />
+              <span>עוצמה: <strong>{basePower}</strong></span>
+            </div>
+            <div className="hud-stat-pill">
+              <Trophy size={16} />
+              <span>שיא משחק: <strong>{child.worldHighScore || 0}</strong></span>
+            </div>
+            <div className="hud-stat-pill">
+              <span>{petInfo.current.emoji}</span>
+              <span>{pet.name} · <strong>{pet.xp} XP</strong></span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={`btn btn-lg hud-play-btn ${gameActive ? 'btn-soft' : 'btn-accent'}`}
+            onClick={gameActive ? () => finishMiniGame(scoreRef.current) : startMiniGame}
+          >
+            <Gamepad2 size={20} /> {gameActive ? '⏹️ סיים משימה' : miniGameBtnLabel}
+          </button>
+        </section>
+
+        {/* NAVIGATION TABS */}
         <div className="section-switch-bar wrap">
           <button type="button" className={`seg-btn ${tab === 'world' ? 'active' : ''}`} onClick={() => setTab('world')}>
-            🌍 העולם האינטראקטיבי
+            {isSenior ? '🚀 מפקדת הבסיס ומשימה' : isKinder ? '🦋 הַגָּן וּבוּעוֹת' : '🌿 השמורה והמשחק'}
           </button>
           <button type="button" className={`seg-btn ${tab === 'heroes' ? 'active' : ''}`} onClick={() => setTab('heroes')}>
             <Shield size={16} /> גיבורי שליחי המצוות
@@ -329,261 +720,508 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             <Palette size={16} /> ערכות צבעים
           </button>
           <button type="button" className={`seg-btn ${tab === 'badges' ? 'active' : ''}`} onClick={() => setTab('badges')}>
-            <Award size={16} /> מדליות ({child.badges.length}/{BADGE_DEFS.length})
+            <Award size={16} /> מדליות ({(child.badges || []).length}/{BADGE_DEFS.length})
           </button>
         </div>
 
-        {/* TAB 1: INTERACTIVE PERSONAL WORLD + COMPANION PET */}
+        {/* TAB 1: HD ILLUSTRATED INTERACTIVE WORLD + MINI-GAME + UPGRADEABLE STATIONS */}
         {tab === 'world' && (
           <div className="world-layout">
-            <section className="world-canvas-card">
+            <section className="world-canvas-card hd-world-card">
               <div
                 ref={sceneRef}
-                className={`world-scene scene-${activeScene}`}
+                className={`world-scene world-scene-hd tier-${tier} ${gameActive ? 'is-playing' : ''}`}
                 onPointerMove={handleWorldPointerMove}
                 onPointerUp={() => setDraggingId(null)}
-                onClick={() => setSpeechBubble(null)}
+                onClick={() => !gameActive && setSpeechBubble(null)}
                 role="region"
-                aria-label={`העולם האינטראקטיבי של ${child.name}`}
+                aria-label={worldHeading}
               >
-                <div className="world-sky" />
-                <div className="world-hills" />
-                <div className="world-ground" />
+                {/* FULL-BLEED CUSTOM HD ILLUSTRATED ARTWORK */}
+                <img
+                  src={activeSceneDef.imageSrc}
+                  alt={activeSceneDef.name}
+                  className="world-bg-artwork"
+                  draggable={false}
+                />
+                <div className={`world-bg-vignette tier-${tier}`} aria-hidden="true" />
 
-                {/* Interactive Magic Effects Layer */}
+                {/* LIVE ATMOSPHERIC EFFECTS */}
                 {activeEffect === 'rainbow' && <div className="world-fx-rainbow" aria-hidden="true" />}
-                {activeEffect === 'snow' && (
-                  <div className="world-fx-particles snow" aria-hidden="true">
-                    {Array.from({ length: 18 }).map((_, i) => (
-                      <span key={i} style={{ left: `${(i * 19 + 4) % 96}%`, animationDelay: `${(i % 6) * 0.55}s` }}>
-                        ❄️
+                {activeEffect === 'stars' && (
+                  <div className="world-fx-stars" aria-hidden="true">
+                    {['✦', '★', '✧', '⭐', '✦', '★', '✧', '✦'].map((s, i) => (
+                      <span key={i} style={{ left: `${10 + i * 11}%`, animationDelay: `${i * 0.4}s` }}>
+                        {s}
                       </span>
                     ))}
                   </div>
                 )}
-                {activeEffect === 'stars' && (
-                  <div className="world-fx-particles stars" aria-hidden="true">
+                {activeEffect === 'snow' && (
+                  <div className="world-fx-snow" aria-hidden="true">
                     {Array.from({ length: 14 }).map((_, i) => (
-                      <span key={i} style={{ left: `${(i * 23 + 6) % 92}%`, top: `${(i * 13 + 8) % 45}%`, animationDelay: `${(i % 5) * 0.45}s` }}>
-                        ✨
+                      <span key={i} style={{ left: `${5 + i * 7}%`, animationDelay: `${(i % 5) * 0.55}s` }}>
+                        ❄
                       </span>
                     ))}
                   </div>
                 )}
                 {activeEffect === 'fireworks' && (
-                  <div className="world-fx-particles fireworks" aria-hidden="true">
-                    <span style={{ left: '22%', top: '22%' }}>🎆</span>
-                    <span style={{ left: '52%', top: '16%', animationDelay: '0.5s' }}>🎇</span>
-                    <span style={{ left: '78%', top: '26%', animationDelay: '1.0s' }}>🎆</span>
+                  <div className="world-fx-fireworks" aria-hidden="true">
+                    <span className="fw fw-1">🎆</span>
+                    <span className="fw fw-2">🎇</span>
+                    <span className="fw fw-3">✨</span>
                   </div>
                 )}
 
-                {/* Draggable & Tappable Placed Items */}
-                {child.placedWorldItems.map((p) => {
-                  const def = WORLD_ITEMS.find((w) => w.id === p.itemId);
-                  if (!def) return null;
-                  const isBouncing = bouncingId === p.itemId;
-                  const isDrag = draggingId === p.itemId;
-                  return (
-                    <div
-                      key={p.itemId}
-                      className={`world-placed-item interactive ${isBouncing ? 'bouncing' : ''} ${isDrag ? 'dragging' : ''}`}
-                      style={{ left: `${p.x}%`, top: `${p.y}%` }}
-                      title={`${def.name} — לחצו לדיבור או גררו להזיז!`}
-                      onPointerDown={(e) => handleWorldItemPointerDown(e, p.itemId)}
-                      onPointerUp={() => handleWorldItemPointerUp(p.itemId, p.x, p.y)}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {def.imageSrc ? (
-                        <img src={def.imageSrc} alt={def.name} className="world-hero-token" draggable={false} />
-                      ) : (
-                        <span>{def.emoji}</span>
-                      )}
+                {/* LIVE MINI-GAME OVERLAY HUD + CLICKABLE TARGETS */}
+                {gameActive && (
+                  <>
+                    <div className="arcade-hud-bar" onClick={(e) => e.stopPropagation()}>
+                      <span className="arcade-pill score">⚡ {gameScore}</span>
+                      {gameCombo >= 2 && <span className="arcade-pill combo">🔥 קומבו ×{gameCombo >= 8 ? 3 : gameCombo >= 4 ? 2 : 1}!</span>}
+                      <span className="arcade-pill timer">⏱️ {gameTimeLeft}s</span>
                     </div>
-                  );
-                })}
 
-                {/* Companion Pet right inside the World! */}
-                <button
-                  type="button"
-                  className={`world-pet-actor ${bouncingId === 'pet-companion' ? 'bouncing' : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    playWithPet();
-                  }}
-                  title={`לחצו לשחק עם ${pet.name}!`}
-                >
-                  <span className="pet-actor-emoji">{petInfo.current.emoji}</span>
-                  <span className="pet-actor-tag">{pet.name}</span>
-                </button>
+                    {targets.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`arcade-target ${t.isHazard ? 'is-hazard' : ''} ${t.points >= 25 ? 'is-rare' : ''}`}
+                        style={{
+                          left: `${t.x}%`,
+                          top: `${t.y}%`,
+                          width: `${t.size}px`,
+                          height: `${t.size}px`,
+                        }}
+                        onPointerDown={(e) => hitArcadeTarget(e, t)}
+                      >
+                        <span>{t.emoji}</span>
+                      </button>
+                    ))}
 
-                {/* Speech Bubble on Tap */}
-                {speechBubble && (
+                    {pops.map((p) => (
+                      <div
+                        key={p.id}
+                        className={`arcade-pop-float ${p.negative ? 'neg' : ''}`}
+                        style={{ left: `${p.x}%`, top: `${p.y}%` }}
+                      >
+                        {p.text}
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                {/* POST-GAME RESULT CELEBRATION OVERLAY */}
+                {!gameActive && gameResult && (
+                  <div className="arcade-result-overlay" onClick={(e) => e.stopPropagation()}>
+                    <div className="arcade-result-card">
+                      <div className="arcade-result-icon">{gameResult.isNewRecord ? '🏆' : '🌟'}</div>
+                      <h3>
+                        {gameResult.isNewRecord
+                          ? `שיא חדש ${child.name}!! ${gameResult.score} נקודות!`
+                          : `כל הכבוד ${child.name}! ${gameResult.score} נקודות!`}
+                      </h3>
+                      <div className="arcade-rewards-row">
+                        <span className="reward-chip">
+                          {petInfo.current.emoji} +{gameResult.petXp} XP לחבר למסע
+                        </span>
+                        {gameResult.bonusCoins > 0 && (
+                          <span className="reward-chip gold">🪙 +{gameResult.bonusCoins} בונוס יומי!</span>
+                        )}
+                      </div>
+                      <div className="arcade-result-actions">
+                        <button type="button" className="btn btn-primary" onClick={startMiniGame}>
+                          <Play size={16} /> שחק שוב!
+                        </button>
+                        <button type="button" className="btn btn-soft" onClick={() => setGameResult(null)}>
+                          חזרה לבסיס
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* BUILT UPGRADEABLE BASE STATIONS ON STAGE (when not playing mini-game) */}
+                {!gameActive &&
+                  tierStations.map((st) => {
+                    const lvl = baseStations[st.id] || 0;
+                    if (lvl <= 0) return null;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={`stage-station-node lvl-${lvl} ${bouncingId === st.id ? 'bouncing' : ''}`}
+                        style={{ left: `${st.x}%`, top: `${st.y}%` }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerBubble(
+                            st.id,
+                            `${st.levelNames[lvl - 1]} (רמה ${lvl}) — ${st.perk}`,
+                            st.x,
+                            st.y,
+                            true
+                          );
+                        }}
+                      >
+                        <span className="station-node-icon">{st.icon}</span>
+                        <span className="station-node-lvl">Lv.{lvl}</span>
+                      </button>
+                    );
+                  })}
+
+                {/* DRAGGABLE & TAP-TO-TALK WORLD ITEMS & ILLUSTRATED HERO SQUAD */}
+                {!gameActive &&
+                  placedItems.map((p) => {
+                    const def = WORLD_ITEMS.find((w) => w.id === p.itemId);
+                    if (!def) return null;
+                    const isDragging = draggingId === p.itemId;
+                    const isBouncing = bouncingId === p.itemId;
+                    return (
+                      <div
+                        key={p.itemId}
+                        className={`world-placed-item ${def.imageSrc ? 'has-hero-img hero-pedestal' : 'item-badge-node'} ${isDragging ? 'dragging' : ''} ${isBouncing ? 'bouncing' : ''}`}
+                        style={{ left: `${p.x}%`, top: `${p.y}%` }}
+                        title={`${def.name} — לחצו או גררו!`}
+                        onPointerDown={(e) => handleWorldItemPointerDown(e, p.itemId)}
+                        onPointerUp={() => handleWorldItemPointerUp(p.itemId, p.x, p.y)}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {def.imageSrc ? (
+                          <div className="hero-pedestal-inner">
+                            <img src={def.imageSrc} alt={def.name} className="world-hero-token" draggable={false} />
+                            <span className="hero-pedestal-tag">{def.name.replace(' בעולם', '').replace('!', '')}</span>
+                          </div>
+                        ) : (
+                          <span className="world-item-glyph">{def.emoji}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                {/* COMPANION PET RIGHT ON THE ILLUSTRATED FLOOR */}
+                {!gameActive && (
+                  <button
+                    type="button"
+                    className={`world-pet-actor hd-pet ${bouncingId === 'pet-companion' ? 'bouncing' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      playWithPet();
+                    }}
+                    title={`שחקו עם ${pet.name}!`}
+                  >
+                    <span className="pet-actor-emoji">{petInfo.current.emoji}</span>
+                    <span className="pet-actor-tag">{pet.name}</span>
+                  </button>
+                )}
+
+                {/* LIVE SPEECH BUBBLE */}
+                {!gameActive && speechBubble && (
                   <div
                     className="world-speech-bubble"
                     style={{ left: `${speechBubble.x}%`, top: `${speechBubble.y}%` }}
-                    onClick={(e) => e.stopPropagation()}
                   >
                     {speechBubble.text}
                   </div>
                 )}
 
-                <div className="world-caption">
-                  ✨ לחצו על כל פריט או חבר בעולם כדי שיגיב — וגררו אותו לכל מקום שתרצו!
-                </div>
+                {/* BOTTOM ACTION STRIP ON STAGE */}
+                {!gameActive && !gameResult && (
+                  <div className="world-stage-bottom-bar" onClick={(e) => e.stopPropagation()}>
+                    <span className="stage-scene-label">
+                      {activeSceneDef.emoji} {activeSceneDef.name}
+                    </span>
+                    <span className="stage-hint-mini">
+                      {isSenior
+                        ? 'גרור גיבורים ופריטים · לחץ על עמדה או הפעל משימת הגנה!'
+                        : isKinder
+                          ? '👆 לַחֲצִי עַל הַפַּרְפָּר אוֹ שַׂחֲקִי בּוּעוֹת!'
+                          : 'גררי חברים ופריטים · לחצי על עמדה או שחקי בציד גחליליות!'}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* Scene & Magic Effects Quick Switchers */}
-              <div className="world-controls-strip">
-                <div className="world-ctrl-group">
-                  <strong>🌅 רקע העולם:</strong>
-                  <div className="chip-row">
-                    {WORLD_SCENES.map((sc) => {
-                      const owned = unlockedScenes.includes(sc.id);
-                      const active = activeScene === sc.id;
-                      const canAfford = child.coins >= sc.price;
-                      return (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          disabled={!owned && !canAfford}
-                          className={`filter-pill ${active ? 'active' : ''}`}
-                          onClick={() => buyOrEquipScene(sc.id, sc.price)}
-                        >
-                          {sc.emoji} {sc.name} {!owned && `(🪙${sc.price})`}
-                        </button>
-                      );
-                    })}
-                  </div>
+              {/* QUICK MINI-GAME CALLOUT STRIP BELOW STAGE */}
+              <div className="world-arcade-strip">
+                <div>
+                  <strong>🎮 {isSenior ? 'משימת הגנת הבסיס (25 שניות)' : isKinder ? '🫧 מִשְׂחַק בּוּעוֹת הַקֶּסֶם!' : '✨ ציד הגחליליות בשמורה (25 שניות)'}</strong>
+                  <p className="muted-note" style={{ margin: '2px 0 0' }}>
+                    {miniGameDesc}
+                    {dailyBonusAvailable && ' · 🎁 בונוס יומי זמין: +15 🪙!'}
+                  </p>
                 </div>
-
-                <div className="world-ctrl-group">
-                  <strong>
-                    <Wand2 size={15} /> אפקט קסם:
-                  </strong>
-                  <div className="chip-row">
-                    {WORLD_EFFECTS.map((fx) => {
-                      const owned = unlockedEffects.includes(fx.id);
-                      const active = activeEffect === fx.id;
-                      const canAfford = child.coins >= fx.price;
-                      return (
-                        <button
-                          key={fx.id}
-                          type="button"
-                          disabled={!owned && !canAfford}
-                          className={`filter-pill ${active ? 'active' : ''}`}
-                          onClick={() => buyOrEquipEffect(fx.id, fx.price)}
-                        >
-                          {fx.emoji} {fx.name} {!owned && `(🪙${fx.price})`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <button type="button" className="btn btn-primary" onClick={startMiniGame} disabled={gameActive}>
+                  <Play size={16} /> {isKinder ? 'שַׂחֲקִי!' : 'התחל משחק!'}
+                </button>
               </div>
             </section>
 
-            {/* Companion Pet Care Card */}
-            <section className="card-panel pet-care-card">
-              <div className="pet-care-top">
-                <div className="pet-care-avatar">{petInfo.current.emoji}</div>
-                <div className="pet-care-info">
+            {/* UPGRADEABLE BASE / SANCTUARY / GARDEN STATIONS */}
+            <section className="card-panel">
+              <div className="section-intro-row" style={{ marginBottom: 12 }}>
+                <div>
                   <h3>
-                    🐾 החבר שלי למסע: {pet.name} <span className="rank-pill">{petInfo.current.label}</span>
+                    {isSenior
+                      ? '🛠️ בנייה ושדרוג עמדות המפקדה (רמות 1–3)'
+                      : isKinder
+                        ? '🌈 הַפִּינּוֹת הַקְּסוּמוֹת בַּגָּן שֶׁלִּי'
+                        : '🏗️ בנייה ושדרוג פינות השמורה (רמות 1–3)'}
                   </h3>
-                  <p className="muted-note">
-                    {petInfo.next
-                      ? `צמיחה לשלב הבא (${petInfo.next.label}): ${pet.xp} / ${petInfo.next.minXp} נק׳`
-                      : '👑 החבר שלך הגיע לשלב האגדי הגבוה ביותר!'}
+                  <p className="muted-note" style={{ margin: 0 }}>
+                    {isSenior
+                      ? 'כל עמדה שאתה בונה ומשדרג מופיעה על המפה, מעלה את דרגת המפקד ומחזקת אותך במשימת ההגנה!'
+                      : isKinder
+                        ? 'כָּל פִּינָּה שֶׁבּוֹנִים מוֹסִיפָה קֶסֶם וּבוּעוֹת לַגָּן!'
+                        : 'כל פינה שמשדרגים נבנית בשמורה, מעלה את העוצמה ונותנת בונוסים במשחק הגחליליות!'}
                   </p>
-                  <div className="progress-track">
-                    <div
-                      className="progress-fill"
-                      style={{
-                        width: `${petInfo.next ? Math.min(100, Math.round((pet.xp / petInfo.next.minXp) * 100)) : 100}%`,
-                      }}
-                    />
+                </div>
+              </div>
+
+              <div className="stations-upgrade-grid">
+                {tierStations.map((st) => {
+                  const curLvl = baseStations[st.id] || 0;
+                  const isMax = curLvl >= 3;
+                  const nextLvl = curLvl + 1;
+                  const cost = !isMax ? st.costs[curLvl] : 0;
+                  const canAfford = child.coins >= cost;
+                  const nextName = !isMax ? st.levelNames[curLvl] : st.levelNames[2];
+                  const nextPower = !isMax ? st.powerPerLevel[curLvl] : st.powerPerLevel[2];
+
+                  return (
+                    <div key={st.id} className={`station-card ${curLvl > 0 ? 'built' : ''} ${isMax ? 'maxed' : ''}`}>
+                      <div className="station-card-top">
+                        <span className="station-card-icon">{st.icon}</span>
+                        <div className="station-stars">
+                          {[1, 2, 3].map((n) => (
+                            <span key={n} className={`lvl-pip ${n <= curLvl ? 'lit' : ''}`}>
+                              ★
+                            </span>
+                          ))}
+                        </div>
+                        {isKinder && (
+                          <button
+                            type="button"
+                            className="icon-pill"
+                            onClick={() => speakHebrew(`${st.name}. ${st.desc}`)}
+                            aria-label={`הקרא ${st.name}`}
+                          >
+                            <Volume2 size={16} />
+                          </button>
+                        )}
+                      </div>
+                      <h4>{curLvl > 0 ? st.levelNames[curLvl - 1] : st.name}</h4>
+                      <p className="station-desc">{st.desc}</p>
+                      <div className="station-perk">⚡ {st.perk}</div>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isMax ? 'btn-soft' : canAfford ? 'btn-primary' : 'btn-outline'}`}
+                        disabled={isMax || !canAfford}
+                        onClick={() => upgradeStation(st.id, nextLvl, cost, nextName)}
+                      >
+                        {isMax ? (
+                          <>
+                            <Check size={15} /> רמה מקסימלית (⚡{nextPower})
+                          </>
+                        ) : canAfford ? (
+                          <>
+                            {curLvl === 0 ? '🔨 בנה' : `⬆️ שדרג לרמה ${nextLvl}`} · 🪙 {cost}
+                          </>
+                        ) : (
+                          <>
+                            <Lock size={14} /> 🪙 {cost} (חסרים {cost - child.coins})
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* COMPANION PET + HD SCENES + EFFECTS */}
+            <section className="world-interactive-grid">
+              <div className="card-panel pet-care-card">
+                <div className="pet-care-head">
+                  <span className="pet-care-avatar">{petInfo.current.emoji}</span>
+                  <div>
+                    <h3>
+                      {isSenior ? 'שותף המשימה: ' : 'החבר למסע: '}
+                      {pet.name}
+                    </h3>
+                    <div className="muted-note">
+                      שלב {petInfo.stageIdx + 1}/4: <strong>{petInfo.current.label}</strong> · {pet.xp} XP
+                    </div>
                   </div>
                 </div>
-                <div className="pet-care-actions">
+
+                {petInfo.next ? (
+                  <div className="pet-xp-wrap">
+                    <div className="pet-xp-label">
+                      <span>השלב הבא: {petInfo.next.emoji} {petInfo.next.label}</span>
+                      <span>{pet.xp} / {petInfo.next.minXp} XP</span>
+                    </div>
+                    <div className="progress-track">
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${Math.min(100, Math.round((pet.xp / petInfo.next.minXp) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="done-chip">👑 החבר שלך הגיע לשלב האגדי הגבוה ביותר!</div>
+                )}
+
+                <div className="pet-actions-row">
+                  <button type="button" className="btn btn-soft btn-sm" onClick={playWithPet}>
+                    <Heart size={15} /> {isSenior ? 'אימון משותף' : 'שחק ודבר'}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
                     disabled={child.coins < FEED_COST}
                     onClick={feedPet}
                   >
-                    🍎 האכל (+25 XP · 🪙{FEED_COST})
-                  </button>
-                  <button type="button" className="btn btn-soft btn-sm" onClick={playWithPet}>
-                    <Heart size={15} /> שחק ולטף!
+                    🍎 {isSenior ? 'אנרגיה' : 'האכל'} (+25 XP · 🪙 {FEED_COST})
                   </button>
                 </div>
-              </div>
 
-              {petFeedback && <div className="info-banner">{petFeedback}</div>}
+                {petFeedback && <div className="pet-feedback-note">{petFeedback}</div>}
 
-              <div className="pet-switcher-row">
-                <span className="muted-note">החלף חבר למסע (שומר את כל נק׳ הצמיחה!):</span>
-                <div className="chip-row">
+                <div className="pet-switch-strip">
+                  <span>החלף שותף:</span>
                   {PET_CATALOG.map((p) => (
                     <button
                       key={p.id}
                       type="button"
-                      className={`filter-pill ${pet.petId === p.id ? 'active' : ''}`}
+                      className={`mini-preset-btn ${pet.petId === p.id ? 'active' : ''}`}
                       onClick={() => switchPetKind(p.id)}
+                      title={p.name}
                     >
-                      {p.stages[2].emoji} {p.name}
+                      {p.stages[2].emoji} {p.defaultNick}
                     </button>
                   ))}
                 </div>
               </div>
+
+              {/* HD ILLUSTRATED SCENES & MAGIC EFFECTS */}
+              <div className="card-panel scene-fx-card">
+                <h3>🖼️ עולמות ורקעים מאוירים (HD)</h3>
+                <div className="hd-scene-picker-grid">
+                  {WORLD_SCENES.map((sc) => {
+                    const owned = unlockedScenes.includes(sc.id);
+                    const active = activeScene === sc.id;
+                    const canAfford = child.coins >= sc.price;
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        className={`hd-scene-thumb-btn ${active ? 'active' : ''} ${!owned ? 'locked' : ''}`}
+                        disabled={!owned && !canAfford}
+                        onClick={() => buyOrEquipScene(sc.id, sc.price)}
+                      >
+                        <img src={sc.imageSrc} alt={sc.name} />
+                        <div className="hd-scene-thumb-meta">
+                          <strong>{sc.emoji} {sc.name}</strong>
+                          <span>
+                            {active ? '✓ פעיל' : owned ? 'בחר' : `🔒 🪙 ${sc.price}`}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <h3 style={{ marginTop: 14 }}>
+                  <Wand2 size={17} /> אפקטים חיים ברקע
+                </h3>
+                <div className="scene-fx-row">
+                  {WORLD_EFFECTS.map((fx) => {
+                    const owned = unlockedEffects.includes(fx.id);
+                    const active = activeEffect === fx.id;
+                    const canAfford = child.coins >= fx.price;
+                    return (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        className={`fx-chip-btn ${active ? 'active' : ''}`}
+                        disabled={!owned && !canAfford}
+                        onClick={() => buyOrEquipEffect(fx.id, fx.price)}
+                      >
+                        <span>{fx.emoji}</span>
+                        <span>{fx.name}</span>
+                        {!owned && <small>🪙 {fx.price}</small>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </section>
 
-            {/* World Items Shop */}
+            {/* INTERACTIVE HERO SQUAD & WORLD OBJECTS SHOP */}
             <section className="card-panel">
-              <h3>🛍️ פריטים ודמויות לבניית העולם האינטראקטיבי</h3>
-              <p className="muted-note">
-                {g(
-                  child,
-                  'אסוף מטבעות מהתרגולים וקנה פריטים ודמויות! כל פריט בעולם מגיב בלחיצה ואפשר לגרור אותו למקום חדש.',
-                  'אספי מטבעות מהתרגולים וקני פריטים ודמויות! כל פריט בעולם מגיב בלחיצה ואפשר לגרור אותו למקום חדש.'
-                )}
-              </p>
-              <div className="shop-grid">
-                {WORLD_ITEMS.map((item) => {
-                  const owned = child.unlockedWorldItems.includes(item.id);
-                  const placed = child.placedWorldItems.some((p) => p.itemId === item.id);
-                  const canAfford = child.coins >= item.price;
-                  return (
+              <div className="section-intro-row" style={{ marginBottom: 12 }}>
+                <h3>
+                  {isSenior ? '🛡️ גיוס גיבורים וציוד למפקדה' : isKinder ? '🎁 חֲבֵרִים וְקִשּׁוּטִים לַגָּן' : '✨ חברים ופריטים לשמורה'}
+                </h3>
+                <div className="chip-row">
+                  {(
+                    [
+                      ['all', 'הכל'],
+                      ['heroes', '🛡️ גיבורים'],
+                      ['space', '🚀 חלל'],
+                      ['israel', '🇮🇱 ארץ ישראל'],
+                      ['nature', '🌿 טבע'],
+                    ] as const
+                  ).map(([val, label]) => (
                     <button
-                      key={item.id}
+                      key={val}
                       type="button"
-                      disabled={!owned && !canAfford}
-                      className={`shop-card ${placed ? 'equipped' : ''}`}
-                      onClick={() => buyOrToggleWorldItem(item.id, item.price, item.defaultX, item.defaultY)}
+                      className={`mini-preset-btn ${itemFilter === val ? 'active' : ''}`}
+                      onClick={() => setItemFilter(val)}
                     >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="shop-grid">
+                {filteredWorldItems.map((item) => {
+                  const owned = (child.unlockedWorldItems || []).includes(item.id);
+                  const placed = placedItems.some((p) => p.itemId === item.id);
+                  const canAfford = child.coins >= item.price;
+                  const rarity = rarityForPrice(item.price);
+                  return (
+                    <div key={item.id} className={`shop-card ${rarity.cls} ${placed ? 'equipped' : ''}`}>
+                      {item.price >= 120 && <span className={`rarity-pill ${rarity.cls}`}>{rarity.label}</span>}
                       {item.imageSrc ? (
                         <img src={item.imageSrc} alt={item.name} className="shop-hero-thumb" />
                       ) : (
                         <div className="shop-emoji">{item.emoji}</div>
                       )}
-                      <div className="shop-name">{item.name}</div>
-                      <div className="shop-price">
-                        {owned ? (
-                          placed ? (
-                            <span className="tag-ok">✓ מוצג בעולם</span>
-                          ) : (
-                            <span className="tag-soft">הצג בעולם</span>
-                          )
-                        ) : item.price === 0 ? (
-                          <span className="tag-soft">🎁 חינם — הוסף!</span>
+                      <h4>{item.name}</h4>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${
+                          placed ? 'btn-soft' : owned || canAfford ? 'btn-primary' : 'btn-outline'
+                        }`}
+                        disabled={!owned && !canAfford}
+                        onClick={() => buyOrToggleWorldItem(item.id, item.price, item.defaultX, item.defaultY)}
+                      >
+                        {placed ? (
+                          'הוצא מהבמה'
+                        ) : owned ? (
+                          'הצב בבמה ✨'
+                        ) : canAfford ? (
+                          `קנה · 🪙 ${item.price}`
                         ) : (
-                          <span>
-                            {!canAfford && <Lock size={13} />} 🪙 {item.price}
-                          </span>
+                          <>
+                            <Lock size={14} /> 🪙 {item.price}
+                          </>
                         )}
-                      </div>
-                    </button>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -591,117 +1229,140 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </div>
         )}
 
-        {/* TAB 2: TARYAG-SPIRIT ILLUSTRATED HEROES */}
+        {/* TAB 2: TARYAG-SPIRIT ILLUSTRATED HEROES ("שליחי המצוות") */}
         {tab === 'heroes' && (
-          <section className="card-panel">
-            <div className="heroes-banner">
-              <h2>🛡️ נבחרת שליחי המצוות (ברוח תרי״ג)</h2>
+          <div className="games-stack">
+            <section className="card-panel heroes-banner-card">
+              <h2>🛡️ נבחרת &ldquo;שליחי המצוות&rdquo; — גיבורי אור לדעת!</h2>
               <p className="muted-note">
-                דמויות גיבורים מאוירות ונדירות להשגה בהתמדה! בחרו את הגיבור האהוב עליכם כאווטאר הפרופיל (אפשר גם לצרף אותם לעולם האישי!).
+                צברו מטבעות מהתמדה בתרגילים, אתגרי היום ופיצוח חידות כדי לגייס את כל 6 גיבורי האור המאוירים — מהמתלמדים ועד{' '}
+                <strong>קפטן תרי״ג האגדי (600 מטבעות)</strong>!
               </p>
-            </div>
-            <div className="heroes-shop-grid">
-              {heroAvatars.map((av) => {
-                const owned = child.unlockedAvatars.includes(av.id);
-                const equipped = child.avatarId === av.id;
-                const canAfford = child.coins >= av.price;
-                return (
-                  <button
-                    key={av.id}
-                    type="button"
-                    disabled={!owned && !canAfford}
-                    className={`hero-shop-card ${equipped ? 'equipped' : ''}`}
-                    onClick={() => buyOrEquipAvatar(av.id, av.price, true)}
-                  >
-                    <ChildAvatar avatarId={av.id} frameId={equipped ? child.frameId : 'frame-gold'} size={98} alt={av.name} />
-                    <div className="hero-card-name">{av.name}</div>
-                    {av.title && <div className="hero-card-title">{av.title}</div>}
-                    <div className="shop-price">
-                      {equipped ? (
-                        <span className="tag-ok">
-                          <Check size={14} /> פעיל בפרופיל
+              <div className="heroes-showcase-grid">
+                {heroAvatars.map((av) => {
+                  const owned = (child.unlockedAvatars || []).includes(av.id);
+                  const active = child.avatarId === av.id;
+                  const canAfford = child.coins >= av.price;
+                  const rarity = rarityForPrice(av.price);
+                  const pctToBuy = Math.min(100, Math.round((child.coins / Math.max(1, av.price)) * 100));
+                  return (
+                    <div key={av.id} className={`hero-shop-card ${rarity.cls} ${active ? 'equipped' : ''} ${!owned ? 'locked' : ''}`}>
+                      <div className="hero-card-art-wrap">
+                        <img src={av.imageSrc} alt={av.name} className="hero-card-art" />
+                        <span className={`hero-price-pill ${rarity.cls}`}>
+                          {owned ? '✓ נפתח!' : `${rarity.label} · 🪙 ${av.price}`}
                         </span>
-                      ) : owned ? (
-                        <span className="tag-soft">בחר כאווטאר</span>
-                      ) : (
-                        <span className="price-badge">
-                          {!canAfford && <Lock size={13} />} 🪙 {av.price} מטבעות
-                        </span>
+                      </div>
+                      <h4>{av.name}</h4>
+                      {av.title && <p className="hero-card-sub">{av.title}</p>}
+                      {!owned && !canAfford && (
+                        <div className="progress-track" style={{ width: '100%' }}>
+                          <div className="progress-fill" style={{ width: `${pctToBuy}%` }} />
+                        </div>
                       )}
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${active ? 'btn-soft' : owned || canAfford ? 'btn-primary' : 'btn-outline'}`}
+                        disabled={!owned && !canAfford}
+                        onClick={() => buyOrEquipAvatar(av.id, av.price, true)}
+                      >
+                        {active ? (
+                          <>
+                            <Check size={15} /> הדמות הפעילה שלך!
+                          </>
+                        ) : owned ? (
+                          'בחר כדמות שלי 🛡️'
+                        ) : canAfford ? (
+                          `גייס את הגיבור! · 🪙 ${av.price}`
+                        ) : (
+                          <>
+                            <Lock size={14} /> חסרים {av.price - child.coins} 🪙
+                          </>
+                        )}
+                      </button>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
         )}
 
         {/* TAB 3: AVATARS & FRAMES */}
         {tab === 'avatars' && (
           <div className="games-stack">
             <section className="card-panel">
-              <h3>🌟 אווטארים, חיות ודמויות נדירות</h3>
+              <h3>דמויות ואווטארים (ממתחילים ועד אגדיים!)</h3>
               <div className="shop-grid">
                 {regularAvatars.map((av) => {
-                  const owned = child.unlockedAvatars.includes(av.id);
-                  const equipped = child.avatarId === av.id;
+                  const owned = (child.unlockedAvatars || []).includes(av.id);
+                  const active = child.avatarId === av.id;
                   const canAfford = child.coins >= av.price;
+                  const rarity = rarityForPrice(av.price);
                   return (
-                    <button
-                      key={av.id}
-                      type="button"
-                      disabled={!owned && !canAfford}
-                      className={`shop-card ${equipped ? 'equipped' : ''}`}
-                      onClick={() => buyOrEquipAvatar(av.id, av.price)}
-                    >
-                      <ChildAvatar avatarId={av.id} frameId={child.frameId} size={66} alt={av.name} />
-                      <div className="shop-name">{av.name}</div>
-                      <div className="shop-price">
-                        {equipped ? (
-                          <span className="tag-ok">✓ נבחר</span>
+                    <div key={av.id} className={`shop-card ${rarity.cls} ${active ? 'equipped' : ''}`}>
+                      {av.price >= 120 && <span className={`rarity-pill ${rarity.cls}`}>{rarity.label}</span>}
+                      <ChildAvatar avatarId={av.id} frameId={child.frameId} size={74} />
+                      <h4>{av.name}</h4>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${active ? 'btn-soft' : owned || canAfford ? 'btn-primary' : 'btn-outline'}`}
+                        disabled={!owned && !canAfford}
+                        onClick={() => buyOrEquipAvatar(av.id, av.price, false)}
+                      >
+                        {active ? (
+                          <>
+                            <Check size={15} /> נבחר
+                          </>
                         ) : owned ? (
-                          <span className="tag-soft">הפעל</span>
+                          'בחר'
+                        ) : canAfford ? (
+                          `קנה · 🪙 ${av.price}`
                         ) : (
-                          <span>
-                            {!canAfford && <Lock size={13} />} 🪙 {av.price}
-                          </span>
+                          <>
+                            <Lock size={14} /> 🪙 {av.price}
+                          </>
                         )}
-                      </div>
-                    </button>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
             </section>
 
             <section className="card-panel">
-              <h3>🖼️ מסגרות והילות לאווטאר</h3>
+              <h3>מסגרות פרופיל</h3>
               <div className="shop-grid">
                 {SHOP_FRAMES.map((fr) => {
-                  const owned = child.unlockedFrames.includes(fr.id);
-                  const equipped = child.frameId === fr.id;
+                  const owned = (child.unlockedFrames || []).includes(fr.id);
+                  const active = child.frameId === fr.id;
                   const canAfford = child.coins >= fr.price;
+                  const rarity = rarityForPrice(fr.price);
                   return (
-                    <button
-                      key={fr.id}
-                      type="button"
-                      disabled={!owned && !canAfford}
-                      className={`shop-card ${equipped ? 'equipped' : ''}`}
-                      onClick={() => buyOrEquipFrame(fr.id, fr.price)}
-                    >
-                      <ChildAvatar avatarId={child.avatarId} frameId={fr.id} size={62} />
-                      <div className="shop-name">{fr.name}</div>
-                      <div className="shop-price">
-                        {equipped ? (
-                          <span className="tag-ok">✓ פעיל</span>
+                    <div key={fr.id} className={`shop-card ${rarity.cls} ${active ? 'equipped' : ''}`}>
+                      <ChildAvatar avatarId={child.avatarId} frameId={fr.id} size={72} />
+                      <h4>{fr.name}</h4>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${active ? 'btn-soft' : owned || canAfford ? 'btn-primary' : 'btn-outline'}`}
+                        disabled={!owned && !canAfford}
+                        onClick={() => buyOrEquipFrame(fr.id, fr.price)}
+                      >
+                        {active ? (
+                          <>
+                            <Check size={15} /> פעיל
+                          </>
                         ) : owned ? (
-                          <span className="tag-soft">בחר</span>
+                          'הפעל'
+                        ) : canAfford ? (
+                          `קנה · 🪙 ${fr.price}`
                         ) : (
-                          <span>
-                            {!canAfford && <Lock size={13} />} 🪙 {fr.price}
-                          </span>
+                          <>
+                            <Lock size={14} /> 🪙 {fr.price}
+                          </>
                         )}
-                      </div>
-                    </button>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -712,41 +1373,42 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         {/* TAB 4: THEMES */}
         {tab === 'themes' && (
           <section className="card-panel">
-            <h3>🎨 בחירת ערכת עיצוב אישית</h3>
-            <div className="themes-grid">
+            <h3>ערכות צבעים ועיצוב לאפליקציה</h3>
+            <div className="shop-grid wide">
               {SHOP_THEMES.map((th) => {
-                const owned = child.unlockedThemes.includes(th.id);
-                const equipped = child.themeId === th.id;
+                const owned = (child.unlockedThemes || []).includes(th.id);
+                const active = child.themeId === th.id;
                 const canAfford = child.coins >= th.price;
                 return (
-                  <button
-                    key={th.id}
-                    type="button"
-                    disabled={!owned && !canAfford}
-                    className={`theme-card ${equipped ? 'equipped' : ''}`}
-                    onClick={() => buyOrEquipTheme(th.id, th.price)}
-                  >
+                  <div key={th.id} className={`shop-card ${active ? 'equipped' : ''}`}>
                     <div className="theme-swatches">
-                      {th.previewColors.map((c) => (
-                        <span key={c} style={{ background: c }} />
+                      {th.previewColors.map((c, idx) => (
+                        <span key={idx} style={{ background: c }} />
                       ))}
                     </div>
                     <h4>{th.name}</h4>
-                    <p>{th.desc}</p>
-                    <div className="shop-price">
-                      {equipped ? (
-                        <span className="tag-ok">
-                          <Check size={14} /> פעיל עכשיו
-                        </span>
+                    <p className="shop-desc">{th.desc}</p>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${active ? 'btn-soft' : owned || canAfford ? 'btn-primary' : 'btn-outline'}`}
+                      disabled={!owned && !canAfford}
+                      onClick={() => buyOrEquipTheme(th.id, th.price)}
+                    >
+                      {active ? (
+                        <>
+                          <Check size={15} /> ערכה פעילה
+                        </>
                       ) : owned ? (
-                        <span className="tag-soft">החל ערכה</span>
+                        'הפעל ערכה'
+                      ) : canAfford ? (
+                        `קנה · 🪙 ${th.price}`
                       ) : (
-                        <span>
-                          {!canAfford && <Lock size={13} />} 🪙 {th.price} מטבעות
-                        </span>
+                        <>
+                          <Lock size={14} /> 🪙 {th.price}
+                        </>
                       )}
-                    </div>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -756,16 +1418,18 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         {/* TAB 5: BADGES */}
         {tab === 'badges' && (
           <section className="card-panel">
-            <h3>🏅 אוסף המדליות של {child.name}</h3>
+            <h3>
+              ארון המדליות של {child.name} ({g(child, 'הישגי התמדה וסקרנות', 'הישגי התמדה וסקרנות')})
+            </h3>
             <div className="badges-grid">
               {BADGE_DEFS.map((b) => {
-                const earned = child.badges.includes(b.id);
+                const earned = (child.badges || []).includes(b.id);
                 return (
                   <div key={b.id} className={`badge-card ${earned ? 'earned' : 'locked'}`}>
                     <div className="badge-icon">{b.icon}</div>
                     <h4>{b.name}</h4>
                     <p>{b.desc}</p>
-                    <span className="badge-status">{earned ? '✓ הושג!' : 'מחכה לך במסע'}</span>
+                    <span className="badge-status">{earned ? '✓ הושג!' : 'בדרך...'}</span>
                   </div>
                 );
               })}

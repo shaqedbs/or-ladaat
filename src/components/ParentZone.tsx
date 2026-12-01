@@ -506,34 +506,37 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 <div className="kpi-box">
                   <span>תרגילים היום</span>
                   <strong>
-                    {child.todayExercises} / {child.dailyGoalCount}
+                    {child.todayExercises || 0} / {child.dailyGoalCount || 10}
                   </strong>
                 </div>
                 <div className="kpi-box">
                   <span>רצף ימים</span>
-                  <strong>🔥 {child.streakDays} ימים</strong>
+                  <strong>🔥 {child.streakDays || 0} ימים</strong>
                 </div>
                 <div className="kpi-box">
                   <span>סך אימונים שהושלמו</span>
-                  <strong>{child.sessions.length}</strong>
+                  <strong>{(child.sessions || []).length}</strong>
                 </div>
                 {child.id === 'tehila' ? (
                   <div className="kpi-box">
                     <span>אותיות ומילים שנכתבו</span>
-                    <strong>✏️ {child.tracedLetters?.length || 0}</strong>
+                    <strong>✏️ {(child.tracedLetters || []).length}</strong>
                   </div>
                 ) : (
                   <div className="kpi-box">
                     <span>נקודות ניסיון (XP)</span>
-                    <strong>⭐ {child.xp}</strong>
+                    <strong>⭐ {child.xp || 0}</strong>
                   </div>
                 )}
               </div>
 
               <div className="diag-report-grid">
                 {childSubjects.map((sub) => {
-                  const d = child.diagnostics[sub];
+                  const d = child.diagnostics?.[sub];
                   if (!d) return null;
+                  const strengthsList = Array.isArray(d.strengths) ? d.strengths : [];
+                  const growList = Array.isArray(d.areasToGrow) ? d.areasToGrow : [];
+                  const ansList = Array.isArray(d.answers) ? d.answers : [];
                   return (
                     <div key={sub} className="diag-report-card">
                       <div className="diag-report-head">
@@ -549,19 +552,19 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                       {d.status === 'completed' ? (
                         <>
                           <p>
-                            <strong>רמה מאובחנת:</strong> {gradeEstimateDescription(d.currentEstGrade, child.grade)}
+                            <strong>רמה מאובחנת:</strong> {gradeEstimateDescription(d.currentEstGrade ?? child.grade, child.grade)}
                           </p>
                           <p>
-                            <strong>חוזקות:</strong> {d.strengths.join(', ') || '—'}
+                            <strong>חוזקות:</strong> {strengthsList.join(', ') || '—'}
                           </p>
                           <p>
-                            <strong>נקודות לחיזוק:</strong> {d.areasToGrow.join(', ') || 'הכל מאוזן!'}
+                            <strong>נקודות לחיזוק:</strong> {growList.join(', ') || 'הכל מאוזן!'}
                           </p>
                         </>
                       ) : (
                         <p className="muted-note">
                           {d.status === 'in-progress'
-                            ? `אבחון באמצע (${d.answers.length} שאלות הושלמו).`
+                            ? `אבחון באמצע (${ansList.length} שאלות הושלמו).`
                             : 'האבחון הראשוני טרם בוצע.'}
                         </p>
                       )}
@@ -575,7 +578,8 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               <h3>מיפוי שליטה לפי נושאים</h3>
               {childSubjects.map((sub) => {
                 const topics = getTopicsBySubject(sub);
-                const practiced = topics.filter((t) => child.mastery[t.id]);
+                const masteryMap = child.mastery || {};
+                const practiced = topics.filter((t) => masteryMap[t.id]);
                 return (
                   <div key={sub} className="mastery-group">
                     <h4>{subjectLabel(sub)}</h4>
@@ -584,7 +588,8 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     ) : (
                       <div className="mastery-bars">
                         {practiced.map((t) => {
-                          const m = child.mastery[t.id];
+                          const m = masteryMap[t.id];
+                          if (!m) return null;
                           return (
                             <div key={t.id} className="mastery-bar-row">
                               <div className="mastery-bar-label">
@@ -592,11 +597,11 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                   {t.icon} {t.title} ({gradeLabel(t.grade)})
                                 </span>
                                 <strong>
-                                  {m.score}% ({m.correct}/{m.attempts})
+                                  {m.score || 0}% ({m.correct || 0}/{m.attempts || 0})
                                 </strong>
                               </div>
                               <div className="progress-track">
-                                <div className="progress-fill" style={{ width: `${m.score}%` }} />
+                                <div className="progress-fill" style={{ width: `${m.score || 0}%` }} />
                               </div>
                             </div>
                           );
