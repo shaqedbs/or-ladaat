@@ -21,9 +21,25 @@ const SVG_AVATARS: Record<string, { bg: string; emoji: string; accent: string }>
   planet: { bg: 'linear-gradient(135deg, #1A3A5C, #2F7D8C)', emoji: '🪐', accent: '#F4C96B' },
   fox: { bg: 'linear-gradient(135deg, #B85A34, #DE844A)', emoji: '🦊', accent: '#FFF0DF' },
   lantern: { bg: 'linear-gradient(135deg, #164C6E, #D99226)', emoji: '🏮', accent: '#FFF2C2' },
-  'phoenix-gold': { bg: 'linear-gradient(135deg, #C95B1E, #F0B642)', emoji: '🔥', accent: '#FFF6D6' },
+  'phoenix-gold': { bg: 'linear-gradient(135deg, #C95B1E, #F0B642)', emoji: '🕊️', accent: '#FFF6D6' },
   'astro-whale': { bg: 'linear-gradient(135deg, #14284B, #3B7CA5)', emoji: '🐋', accent: '#DCEFFF' },
   'jerusalem-crown': { bg: 'linear-gradient(135deg, #A37212, #F2C94C)', emoji: '👑', accent: '#FFFBE0' },
+  // Exclusive Boy avatars (Eliav)
+  'boy-robot': { bg: 'linear-gradient(135deg, #1D4ED8, #0284C7)', emoji: '🤖', accent: '#BAE6FD' },
+  'boy-shield': { bg: 'linear-gradient(135deg, #1E3A8A, #D97706)', emoji: '🛡️', accent: '#FEF3C7' },
+  // Exclusive Older-Girl avatars (Hodaya)
+  'girl-palette': { bg: 'linear-gradient(135deg, #7C3AED, #EC4899)', emoji: '🎨', accent: '#FCE7F3' },
+  'girl-harp': { bg: 'linear-gradient(135deg, #0F766E, #F59E0B)', emoji: '🎵', accent: '#FEF3C7' },
+  'girl-starlight': { bg: 'linear-gradient(135deg, #4338CA, #38BDF8)', emoji: '🌙', accent: '#E0F2FE' },
+  'girl-crown': { bg: 'linear-gradient(135deg, #B45309, #FBBF24)', emoji: '👑', accent: '#FFFBEB' },
+  // Exclusive Little-Girl Kindergarten avatars (Tehila)
+  'kinder-bunny': { bg: 'linear-gradient(135deg, #F472B6, #FB923C)', emoji: '🐰', accent: '#FFF1F2' },
+  'kinder-kitten': { bg: 'linear-gradient(135deg, #FBBF24, #FB7185)', emoji: '🐱', accent: '#FFFBEB' },
+  'kinder-flower': { bg: 'linear-gradient(135deg, #34D399, #F472B6)', emoji: '🌸', accent: '#FDF2F8' },
+  'kinder-rainbow': { bg: 'linear-gradient(135deg, #38BDF8, #F472B6)', emoji: '🌈', accent: '#EFF6FF' },
+  'kinder-cupcake': { bg: 'linear-gradient(135deg, #FB7185, #FDE047)', emoji: '🧁', accent: '#FFF1F2' },
+  'kinder-star': { bg: 'linear-gradient(135deg, #F59E0B, #FDE047)', emoji: '🌟', accent: '#FFFBEB' },
+  'kinder-crown': { bg: 'linear-gradient(135deg, #EC4899, #FACC15)', emoji: '👑', accent: '#FEF9C3' },
 };
 
 export const ChildAvatar: React.FC<AvatarProps> = ({ avatarId, frameId = 'frame-classic', size = 72, alt = '' }) => {

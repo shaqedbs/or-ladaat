@@ -78,7 +78,7 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
             {subject === 'hebrew'
               ? 'לוּחַ כְּתִיבָה וּמִשְׂחֲקֵי קְרִיאָה שֶׁל תְּהִילָּה'
               : subject === 'math'
-                ? 'אלוף/ת לוח הכפל — אימון רגוע'
+                ? g(child, 'אלוף לוח הכפל — אימון רגוע', 'אלופת לוח הכפל — אימון רגוע')
                 : 'כרטיסיות אנגלית וסטודיו דיבור'}
           </h1>
         </div>
@@ -604,6 +604,9 @@ const EnglishMiniGames: React.FC<{
 
   const [speakIdx, setSpeakIdx] = useState(0);
   const [listening, setListening] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micStatus, setMicStatus] = useState('');
+  const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [speakFeedback, setSpeakFeedback] = useState('');
   const stopRef = useRef<(() => void) | null>(null);
 
@@ -638,26 +641,51 @@ const EnglishMiniGames: React.FC<{
   const handleStartSpeak = () => {
     if (listening) {
       stopRef.current?.();
-      setListening(false);
       return;
     }
     setSpeakFeedback('');
+    setMicStatus('');
+    setRecordedUrl(null);
     setListening(true);
     stopRef.current = listenEnglishSpeech(
-      englishAccent,
+      {
+        accent: englishAccent,
+        expectedText: currentSpeak.en,
+        onLevel: (lvl) => setMicLevel(lvl),
+        onPartial: (txt) => setMicStatus(`🎙️ שומע: "${txt}"...`),
+        onStatus: (msg) => setMicStatus(msg),
+        onRecordedAudioUrl: (url) => setRecordedUrl(url),
+      },
       (res) => {
-        const cmp = compareSpokenEnglish(res.transcript, currentSpeak.en);
+        const cmp = compareSpokenEnglish(res.alternatives || res.transcript, currentSpeak.en);
+        if (res.recordedAudioUrl) setRecordedUrl(res.recordedAudioUrl);
         if (cmp.match) {
           playSound('correct', soundEnabled);
-          setSpeakFeedback(`🌟 נהדר! שמעתי "${res.transcript}" — הגייה ברורה ומצוינת!`);
+          setSpeakFeedback(
+            g(
+              child,
+              `🌟 אלוף ${child.name}! שמעתי "${cmp.bestSpoken}" — הגייה ברורה ומצוינת! (+8 🪙)`,
+              `🌟 אלופה ${child.name}! שמעתי "${cmp.bestSpoken}" — הגייה ברורה ומצוינת! (+8 🪙)`
+            )
+          );
           onReward(8, 'badge-speaker');
         } else {
           playSound('gentle-try', soundEnabled);
-          setSpeakFeedback(`שמעתי "${res.transcript}" — נסו להקשיב שוב למילה "${currentSpeak.en}" ולהגיד לאט!`);
+          setSpeakFeedback(
+            g(
+              child,
+              `שמעתי "${res.transcript}" — הקשב שוב למילה "${currentSpeak.en}" ונסה לומר לאט וברור!`,
+              `שמעתי "${res.transcript}" — הקשיבי שוב למילה "${currentSpeak.en}" ונסי לומר לאט וברור!`
+            )
+          );
         }
       },
       (err) => setSpeakFeedback(err),
-      () => setListening(false)
+      () => {
+        setListening(false);
+        setMicLevel(0);
+        setMicStatus('');
+      }
     );
   };
 
@@ -684,14 +712,20 @@ const EnglishMiniGames: React.FC<{
         <section className="card-panel">
           <div className="match-header">
             <div>
-              <h2>התאימו כל מילה באנגלית לפירוש שלה בעברית</h2>
-              <p className="muted-note">לחצו על מילה באנגלית (היא גם תישמע בקול!) ואז על הפירוש המתאים.</p>
+              <h2>{g(child, 'התאם כל מילה באנגלית לפירוש שלה בעברית', 'התאימי כל מילה באנגלית לפירוש שלה בעברית')}</h2>
+              <p className="muted-note">
+                {g(
+                  child,
+                  'לחץ על מילה באנגלית (היא גם תישמע בקול!) ואז על הפירוש המתאים.',
+                  'לחצי על מילה באנגלית (היא גם תישמע בקול!) ואז על הפירוש המתאים.'
+                )}
+              </p>
             </div>
             <button
               type="button"
               className="btn btn-soft btn-sm"
               onClick={() => {
-                  setEngRound(makeEnglishRound(pool));
+                setEngRound(makeEnglishRound(pool));
                 setMatchedEn([]);
                 setPickedEn(null);
               }}
@@ -743,17 +777,12 @@ const EnglishMiniGames: React.FC<{
 
           {matchedEn.length === roundWords.length && (
             <div className="match-win-banner">
-              🏆{' '}
-              {g(
-                child,
-                `כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`,
-                `כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`
-              )}
+              🏆 {`כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`}
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => {
-                    setEngRound(makeEnglishRound(pool));
+                  setEngRound(makeEnglishRound(pool));
                   setMatchedEn([]);
                   setPickedEn(null);
                 }}
@@ -802,16 +831,48 @@ const EnglishMiniGames: React.FC<{
 
           <div className="speak-mic-area">
             {speechMicEnabled && isSpeechRecognitionSupported() ? (
-              <button
-                type="button"
-                className={`btn btn-lg ${listening ? 'btn-accent' : 'btn-primary'}`}
-                onClick={handleStartSpeak}
-              >
-                {listening ? <MicOff size={20} /> : <Mic size={20} />}
-                {listening ? 'מקשיב לך...' : `אמרו "${currentSpeak.en}" למיקרופון`}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={`btn btn-lg ${listening ? 'btn-accent' : 'btn-primary'}`}
+                  onClick={handleStartSpeak}
+                >
+                  {listening ? <MicOff size={20} /> : <Mic size={20} />}
+                  {listening
+                    ? g(child, 'מקשיב לך... (לחץ לסיום מיד)', 'מקשיב לך... (לחצי לסיום מיד)')
+                    : g(child, `אמור "${currentSpeak.en}" למיקרופון`, `אמרי "${currentSpeak.en}" למיקרופון`)}
+                </button>
+                {listening && (
+                  <div className="mic-vu-wrap" aria-label="מד עוצמת קול המיקרופון">
+                    <div className="mic-vu-bars">
+                      {[0.25, 0.5, 0.85, 1, 0.75, 0.45, 0.25].map((w, idx) => (
+                        <span
+                          key={idx}
+                          className="mic-vu-bar"
+                          style={{ height: `${Math.max(8, Math.round(micLevel * w * 38) + 6)}px` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {micStatus && <div className="mic-status-note">{micStatus}</div>}
+                {recordedUrl && !listening && (
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => {
+                      const audio = new Audio(recordedUrl);
+                      audio.play().catch(() => {});
+                    }}
+                  >
+                    <Volume2 size={16} /> {g(child, 'שמע את ההקלטה שלי', 'שמעי את ההקלטה שלי')}
+                  </button>
+                )}
+              </>
             ) : (
-              <p className="muted-note">האזינו למילה וחזרו עליה בקול רם 3 פעמים!</p>
+              <p className="muted-note">
+                {g(child, 'האזן למילה וחזור עליה בקול רם 3 פעמים!', 'האזיני למילה וחזרי עליה בקול רם 3 פעמים!')}
+              </p>
             )}
           </div>
 
@@ -821,8 +882,11 @@ const EnglishMiniGames: React.FC<{
             type="button"
             className="btn btn-soft"
             onClick={() => {
+              stopRef.current?.();
               setSpeakIdx((i) => i + 1);
               setSpeakFeedback('');
+              setMicStatus('');
+              setRecordedUrl(null);
             }}
           >
             למילה הבאה ←

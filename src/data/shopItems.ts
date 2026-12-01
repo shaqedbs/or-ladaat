@@ -1,4 +1,5 @@
-import type { PetCompanion, ThemeId, WorldEffectId, WorldSceneId } from '../types';
+import type { ChildId, ChildProfile, Gender, PetCompanion, ThemeId, WorldEffectId, WorldSceneId } from '../types';
+import { resolveGenderedHebrew } from '../utils/hebrew';
 
 export interface ShopTheme {
   id: ThemeId;
@@ -15,6 +16,8 @@ export interface ShopAvatar {
   category: 'portrait' | 'heroes' | 'animal' | 'nature' | 'space';
   price: number;
   imageSrc?: string;
+  /** Strictly restricts which child(ren) can see, buy & equip this avatar/hero */
+  allowedChildren: ChildId[];
 }
 
 export interface ShopFrame {
@@ -34,6 +37,8 @@ export interface WorldItem {
   defaultX: number;
   defaultY: number;
   speechLines: string[];
+  /** Optional restriction so heroes & themed props match the child's age & gender */
+  allowedChildren?: ChildId[];
 }
 
 export type AgeTier = 'senior' | 'middle' | 'kinder';
@@ -45,6 +50,7 @@ export interface WorldSceneDef {
   emoji: string;
   imageSrc: string;
   price: number;
+  allowedChildren: ChildId[];
 }
 
 export interface BaseStationDef {
@@ -73,114 +79,130 @@ export interface PetDef {
   name: string;
   defaultNick: string;
   stages: { minXp: number; label: string; emoji: string }[];
-  cheers: string[];
+  cheersMasc: string[];
+  cheersFem: string[];
 }
 
 export interface BadgeDef {
   id: string;
+  nameMasc: string;
+  nameFem: string;
+  descMasc: string;
+  descFem: string;
+  icon: string;
+  /** Keep optional display helpers for backward compatibility */
   name: string;
   desc: string;
-  icon: string;
 }
 
 export const SHOP_THEMES: ShopTheme[] = [
   {
     id: 'space-explorer',
     name: 'חוקר החלל והתגליות',
-    desc: 'כחול-ספיר נקי עם נגיעות זהב — רגוע ובוגר',
+    desc: 'כחול-ספיר נקי עם טורקיז ונגיעות זהב',
     price: 0,
     previewColors: ['#145B82', '#1E8A7A', '#E0921B'],
   },
   {
     id: 'botanical-nature',
     name: 'גן הטבע והשלווה',
-    desc: 'ירוק-מרווה, שמנת חמימה ואפרסק עדין',
+    desc: 'ירוק-מרווה, אפרסק עדין וזהב חמים',
     price: 0,
     previewColors: ['#2D7D5F', '#D96B43', '#D49A2A'],
   },
   {
     id: 'sunshine-garden',
     name: 'גן השמש והקשת',
-    desc: 'שמנת חמימה, תות-קורל, שמש זהובה ומנטה שמחה',
+    desc: 'תות-קורל שמח, שמש זהובה ומנטה רעננה',
     price: 0,
     previewColors: ['#D95F4C', '#E09B18', '#2F9B82'],
   },
   {
     id: 'jerusalem-gold',
     name: 'ירושלים של זהב',
-    desc: 'אבן ירושלמית חמימה, כחול מלכותי וזהב',
+    desc: 'כחול מלכותי, זהב ירושלמי ואבן חמימה',
     price: 90,
-    previewColors: ['#1F558A', '#C7891C', '#F6EFE0'],
+    previewColors: ['#1F558A', '#C7891C', '#EAD8B1'],
   },
   {
     id: 'ocean-breeze',
     name: 'בריזת הים התיכון',
-    desc: 'טורקיז צלול, תכלת רגוע וחול זהוב',
+    desc: 'טורקיז צלול, כתום שקיעה ותכלת בהיר',
     price: 110,
-    previewColors: ['#0E7A8E', '#E28730', '#E8F5F7'],
+    previewColors: ['#0E7A8E', '#E28730', '#7AD0DE'],
   },
   {
     id: 'desert-sunset',
     name: 'שקיעה בנגב ובעין גדי',
-    desc: 'חמרה חמימה, זית רענן וכתום מדברי',
+    desc: 'חמרה מדברית, ירוק זית וזהב חם',
     price: 140,
     previewColors: ['#B8522E', '#4E7A4B', '#D68E23'],
   },
   {
     id: 'starry-calm',
     name: 'לילה כוכבי רגוע',
-    desc: 'כחול לילה עמוק ונעים לעיניים עם כוכבי זהב',
+    desc: 'כחול לילה עמוק, תכלת כוכבים וזהב',
     price: 180,
     previewColors: ['#132234', '#3FA6BE', '#F0B642'],
   },
 ];
 
 export const SHOP_AVATARS: ShopAvatar[] = [
-  // Personal portraits (free)
-  { id: 'portrait-eliav', name: 'חוקר הכוכבים (אליאב)', category: 'portrait', price: 0, imageSrc: './assets/avatar-eliav.jpg' },
-  { id: 'portrait-hodaya', name: 'חוקרת הטבע (הודיה)', category: 'portrait', price: 0, imageSrc: './assets/avatar-hodaya.jpg' },
-  { id: 'portrait-tehila', name: 'חוקרת האותיות (תהילה)', category: 'portrait', price: 0, imageSrc: './assets/avatar-tehila.jpg' },
-
-  // Original Illustrated Heroes in the spirit of "חבורת שליחי המצוות / תרי״ג" (aspirational prices 180-600!)
+  // =========================================================================
+  // 1. ELIAV (BOY, GRADE 6) — Exclusive Personal Portrait, Boy Heroes & Boy Avatars
+  // =========================================================================
+  {
+    id: 'portrait-eliav',
+    name: 'אליאב — חוקר הכוכבים',
+    category: 'portrait',
+    price: 0,
+    imageSrc: './assets/avatar-eliav.jpg',
+    allowedChildren: ['eliav'],
+  },
   {
     id: 'hero-shabbat',
     name: 'אביר השבת',
     title: 'שליח אור ושמחת שבת',
     category: 'heroes',
-    price: 180,
+    price: 160,
     imageSrc: './assets/hero-shabbat.jpg',
-  },
-  {
-    id: 'hero-chessed',
-    name: 'שומרת החסד',
-    title: 'שליחת הלב הטוב והנתינה',
-    category: 'heroes',
-    price: 180,
-    imageSrc: './assets/hero-chessed.jpg',
+    allowedChildren: ['eliav'],
   },
   {
     id: 'hero-detective',
     name: 'בלש הפרשה',
     title: 'מפצח חידות התורה והחכמה',
     category: 'heroes',
-    price: 260,
+    price: 210,
     imageSrc: './assets/hero-detective.jpg',
+    allowedChildren: ['eliav'],
   },
   {
-    id: 'hero-inventor',
-    name: 'ממציאת החכמה',
-    title: 'בונה המצאות וגאומטריה',
+    id: 'hero-eliav-inventor',
+    name: 'ממציא החכמה',
+    title: 'בונה המצאות, רובוטים וגאומטריה',
     category: 'heroes',
     price: 260,
-    imageSrc: './assets/hero-inventor.jpg',
+    imageSrc: './assets/hero-eliav-inventor.jpg',
+    allowedChildren: ['eliav'],
   },
   {
     id: 'hero-navigator',
     name: 'נווט ארץ ישראל',
-    title: 'מגלה שבילי הארץ והטבע',
+    title: 'מגלה שבילי הארץ, ההרים והמדבר',
     category: 'heroes',
-    price: 420,
+    price: 340,
     imageSrc: './assets/hero-navigator.jpg',
+    allowedChildren: ['eliav'],
+  },
+  {
+    id: 'hero-eliav-astro',
+    name: 'סייר הכוכבים של ירושלים',
+    title: 'מפקד תחנת החלל והגלקסיה',
+    category: 'heroes',
+    price: 440,
+    imageSrc: './assets/hero-eliav-astro.jpg',
+    allowedChildren: ['eliav'],
   },
   {
     id: 'hero-captain',
@@ -189,24 +211,162 @@ export const SHOP_AVATARS: ShopAvatar[] = [
     category: 'heroes',
     price: 600,
     imageSrc: './assets/hero-captain.jpg',
+    allowedChildren: ['eliav'],
   },
+  // Eliav's Exclusive Boy Avatars
+  { id: 'lion', name: 'גור אריות אמיץ', category: 'animal', price: 0, allowedChildren: ['eliav'] },
+  { id: 'rocket', name: 'חללית גילוי', category: 'space', price: 0, allowedChildren: ['eliav'] },
+  { id: 'boy-robot', name: 'רובוט המפקדה', category: 'space', price: 65, allowedChildren: ['eliav'] },
+  { id: 'eagle', name: 'נשר הגולן', category: 'animal', price: 85, allowedChildren: ['eliav'] },
+  { id: 'compass', name: 'מצפן הזהב', category: 'space', price: 95, allowedChildren: ['eliav'] },
+  { id: 'fox', name: 'שועל המדבר', category: 'animal', price: 115, allowedChildren: ['eliav'] },
+  { id: 'planet', name: 'כוכב שבתאי', category: 'space', price: 135, allowedChildren: ['eliav'] },
+  { id: 'boy-shield', name: 'מגן תרי״ג הכחול', category: 'space', price: 185, allowedChildren: ['eliav'] },
+  { id: 'astro-whale', name: 'לווייתן הכוכבים (נדיר!)', category: 'space', price: 280, allowedChildren: ['eliav'] },
+  { id: 'jerusalem-crown', name: 'כתר ירושלים של זהב (אגדי!)', category: 'space', price: 380, allowedChildren: ['eliav'] },
 
-  // Animals, Nature & Rare Space Avatars (starter + tiered)
-  { id: 'owl', name: 'ינשוף חכם', category: 'animal', price: 0 },
-  { id: 'lion', name: 'גור אריות אמיץ', category: 'animal', price: 0 },
-  { id: 'deer', name: 'צבי ארץ-ישראלי', category: 'animal', price: 0 },
-  { id: 'rocket', name: 'חללית גילוי', category: 'space', price: 0 },
-  { id: 'butterfly', name: 'פרפר אביבי', category: 'nature', price: 0 },
-  { id: 'dolphin', name: 'דולפין סקרן', category: 'animal', price: 65 },
-  { id: 'eagle', name: 'נשר הגולן', category: 'animal', price: 85 },
-  { id: 'compass', name: 'מצפן הזהב', category: 'space', price: 90 },
-  { id: 'olive-dove', name: 'יונת השלום ועלה זית', category: 'nature', price: 110 },
-  { id: 'planet', name: 'כוכב שבתאי', category: 'space', price: 130 },
-  { id: 'fox', name: 'שועל המדבר', category: 'animal', price: 120 },
-  { id: 'lantern', name: 'פנס אור לדעת', category: 'nature', price: 150 },
-  { id: 'phoenix-gold', name: 'עוף החול הזהוב (נדיר!)', category: 'nature', price: 220 },
-  { id: 'astro-whale', name: 'לווייתן הכוכבים (נדיר!)', category: 'space', price: 280 },
-  { id: 'jerusalem-crown', name: 'כתר ירושלים של זהב (אגדי!)', category: 'space', price: 380 },
+  // =========================================================================
+  // 2. HODAYA (OLDER GIRL, GRADE 4) — Exclusive Portrait, Girl Heroes & Girl Avatars
+  // =========================================================================
+  {
+    id: 'portrait-hodaya',
+    name: 'הודיה — חוקרת הטבע',
+    category: 'portrait',
+    price: 0,
+    imageSrc: './assets/avatar-hodaya.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  {
+    id: 'hero-chessed',
+    name: 'שומרת החסד',
+    title: 'שליחת הלב הטוב, השמחה והנתינה',
+    category: 'heroes',
+    price: 160,
+    imageSrc: './assets/hero-chessed.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  {
+    id: 'hero-inventor',
+    name: 'ממציאת החכמה',
+    title: 'בונה המצאות, שעונים וגאומטריה',
+    category: 'heroes',
+    price: 210,
+    imageSrc: './assets/hero-inventor.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  {
+    id: 'hero-hodaya-detective',
+    name: 'בלשית הפרשה',
+    title: 'מפצחת חידות ומגילות בספריית הזהב',
+    category: 'heroes',
+    price: 260,
+    imageSrc: './assets/hero-hodaya-detective.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  {
+    id: 'hero-hodaya-navigator',
+    name: 'סיירת ארץ ישראל',
+    title: 'מגלה שבילי פרחים ונופי הגליל',
+    category: 'heroes',
+    price: 340,
+    imageSrc: './assets/hero-hodaya-navigator.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  {
+    id: 'hero-hodaya-artist',
+    name: 'אמנית האור והשבת',
+    title: 'מציירת כוכבים ואור בשערי ירושלים',
+    category: 'heroes',
+    price: 440,
+    imageSrc: './assets/hero-hodaya-artist.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  {
+    id: 'hero-hodaya-captain',
+    name: 'מפקדת אור תרי״ג',
+    title: 'דרגת אגדה! מנהיגת חבורת האור',
+    category: 'heroes',
+    price: 600,
+    imageSrc: './assets/hero-hodaya-captain.jpg',
+    allowedChildren: ['hodaya'],
+  },
+  // Hodaya's Exclusive Older-Girl Avatars
+  { id: 'deer', name: 'צבייה ארץ-ישראלית', category: 'animal', price: 0, allowedChildren: ['hodaya'] },
+  { id: 'owl', name: 'ינשופת החכמה', category: 'animal', price: 0, allowedChildren: ['hodaya'] },
+  { id: 'dolphin', name: 'דולפינה סקרנית', category: 'animal', price: 65, allowedChildren: ['hodaya'] },
+  { id: 'girl-palette', name: 'מכחול הכוכבים', category: 'nature', price: 85, allowedChildren: ['hodaya'] },
+  { id: 'olive-dove', name: 'יונת השלום ועלה זית', category: 'nature', price: 110, allowedChildren: ['hodaya'] },
+  { id: 'girl-harp', name: 'נבל ירושלים', category: 'nature', price: 135, allowedChildren: ['hodaya'] },
+  { id: 'lantern', name: 'פנס אור לדעת', category: 'nature', price: 155, allowedChildren: ['hodaya'] },
+  { id: 'phoenix-gold', name: 'ציפור האור הזהובה (נדיר!)', category: 'nature', price: 240, allowedChildren: ['hodaya'] },
+  { id: 'girl-starlight', name: 'ירח הקריסטל והשקדייה (נדיר!)', category: 'space', price: 290, allowedChildren: ['hodaya'] },
+  { id: 'girl-crown', name: 'נזר ירושלים של זהב (אגדי!)', category: 'nature', price: 380, allowedChildren: ['hodaya'] },
+
+  // =========================================================================
+  // 3. TEHILA (LITTLE GIRL, KINDERGARTEN) — Exclusive Portrait, Little-Girl Heroes & Cute Avatars
+  // =========================================================================
+  {
+    id: 'portrait-tehila',
+    name: 'תְּהִילָּה — כּוֹכֶבֶת הָאוֹתִיּוֹת',
+    category: 'portrait',
+    price: 0,
+    imageSrc: './assets/avatar-tehila.jpg',
+    allowedChildren: ['tehila'],
+  },
+  {
+    id: 'hero-tehila-butterfly',
+    name: 'חֲבֵרַת הַפַּרְפָּרִים',
+    title: 'שׁוֹמֶרֶת הַפַּרְפָּרִים הַצִּבְעוֹנִיִּים בַּגָּן',
+    category: 'heroes',
+    price: 90,
+    imageSrc: './assets/hero-tehila-butterfly.jpg',
+    allowedChildren: ['tehila'],
+  },
+  {
+    id: 'hero-tehila-letters',
+    name: 'פֵיַת הָאוֹתִיּוֹת',
+    title: 'עוֹזֶרֶת לְגַלּוֹת אוֹתִיּוֹת וּמִלִּים חֲדָשׁוֹת',
+    category: 'heroes',
+    price: 130,
+    imageSrc: './assets/hero-tehila-letters.svg',
+    allowedChildren: ['tehila'],
+  },
+  {
+    id: 'hero-tehila-painter',
+    name: 'הַצַּיֶּרֶת הַקְּטַנָּה',
+    title: 'מְצַיֶּרֶת קֶשֶׁת וּפְרָחִים שְׂמֵחִים',
+    category: 'heroes',
+    price: 170,
+    imageSrc: './assets/hero-tehila-painter.svg',
+    allowedChildren: ['tehila'],
+  },
+  {
+    id: 'hero-tehila-shabbat',
+    name: 'מַלְכַּת הַחַלָּה וְהַשַּׁבָּת',
+    title: 'אוֹפָה חַלָּה זְהוּבָה לִכְבוֹד שַׁבָּת',
+    category: 'heroes',
+    price: 220,
+    imageSrc: './assets/hero-tehila-shabbat.svg',
+    allowedChildren: ['tehila'],
+  },
+  {
+    id: 'hero-tehila-rainbow',
+    name: 'נְסִיכַת הַקֶּשֶׁת וְהַבּוּעוֹת',
+    title: 'נְסִיכָה אַגָּדִית שֶׁל כָּל הַגָּן הַקָּסוּם!',
+    category: 'heroes',
+    price: 320,
+    imageSrc: './assets/hero-tehila-rainbow.svg',
+    allowedChildren: ['tehila'],
+  },
+  // Tehila's Exclusive Cute Kindergarten-Girl Avatars
+  { id: 'butterfly', name: 'פַּרְפַּר אֲבִיבִי', category: 'nature', price: 0, allowedChildren: ['tehila'] },
+  { id: 'kinder-bunny', name: 'אַרְנְבוֹנִית חֲמוּדָה', category: 'animal', price: 0, allowedChildren: ['tehila'] },
+  { id: 'kinder-kitten', name: 'חֲתַלְתּוּלָה מְתוּקָה', category: 'animal', price: 45, allowedChildren: ['tehila'] },
+  { id: 'kinder-flower', name: 'פֶּרַח הַשֶּׁמֶשׁ', category: 'nature', price: 55, allowedChildren: ['tehila'] },
+  { id: 'kinder-rainbow', name: 'קֶשֶׁת שְׂמֵחָה', category: 'nature', price: 75, allowedChildren: ['tehila'] },
+  { id: 'kinder-cupcake', name: 'עוּגַת שַׁבָּת', category: 'nature', price: 95, allowedChildren: ['tehila'] },
+  { id: 'kinder-star', name: 'כּוֹכֶבֶת זָהָב', category: 'space', price: 130, allowedChildren: ['tehila'] },
+  { id: 'kinder-crown', name: 'כֶּתֶר הַגָּן הַקָּסוּם', category: 'nature', price: 210, allowedChildren: ['tehila'] },
 ];
 
 export const SHOP_FRAMES: ShopFrame[] = [
@@ -216,10 +376,11 @@ export const SHOP_FRAMES: ShopFrame[] = [
   { id: 'frame-starlight', name: 'הילת כוכבים', price: 140, borderStyle: '4px double #3FA6BE' },
   { id: 'frame-rainbow', name: 'מסגרת קשת שמחה', price: 180, borderStyle: '4px solid #D95F4C' },
   { id: 'frame-taryag', name: 'הילת שליחי המצוות', price: 260, borderStyle: '5px double #C88A14' },
-  { id: 'frame-royal', name: 'כתר אלופי הדעת (אגדי)', price: 380, borderStyle: '5px ridge #D4AF37' },
+  { id: 'frame-royal', name: 'כתר אור לדעת (אגדי)', price: 380, borderStyle: '5px ridge #D4AF37' },
 ];
 
 export const WORLD_SCENES: WorldSceneDef[] = [
+  // Eliav (Boy, Grade 6) — 3 exclusive boy worlds!
   {
     id: 'space-station',
     name: 'מפקדת האור והחלל',
@@ -227,6 +388,16 @@ export const WORLD_SCENES: WorldSceneDef[] = [
     emoji: '🚀',
     imageSrc: './assets/world-space-hq.jpg',
     price: 0,
+    allowedChildren: ['eliav'],
+  },
+  {
+    id: 'inventor-lab',
+    name: 'מעבדת הממציאים והרובוטיקה',
+    subtitle: 'מעבדת כיפת אבן עם הולוגרמות גאומטריה ורובוט חוקר',
+    emoji: '⚡',
+    imageSrc: './assets/world-inventor-lab.jpg',
+    price: 90,
+    allowedChildren: ['eliav'],
   },
   {
     id: 'jerusalem-night',
@@ -234,28 +405,53 @@ export const WORLD_SCENES: WorldSceneDef[] = [
     subtitle: 'מבצר אבן מוזהב תחת גשם כוכבים ומדורת גיבורים',
     emoji: '🏰',
     imageSrc: './assets/world-jerusalem-citadel.jpg',
-    price: 110,
+    price: 140,
+    allowedChildren: ['eliav'],
   },
+
+  // Hodaya (Older Girl, Grade 4) — 2 exclusive girl worlds!
   {
     id: 'kinneret-sunset',
     name: 'שמורת בית העץ והמפל',
     subtitle: 'בית עץ עם טלסקופ, מפל טורקיז ושקדיות פורחות',
     emoji: '🌿',
     imageSrc: './assets/world-nature-sanctuary.jpg',
-    price: 90,
+    price: 0,
+    allowedChildren: ['hodaya'],
   },
   {
+    id: 'starlight-conservatory',
+    name: 'היכל הפרפרים והכוכבים',
+    subtitle: 'חממת זכוכית זוהרת עם שקדיות, כן ציור וטלסקופ כוכבים',
+    emoji: '✨',
+    imageSrc: './assets/world-starlight-conservatory.jpg',
+    price: 110,
+    allowedChildren: ['hodaya'],
+  },
+
+  // Tehila (Little Girl, Kindergarten) — 2 exclusive kindergarten-girl worlds!
+  {
     id: 'israel-day',
-    name: 'גן הקשת הקסום',
+    name: 'גַּן הַקֶּשֶׁת הַקָּסוּם',
     subtitle: 'אחו פרחים שמח עם קשת בשמיים ובית פיות',
     emoji: '🌈',
     imageSrc: './assets/world-kinder-meadow.jpg',
     price: 0,
+    allowedChildren: ['tehila'],
+  },
+  {
+    id: 'kinder-palace',
+    name: 'אַרְמוֹן הַבּוּעוֹת וְהַפְּרָחִים',
+    subtitle: 'מגלשת קשת, ארנבונים חמודים ובועות סבון צבעוניות',
+    emoji: '🎀',
+    imageSrc: './assets/world-kinder-palace.jpg',
+    price: 90,
+    allowedChildren: ['tehila'],
   },
 ];
 
 export const BASE_STATIONS: BaseStationDef[] = [
-  // SENIOR (Grade 5–7 — Eliav's Hero Command HQ)
+  // SENIOR (Grade 5–7 — Eliav's Boy Command HQ)
   {
     id: 'hq-radar',
     tier: 'senior',
@@ -309,7 +505,7 @@ export const BASE_STATIONS: BaseStationDef[] = [
     powerPerLevel: [55, 125, 240],
   },
 
-  // MIDDLE (Grade 2–4 — Hodaya's Enchanted Nature Sanctuary)
+  // MIDDLE (Grade 2–4 — Hodaya's Enchanted Girl Sanctuary)
   {
     id: 'sanct-observatory',
     tier: 'middle',
@@ -411,6 +607,18 @@ export function getChildAgeTier(child: { id: string; grade: number }): AgeTier {
   return 'middle';
 }
 
+export function getScenesForChild(childId: ChildId): WorldSceneDef[] {
+  return WORLD_SCENES.filter((sc) => sc.allowedChildren.includes(childId));
+}
+
+export function getAvatarsForChild(childId: ChildId): ShopAvatar[] {
+  return SHOP_AVATARS.filter((av) => av.allowedChildren.includes(childId));
+}
+
+export function getWorldItemsForChild(childId: ChildId): WorldItem[] {
+  return WORLD_ITEMS.filter((it) => !it.allowedChildren || it.allowedChildren.includes(childId));
+}
+
 export function getWorldRank(power: number, tier: AgeTier): { title: string; badge: string; nextAt: number | null } {
   const ranks =
     tier === 'senior'
@@ -466,10 +674,15 @@ export const PET_CATALOG: PetDef[] = [
       { minXp: 120, label: 'אריה צעיר ואמיץ', emoji: '🦁' },
       { minXp: 260, label: 'אריה יהודה האגדי!', emoji: '👑🦁' },
     ],
-    cheers: [
-      'שאגה של גאווה! כל הכבוד על ההתמדה! 🦁',
-      'אני מתחזק בכל פעם שאת/ה מתרגל/ת!',
-      'בואו נכבוש עוד כוכבים ביחד היום! ⭐',
+    cheersMasc: [
+      'שאגה של גאווה! כל הכבוד על ההתמדה, אלוף! 🦁',
+      'אני מתחזק בכל פעם שאתה מתרגל!',
+      'בוא נכבוש עוד כוכבים ביחד היום! ⭐',
+    ],
+    cheersFem: [
+      'שאגה של גאווה! כל הכבוד על ההתמדה, אלופה! 🦁',
+      'אני מתחזק בכל פעם שאת מתרגלת!',
+      'בואי נכבוש עוד כוכבים ביחד היום! ⭐',
     ],
   },
   {
@@ -482,7 +695,12 @@ export const PET_CATALOG: PetDef[] = [
       { minXp: 120, label: 'ינשוף הספרים', emoji: '🦉' },
       { minXp: 260, label: 'ינשוף האור האגדי!', emoji: '✨🦉' },
     ],
-    cheers: [
+    cheersMasc: [
+      'הו-הו! איזה מוח חד ומבריק יש לך! 🦉',
+      'ידעת שינשוף יכול לסובב את הראש כמעט בסיבוב שלם?',
+      'עוד שאלה אחת ואנחנו מתפתחים לשלב הבא!',
+    ],
+    cheersFem: [
       'הו-הו! איזה מוח חד ומבריק יש לך! 🦉',
       'ידעת שינשוף יכול לסובב את הראש כמעט בסיבוב שלם?',
       'עוד שאלה אחת ואנחנו מתפתחים לשלב הבא!',
@@ -498,10 +716,15 @@ export const PET_CATALOG: PetDef[] = [
       { minXp: 120, label: 'צבי מהיר וגאה', emoji: '🦌✨' },
       { minXp: 260, label: 'צבי ארץ הצבי האגדי!', emoji: '👑🦌' },
     ],
-    cheers: [
+    cheersMasc: [
       'קפיצה שמחה! איזה כיף לרוץ איתך בעולם שלנו! 🦌',
       '״הֱוֵי קַל כַּנֶּשֶׁר וְרָץ כַּצְּבִי״!',
-      'תודה שטיפלת בי! את/ה חבר/ה מדהימ/ה! 💚',
+      'תודה שטיפלת בי! אתה חבר מדהים! 💚',
+    ],
+    cheersFem: [
+      'קפיצה שמחה! איזה כיף לרוץ איתך בשמורה שלנו! 🦌',
+      '״הֱוֵי קַל כַּנֶּשֶׁר וְרָץ כַּצְּבִי״!',
+      'תודה שטיפלת בי! את חברה מדהימה! 💚',
     ],
   },
   {
@@ -514,13 +737,22 @@ export const PET_CATALOG: PetDef[] = [
       { minXp: 120, label: 'פרפר צבעוני', emoji: '🦋' },
       { minXp: 260, label: 'פרפר הקשת האגדי!', emoji: '🌈🦋' },
     ],
-    cheers: [
+    cheersMasc: [
       'פִּרְפּוּר שָׂמֵחַ! אֵיזֶה כֵּיף שֶׁבָּאתָ לְשַׂחֵק אִתִּי! 🦋',
+      'כָּל תַּרְגִּיל צוֹבֵעַ לִי אֶת הַכְּנָפַיִם!',
+      'אַתָּה אַלּוּף אֲמִתִּי! 🌟',
+    ],
+    cheersFem: [
+      'פִּרְפּוּר שָׂמֵחַ! אֵיזֶה כֵּיף שֶׁבָּאתְ לְשַׂחֵק אִתִּי! 🦋',
       'כָּל אוֹת וְתַרְגִּיל צוֹבְעִים לִי אֶת הַכְּנָפַיִם!',
       'אַתְּ אַלּוּפָה אֲמִתִּית! 🌟',
     ],
   },
 ];
+
+export function getPetCheers(def: PetDef, gender: Gender): string[] {
+  return gender === 'male' ? def.cheersMasc : def.cheersFem;
+}
 
 export function getPetStage(pet: PetCompanion) {
   const def = PET_CATALOG.find((p) => p.id === pet.petId) || PET_CATALOG[0];
@@ -534,6 +766,276 @@ export function getPetStage(pet: PetCompanion) {
 }
 
 export const WORLD_ITEMS: WorldItem[] = [
+  // =========================================================================
+  // ELIAV'S EXCLUSIVE BOY HEROES (6 placeable heroes)
+  // =========================================================================
+  {
+    id: 'world-hero-shabbat',
+    name: 'אביר השבת',
+    category: 'heroes',
+    price: 150,
+    emoji: '🕯️',
+    imageSrc: './assets/hero-shabbat.jpg',
+    defaultX: 30,
+    defaultY: 62,
+    allowedChildren: ['eliav'],
+    speechLines: [
+      'שבת שלום ומבורך! העששית שלי מאירה את כל המפקדה שלך! ✨',
+      'מוכן למשימת מצווה חדשה היום, אליאב? 💪',
+    ],
+  },
+  {
+    id: 'world-hero-detective',
+    name: 'בלש הפרשה',
+    category: 'heroes',
+    price: 200,
+    emoji: '🔍',
+    imageSrc: './assets/hero-detective.jpg',
+    defaultX: 24,
+    defaultY: 56,
+    allowedChildren: ['eliav'],
+    speechLines: [
+      'מצאתי רמז חדש במגילה! האם פתרת כבר את חידת היום? 🔍',
+      'זכוכית המגדלת שלי מגלה שהתקדמת המון השבוע, אלוף! 📜',
+    ],
+  },
+  {
+    id: 'world-hero-eliav-inventor',
+    name: 'ממציא החכמה',
+    category: 'heroes',
+    price: 250,
+    emoji: '⚙️',
+    imageSrc: './assets/hero-eliav-inventor.jpg',
+    defaultX: 68,
+    defaultY: 58,
+    allowedChildren: ['eliav'],
+    speechLines: [
+      'המצאתי מצפן גאומטרי חדש למפקדה! בוא נבדוק אותו! ⚙️',
+      'כל תרגיל חשבון הוא המצאה קטנה של המוח! 💡',
+    ],
+  },
+  {
+    id: 'world-hero-navigator',
+    name: 'נווט ארץ ישראל',
+    category: 'heroes',
+    price: 320,
+    emoji: '🧭',
+    imageSrc: './assets/hero-navigator.jpg',
+    defaultX: 40,
+    defaultY: 66,
+    allowedChildren: ['eliav'],
+    speechLines: [
+      'המפה פתוחה — מאילת ועד החרמון, יוצאים למשימה! 🧭',
+      'בוא נחקור שבילי ארץ ישראל ונאסוף עוד כוכבים! 🏔️',
+    ],
+  },
+  {
+    id: 'world-hero-eliav-astro',
+    name: 'סייר הכוכבים',
+    category: 'heroes',
+    price: 400,
+    emoji: '🌌',
+    imageSrc: './assets/hero-eliav-astro.jpg',
+    defaultX: 74,
+    defaultY: 48,
+    allowedChildren: ['eliav'],
+    speechLines: [
+      'מכ״ם הכוכבים מזהה אנרגיית חכמה אדירה במפקדה שלך! 🌌',
+      'מירושלים ועד הגלקסיה — אתה שולט במשימה! 🚀',
+    ],
+  },
+  {
+    id: 'world-hero-captain',
+    name: 'קפטן תרי״ג!',
+    category: 'heroes',
+    price: 480,
+    emoji: '⭐',
+    imageSrc: './assets/hero-captain.jpg',
+    defaultX: 50,
+    defaultY: 46,
+    allowedChildren: ['eliav'],
+    speechLines: [
+      'הצדעה לאלוף אור לדעת! הגעת לדרגה הגבוהה ביותר! 👑',
+      'יחד נאיר את העולם בתורה, במדע ובמידות טובות! 🌟',
+    ],
+  },
+
+  // =========================================================================
+  // HODAYA'S EXCLUSIVE OLDER-GIRL HEROES (6 placeable heroes)
+  // =========================================================================
+  {
+    id: 'world-hero-chessed',
+    name: 'שומרת החסד',
+    category: 'heroes',
+    price: 150,
+    emoji: '💛',
+    imageSrc: './assets/hero-chessed.jpg',
+    defaultX: 52,
+    defaultY: 64,
+    allowedChildren: ['hodaya'],
+    speechLines: [
+      'סל של לבבות טובים! כל עזרה קטנה בבית היא מצווה ענקית! 💛',
+      'איזה כיף שהזמנת אותי לשמורה שלך, הודיה! 🌸',
+    ],
+  },
+  {
+    id: 'world-hero-inventor',
+    name: 'ממציאת החכמה',
+    category: 'heroes',
+    price: 200,
+    emoji: '⚙️',
+    imageSrc: './assets/hero-inventor.jpg',
+    defaultX: 68,
+    defaultY: 58,
+    allowedChildren: ['hodaya'],
+    speechLines: [
+      'בניתי מצפן גאומטרי חדש לשמורה! בואי ננסה אותו ביחד! ⚙️',
+      'איזו יצירתיות וחשיבה חדה יש לך, אלופה! 💡',
+    ],
+  },
+  {
+    id: 'world-hero-hodaya-detective',
+    name: 'בלשית הפרשה',
+    category: 'heroes',
+    price: 250,
+    emoji: '🔍',
+    imageSrc: './assets/hero-hodaya-detective.jpg',
+    defaultX: 28,
+    defaultY: 58,
+    allowedChildren: ['hodaya'],
+    speechLines: [
+      'גיליתי תעלומה מרתקת במגילה! פתרת כבר את חידת היום? 🔍',
+      'הספרייה שלנו מתמלאת בהישגים מדהימים שלך! 📜',
+    ],
+  },
+  {
+    id: 'world-hero-hodaya-navigator',
+    name: 'סיירת ארץ ישראל',
+    category: 'heroes',
+    price: 320,
+    emoji: '🧭',
+    imageSrc: './assets/hero-hodaya-navigator.jpg',
+    defaultX: 38,
+    defaultY: 66,
+    allowedChildren: ['hodaya'],
+    speechLines: [
+      'שביל הגליל מלא בכלניות ורקפות — בואי נצא להרפתקה! 🌺',
+      'המצפן שלי תמיד מוביל אותך קדימה בביטחון! 🧭',
+    ],
+  },
+  {
+    id: 'world-hero-hodaya-artist',
+    name: 'אמנית האור',
+    category: 'heroes',
+    price: 400,
+    emoji: '🎨',
+    imageSrc: './assets/hero-hodaya-artist.jpg',
+    defaultX: 74,
+    defaultY: 48,
+    allowedChildren: ['hodaya'],
+    speechLines: [
+      'כל תרגיל שאת פותרת מוסיף עוד צבע קסום לציור שלנו! 🎨',
+      'המכחול הזוהר שלי מצייר לך כוכבי זהב בשמי ירושלים! ✨',
+    ],
+  },
+  {
+    id: 'world-hero-hodaya-captain',
+    name: 'מפקדת אור תרי״ג!',
+    category: 'heroes',
+    price: 480,
+    emoji: '👑',
+    imageSrc: './assets/hero-hodaya-captain.jpg',
+    defaultX: 50,
+    defaultY: 46,
+    allowedChildren: ['hodaya'],
+    speechLines: [
+      'ברכות לאלופת אור לדעת! את מאירה את כל השמורה בחכמה ובחסד! 👑',
+      'ביחד נמשיך לפרוח, ללמוד ולהצליח בכל אתגר! 🌟',
+    ],
+  },
+
+  // =========================================================================
+  // TEHILA'S EXCLUSIVE KINDERGARTEN-GIRL HEROES (5 placeable little-girl heroes)
+  // =========================================================================
+  {
+    id: 'world-hero-tehila-butterfly',
+    name: 'חֲבֵרַת הַפַּרְפָּרִים',
+    category: 'heroes',
+    price: 85,
+    emoji: '🦋',
+    imageSrc: './assets/hero-tehila-butterfly.jpg',
+    defaultX: 34,
+    defaultY: 62,
+    allowedChildren: ['tehila'],
+    speechLines: [
+      'שָׁלוֹם תְּהִילָּה! הַפַּרְפָּרִים הַצִּבְעוֹנִיִּים שְׂמֵחִים שֶׁבָּאתְ לַגָּן! 🦋',
+      'בּוֹאִי נִסְפֹּר פַּרְפָּרִים וּנְפַצֵּץ בּוּעוֹת! 🌈',
+    ],
+  },
+  {
+    id: 'world-hero-tehila-letters',
+    name: 'פֵיַת הָאוֹתִיּוֹת',
+    category: 'heroes',
+    price: 120,
+    emoji: '🪄',
+    imageSrc: './assets/hero-tehila-letters.svg',
+    defaultX: 62,
+    defaultY: 56,
+    allowedChildren: ['tehila'],
+    speechLines: [
+      'אָלֶף, בֵּת, גִּימֶל! תְּהִילָּה, אַתְּ לוֹמֶדֶת לִקְרֹא כָּל כָּךְ יָפֶה! ✨',
+      'הַשַּׁרְבִיט שֶׁלִּי מְפַזֵּר כּוֹכָבִים שֶׁל אוֹתִיּוֹת! ⭐',
+    ],
+  },
+  {
+    id: 'world-hero-tehila-painter',
+    name: 'הַצַּיֶּרֶת הַקְּטַנָּה',
+    category: 'heroes',
+    price: 155,
+    emoji: '🎨',
+    imageSrc: './assets/hero-tehila-painter.svg',
+    defaultX: 28,
+    defaultY: 54,
+    allowedChildren: ['tehila'],
+    speechLines: [
+      'בּוֹאִי נְצַיֵּר קֶשֶׁת בְּשִׁבְעָה צְבָעִים! 🎨',
+      'אַתְּ מְצַיֶּרֶת אוֹתִיּוֹת מַמָּשׁ כְּמוֹ אַלּוּפָה! 🌈',
+    ],
+  },
+  {
+    id: 'world-hero-tehila-shabbat',
+    name: 'מַלְכַּת הַחַלָּה וְהַשַּׁבָּת',
+    category: 'heroes',
+    price: 200,
+    emoji: '🥖',
+    imageSrc: './assets/hero-tehila-shabbat.svg',
+    defaultX: 70,
+    defaultY: 64,
+    allowedChildren: ['tehila'],
+    speechLines: [
+      'שַׁבָּת שָׁלוֹם תְּהִילָּה! אָפִינוּ חַלָּה מְתוּקָה וּזְהוּבָה! ✨',
+      'אֵיזֶה רֵיחַ נִפְלָא שֶׁל שַׁבָּת בַּגָּן שֶׁלָּךְ! 🕯️',
+    ],
+  },
+  {
+    id: 'world-hero-tehila-rainbow',
+    name: 'נְסִיכַת הַקֶּשֶׁת!',
+    category: 'heroes',
+    price: 290,
+    emoji: '👑',
+    imageSrc: './assets/hero-tehila-rainbow.svg',
+    defaultX: 50,
+    defaultY: 46,
+    allowedChildren: ['tehila'],
+    speechLines: [
+      'וואו תְּהִילָּה! אַתְּ נְסִיכַת הַקֶּשֶׁת וְהָאוֹתִיּוֹת שֶׁל הַגָּן! 👑',
+      'כָּל הַבּוּעוֹת וְהַפְּרָחִים מְרִיעִים לָךְ! 🌈✨',
+    ],
+  },
+
+  // =========================================================================
+  // INTERACTIVE WORLD OBJECTS (tailored cleanly by child!)
+  // =========================================================================
   {
     id: 'world-olive',
     name: 'עץ זית עתיק',
@@ -555,6 +1057,7 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🔭',
     defaultX: 74,
     defaultY: 64,
+    allowedChildren: ['eliav', 'hodaya'],
     speechLines: [
       'הציצו למעלה! בשביל החלב יש מעל 100 מיליארד כוכבים! ✨',
       '״מָה רַבּוּ מַעֲשֶׂיךָ ה׳!״ — איזה יקום מופלא!',
@@ -568,97 +1071,12 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🌺',
     defaultX: 66,
     defaultY: 74,
+    allowedChildren: ['hodaya', 'tehila'],
     speechLines: [
       'הכלנית היא הפרח הלאומי של ארץ ישראל! 🌺',
-      'איזה ריח נהדר של אביב בגינה שלך!',
+      'איזה ריח נהדר של אביב בגן שלך!',
     ],
   },
-  // Placeable interactive Hero characters in the world!
-  {
-    id: 'world-hero-shabbat',
-    name: 'אביר השבת בעולם',
-    category: 'heroes',
-    price: 160,
-    emoji: '🕯️',
-    imageSrc: './assets/hero-shabbat.jpg',
-    defaultX: 32,
-    defaultY: 62,
-    speechLines: [
-      'שבת שלום ומבורך! העששית שלי מאירה את כל העולם שלך! ✨',
-      'מוכן/ה למשימת מצווה חדשה היום? 💪',
-    ],
-  },
-  {
-    id: 'world-hero-chessed',
-    name: 'שומרת החסד בעולם',
-    category: 'heroes',
-    price: 160,
-    emoji: '💛',
-    imageSrc: './assets/hero-chessed.jpg',
-    defaultX: 54,
-    defaultY: 64,
-    speechLines: [
-      'סל של לבבות טובים! כל עזרה קטנה בבית היא מצווה ענקית! 💛',
-      'איזה כיף שהזמנת אותי לגן שלך! 🌸',
-    ],
-  },
-  {
-    id: 'world-hero-detective',
-    name: 'בלש הפרשה בעולם',
-    category: 'heroes',
-    price: 220,
-    emoji: '🔍',
-    imageSrc: './assets/hero-detective.jpg',
-    defaultX: 25,
-    defaultY: 56,
-    speechLines: [
-      'מצאתי רמז חדש במגילה! האם פתרת כבר את חידת היום? 🔍',
-      'זכוכית המגדלת שלי מגלה שהתקדמת המון השבוע! 📜',
-    ],
-  },
-  {
-    id: 'world-hero-inventor',
-    name: 'ממציאת החכמה בעולם',
-    category: 'heroes',
-    price: 260,
-    emoji: '⚙️',
-    imageSrc: './assets/hero-inventor.jpg',
-    defaultX: 68,
-    defaultY: 58,
-    speechLines: [
-      'המצאתי מצפן גאומטרי חדש לבסיס! בואי/בוא נבדוק אותו! ⚙️',
-      'כל תרגיל חשבון הוא המצאה קטנה של המוח! 💡',
-    ],
-  },
-  {
-    id: 'world-hero-navigator',
-    name: 'נווט ארץ ישראל בעולם',
-    category: 'heroes',
-    price: 340,
-    emoji: '🧭',
-    imageSrc: './assets/hero-navigator.jpg',
-    defaultX: 38,
-    defaultY: 66,
-    speechLines: [
-      'המפה פתוחה — מאילת ועד החרמון, יוצאים למשימה! 🧭',
-      'בואו נחקור שבילי ארץ ישראל ונאסוף עוד כוכבים! 🏔️',
-    ],
-  },
-  {
-    id: 'world-hero-captain',
-    name: 'קפטן תרי״ג בעולם!',
-    category: 'heroes',
-    price: 450,
-    emoji: '⭐',
-    imageSrc: './assets/hero-captain.jpg',
-    defaultX: 50,
-    defaultY: 46,
-    speechLines: [
-      'הצדעה לאלוף/ת אור לדעת! הגעת לדרגה הגבוהה ביותר! 👑',
-      'יחד נאיר את העולם בתורה, במדע ובמידות טובות! 🌟',
-    ],
-  },
-  // Rich interactive world objects
   {
     id: 'world-arch',
     name: 'קשת אבן ירושלמית',
@@ -677,7 +1095,19 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🚀',
     defaultX: 82,
     defaultY: 28,
+    allowedChildren: ['eliav'],
     speechLines: ['3... 2... 1... המראה לחלל! 🚀', 'החללית ״בראשית״ הביאה את דגל ישראל עד הירח! 🇮🇱'],
+  },
+  {
+    id: 'world-robot',
+    name: 'רובוט גשושית חכם',
+    category: 'space',
+    price: 110,
+    emoji: '🤖',
+    defaultX: 34,
+    defaultY: 72,
+    allowedChildren: ['eliav'],
+    speechLines: ['ביפ-בופ! מערכת ההגנה של אליאב עובדת ב-100%! 🤖', 'מוכן לפתור יחד את האתגר הבא בחשבון ובאנגלית! ⚡'],
   },
   {
     id: 'world-deer',
@@ -687,7 +1117,19 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🦌',
     defaultX: 34,
     defaultY: 72,
+    allowedChildren: ['eliav', 'hodaya'],
     speechLines: ['קפצתי לומר שלום מהרי יהודה! 🦌', 'הצבי הארץ-ישראלי רץ עד 80 קמ״ש!'],
+  },
+  {
+    id: 'world-bunny',
+    name: 'אַרְנָבוֹן קוֹפְצָנִי',
+    category: 'nature',
+    price: 45,
+    emoji: '🐰',
+    defaultX: 32,
+    defaultY: 72,
+    allowedChildren: ['tehila', 'hodaya'],
+    speechLines: ['קְפִיצָה שְׂמֵחָה! אֵיזֶה גָּן מָתוֹק יֵשׁ לָךְ! 🐰', 'בּוֹאִי נְשַׂחֵק בַּדֶּשֶׁא בְּיַחַד! 🌸'],
   },
   {
     id: 'world-books',
@@ -717,6 +1159,7 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🦋',
     defaultX: 30,
     defaultY: 36,
+    allowedChildren: ['hodaya', 'tehila'],
     speechLines: ['פִּרְפּוּר צבעוני מעל הפרחים! 🦋', 'ידעת שפרפרים טועמים עם הרגליים שלהם?!'],
   },
   {
@@ -737,16 +1180,18 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '⛺',
     defaultX: 42,
     defaultY: 68,
-    speechLines: ['מוכנים ללינת שטח תחת הכוכבים? ⛺', 'האוהל של אברהם אבינו היה פתוח לכל האורחים!'],
+    allowedChildren: ['eliav', 'hodaya'],
+    speechLines: ['לינת שטח תחת הכוכבים! ⛺', 'האוהל של אברהם אבינו היה פתוח לכל האורחים!'],
   },
   {
     id: 'world-rainbow',
     name: 'קשת בענן',
     category: 'nature',
-    price: 100,
+    price: 80,
     emoji: '🌈',
     defaultX: 52,
     defaultY: 22,
+    allowedChildren: ['hodaya', 'tehila'],
     speechLines: ['שבעה צבעים זוהרים אחרי הגשם! 🌈', 'ברית השלום של הקב״ה עם העולם!'],
   },
   {
@@ -757,6 +1202,7 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🗼',
     defaultX: 14,
     defaultY: 50,
+    allowedChildren: ['eliav', 'hodaya'],
     speechLines: ['מאיר את הדרך לספינות בים התיכון! 🗼', '״כִּי נֵר מִצְוָה וְתוֹרָה אוֹר״!'],
   },
   {
@@ -787,7 +1233,7 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🧰',
     defaultX: 78,
     defaultY: 75,
-    speechLines: ['פתחת את תיבת האוצר! האוצר האמיתי הוא הידע שצברת! 💎', 'איזה השקעה מרשימה — מגיע לך כפיים! 👏'],
+    speechLines: ['פתחת את תיבת האוצר! האוצר האמיתי הוא הידע שצברת! 💎', 'איזו השקעה מרשימה — מגיע לך כפיים! 👏'],
   },
   {
     id: 'world-castle',
@@ -797,27 +1243,54 @@ export const WORLD_ITEMS: WorldItem[] = [
     emoji: '🏰',
     defaultX: 48,
     defaultY: 42,
-    speechLines: ['ברוכים הבאים לארמון החכמה של אור לדעת! 🏰', 'רק המתמידים הגדולים ביותר זוכים לבנות ארמון כזה! 👑'],
+    speechLines: ['ברוך הבא לארמון החכמה של אור לדעת! 🏰', 'רק המתמידים הגדולים ביותר זוכים לבנות ארמון כזה! 👑'],
   },
 ];
 
+function makeBadge(
+  id: string,
+  icon: string,
+  nameMasc: string,
+  nameFem: string,
+  descMasc: string,
+  descFem: string
+): BadgeDef {
+  return { id, icon, nameMasc, nameFem, descMasc, descFem, name: nameMasc, desc: descMasc };
+}
+
 export const BADGE_DEFS: BadgeDef[] = [
-  { id: 'badge-welcome', name: 'תחילת המסע', desc: 'הצטרפת לאור לדעת — בהצלחה!', icon: '🌱' },
-  { id: 'badge-diag-math', name: 'מצפן החשבון', desc: 'השלמת אבחון היכרות בחשבון וגאומטריה', icon: '🧭' },
-  { id: 'badge-diag-eng', name: 'מצפן האנגלית', desc: 'השלמת אבחון היכרות באנגלית', icon: '🌍' },
-  { id: 'badge-diag-heb', name: 'מצפן האותיות', desc: 'השלמת משחק ההיכרות בקריאה וכתיבה', icon: '🅰️' },
-  { id: 'badge-heb-writer', name: 'סופרת צעירה', desc: 'כתבת 5 אותיות או מילים בלוח הכתיבה!', icon: '✏️' },
-  { id: 'badge-heb-reader', name: 'כוכבת הקריאה', desc: '3 כוכבים בנושא קריאה וכתיבה', icon: '📖' },
-  { id: 'badge-brave-ask', name: 'לא הביישן למד', desc: 'אמרת "לא יודע/ת" ולמדת מההסבר!', icon: '💡' },
-  { id: 'badge-streak-3', name: 'מתמיד/ה 3 ימים', desc: 'תרגול 3 ימים ברצף!', icon: '🔥' },
-  { id: 'badge-streak-7', name: 'שבוע של אור', desc: 'תרגול 7 ימים ברצף!', icon: '🏆' },
-  { id: 'badge-exam-ready', name: 'מוכן/ה למבחן', desc: 'השלמת מבחן דמה בהכנה למבחן', icon: '🎯' },
-  { id: 'badge-math-star', name: 'כוכב החשבון', desc: '3 כוכבים בנושא בחשבון/גאומטריה', icon: '⭐' },
-  { id: 'badge-eng-star', name: 'כוכב האנגלית', desc: '3 כוכבים בנושא באנגלית', icon: '🌟' },
-  { id: 'badge-mul-master', name: 'אלוף/ת לוח הכפל', desc: 'פתרון 20 תרגילי כפל בהצלחה', icon: '⚡' },
-  { id: 'badge-speaker', name: 'דובר/ת בביטחון', desc: 'תרגול דיבור והגייה באנגלית', icon: '🎙️' },
-  { id: 'badge-collector', name: 'בונה עולמות', desc: 'רכישת 3 פריטים בחנות הפרסים', icon: '🎨' },
-  { id: 'badge-taryag-hero', name: 'שליח/ת המצוות', desc: 'פתיחת גיבור מאויר מסדרת שליחי המצוות!', icon: '🛡️' },
-  { id: 'badge-pet-evolve', name: 'חבר נאמן', desc: 'פיתוח החבר למסע לשלב הבא בעולם האישי!', icon: '🦁' },
-  { id: 'badge-daily-riddle', name: 'חכם/ת הפרשה', desc: 'פיצוח חידת הערכים והפרשה היומית!', icon: '📜' },
+  makeBadge('badge-welcome', '🌱', 'תחילת המסע', 'תחילת המסע', 'הצטרפת לאור לדעת — בהצלחה!', 'הצטרפת לאור לדעת — בהצלחה!'),
+  makeBadge('badge-diag-math', '🧭', 'מצפן החשבון', 'מצפן החשבון', 'השלמת מבחן מיפוי בחשבון וגאומטריה', 'השלמת מבחן מיפוי בחשבון וגאומטריה'),
+  makeBadge('badge-diag-eng', '🌍', 'מצפן האנגלית', 'מצפן האנגלית', 'השלמת מבחן מיפוי באנגלית', 'השלמת מבחן מיפוי באנגלית'),
+  makeBadge('badge-diag-heb', '🅰️', 'מצפן האותיות', 'מצפן האותיות', 'השלמת משחק ההיכרות בקריאה וכתיבה', 'השלמת משחק ההיכרות בקריאה וכתיבה'),
+  makeBadge('badge-heb-writer', '✏️', 'סופר צעיר', 'סופרת צעירה', 'כתבת 5 אותיות או מילים בלוח הכתיבה!', 'כתבת 5 אותיות או מילים בלוח הכתיבה!'),
+  makeBadge('badge-heb-reader', '📖', 'כוכב הקריאה', 'כוכבת הקריאה', '3 כוכבים בנושא קריאה וכתיבה', '3 כוכבים בנושא קריאה וכתיבה'),
+  makeBadge('badge-brave-ask', '💡', 'לא הביישן למד', 'לא הביישן למד', 'אמרת "לא יודע" ולמדת מההסבר!', 'אמרת "לא יודעת" ולמדת מההסבר!'),
+  makeBadge('badge-streak-3', '🔥', 'מתמיד 3 ימים', 'מתמידה 3 ימים', 'תרגול 3 ימים ברצף!', 'תרגול 3 ימים ברצף!'),
+  makeBadge('badge-streak-7', '🏆', 'שבוע של אור', 'שבוע של אור', 'תרגול 7 ימים ברצף!', 'תרגול 7 ימים ברצף!'),
+  makeBadge('badge-exam-ready', '🎯', 'מוכן למבחן', 'מוכנה למבחן', 'השלמת מבחן בהכנה למבחנים', 'השלמת מבחן בהכנה למבחנים'),
+  makeBadge('badge-math-star', '⭐', 'כוכב החשבון', 'כוכבת החשבון', '3 כוכבים בנושא בחשבון וגאומטריה', '3 כוכבים בנושא בחשבון וגאומטריה'),
+  makeBadge('badge-eng-star', '🌟', 'כוכב האנגלית', 'כוכבת האנגלית', '3 כוכבים בנושא באנגלית', '3 כוכבים בנושא באנגלית'),
+  makeBadge('badge-mul-master', '⚡', 'אלוף לוח הכפל', 'אלופת לוח הכפל', 'פתרון 20 תרגילי כפל בהצלחה', 'פתרון 20 תרגילי כפל בהצלחה'),
+  makeBadge('badge-speaker', '🎙️', 'דובר בביטחון', 'דוברת בביטחון', 'תרגול דיבור והגייה באנגלית', 'תרגול דיבור והגייה באנגלית'),
+  makeBadge('badge-collector', '🎨', 'בונה עולמות', 'בונת עולמות', 'רכישת 3 פריטים בחנות הפרסים', 'רכישת 3 פריטים בחנות הפרסים'),
+  makeBadge('badge-taryag-hero', '🛡️', 'שליח המצוות', 'שליחת המצוות', 'פתיחת גיבור מאויר בנבחרת שליחי המצוות!', 'פתיחת גיבורה מאוירת בנבחרת שליחי המצוות!'),
+  makeBadge('badge-pet-evolve', '🦁', 'חבר נאמן', 'חברה נאמנה', 'פיתוח החבר למסע לשלב הבא בעולם האישי!', 'פיתוח החבר למסע לשלב הבא בעולם האישי!'),
+  makeBadge('badge-daily-riddle', '📜', 'חכם הפרשה', 'חכמת הפרשה', 'פיצוח חידת הערכים והפרשה היומית!', 'פיצוח חידת הערכים והפרשה היומית!'),
 ];
+
+export function getBadgeForChild(badge: BadgeDef, child: ChildProfile): { name: string; desc: string } {
+  const isMale = child.gender === 'male';
+  return {
+    name: isMale ? badge.nameMasc : badge.nameFem,
+    desc: isMale ? badge.descMasc : badge.descFem,
+  };
+}
+
+export function getItemSpeechForChild(item: WorldItem, child: ChildProfile): string {
+  const line = item.speechLines[Math.floor(Math.random() * item.speechLines.length)] || item.name;
+  return resolveGenderedHebrew(
+    child.gender === 'female' ? line.replace('ברוך הבא', 'ברוכה הבאה') : line,
+    child.gender
+  );
+}

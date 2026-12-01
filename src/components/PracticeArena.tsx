@@ -28,6 +28,7 @@ import {
   getWrongEmpathy,
   gradeEstimateDescription,
   gradeLabel,
+  resolveGenderedHebrew,
   stripNikud,
   subjectLabel,
 } from '../utils/hebrew';
@@ -121,6 +122,7 @@ interface PracticeArenaProps {
     dontKnow: number;
     durationSec: number;
     missedQuestions: Question[];
+    detailedAnswers: import('../types').ExamQuestionReviewItem[];
     topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
   }) => void;
   onRetryMissed?: (missed: Question[]) => void;
@@ -145,7 +147,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const isDiagnostic = mode.type === 'diagnostic';
   const isMockExam = mode.type === 'mock-exam';
   const isHebrewKinder = mode.subject === 'hebrew' || child.grade === 0;
-  const diagTotal = mode.subject === 'math' && child.grade <= 1 ? 10 : getDiagnosticTotalForSubject(mode.subject);
+  const diagTotal = getDiagnosticTotalForSubject(mode.subject, child.grade);
   const targetTotal = isDiagnostic
     ? diagTotal
     : mode.type === 'topic'
@@ -177,8 +179,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [chosenOption, setChosenOption] = useState<string | null>(null);
 
-  // Speaking mic state
+  // Speaking mic state (real PC / Android mic level + live status + playback!)
   const [isListeningMic, setIsListeningMic] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micStatus, setMicStatus] = useState('');
+  const [micAudioUrl, setMicAudioUrl] = useState<string | null>(null);
   const [spokenHeard, setSpokenHeard] = useState('');
   const [micError, setMicError] = useState('');
   const stopMicRef = useRef<(() => void) | null>(null);
@@ -200,6 +205,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       : 0
   );
   const [missedQuestions, setMissedQuestions] = useState<Question[]>([]);
+  const [detailedAnswers, setDetailedAnswers] = useState<import('../types').ExamQuestionReviewItem[]>([]);
   const [topicResults, setTopicResults] = useState<
     Record<string, { correct: number; total: number; dontKnow: number }>
   >({});
@@ -240,6 +246,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     setChosenOption(null);
     setSpokenHeard('');
     setMicError('');
+    setMicStatus('');
+    setMicLevel(0);
+    setMicAudioUrl(null);
     setAiExplain('');
   };
 
@@ -305,6 +314,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       if (res === 'correct') setCorrectCount((c) => c + 1);
       if (res === 'dont-know') setDontKnowCount((d) => d + 1);
       if (res !== 'correct') setMissedQuestions((m) => [...m, question]);
+      setDetailedAnswers((prev) => [
+        ...prev,
+        {
+          question,
+          userAnswer: answerText || (res === 'dont-know' ? g(child, 'לא יודע', 'לא יודעת') : ''),
+          outcome: res,
+        },
+      ]);
 
       setTopicResults((prev) => {
         const cur = prev[question.topicId] || { correct: 0, total: 0, dontKnow: 0 };
@@ -338,21 +355,34 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const handleSpeakMic = () => {
     if (isListeningMic) {
       stopMicRef.current?.();
-      setIsListeningMic(false);
       return;
     }
     setMicError('');
+    setMicStatus('');
+    setMicAudioUrl(null);
     setSpokenHeard('');
     setIsListeningMic(true);
     stopMicRef.current = listenEnglishSpeech(
-      englishAccent,
+      {
+        accent: englishAccent,
+        expectedText: question.correctAnswer,
+        onLevel: (lvl) => setMicLevel(lvl),
+        onPartial: (txt) => setMicStatus(`🎙️ שומע: "${txt}"...`),
+        onStatus: (msg) => setMicStatus(msg),
+        onRecordedAudioUrl: (url) => setMicAudioUrl(url),
+      },
       (res) => {
-        setSpokenHeard(res.transcript);
-        const cmp = compareSpokenEnglish(res.transcript, question.correctAnswer);
-        recordOutcome(cmp.match ? 'correct' : 'wrong', res.transcript);
+        if (res.recordedAudioUrl) setMicAudioUrl(res.recordedAudioUrl);
+        const cmp = compareSpokenEnglish(res.alternatives || res.transcript, question.correctAnswer);
+        setSpokenHeard(cmp.bestSpoken || res.transcript);
+        recordOutcome(cmp.match ? 'correct' : 'wrong', cmp.bestSpoken || res.transcript);
       },
       (errMsg) => setMicError(errMsg),
-      () => setIsListeningMic(false)
+      () => {
+        setIsListeningMic(false);
+        setMicLevel(0);
+        setMicStatus('');
+      }
     );
   };
 
@@ -386,6 +416,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         dontKnow: dontKnowCount,
         durationSec,
         missedQuestions,
+        detailedAnswers,
         topicResults,
       });
       return;
@@ -421,10 +452,13 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const progressPct = Math.min(100, Math.round((stepIndex / Math.max(1, targetTotal)) * 100));
   const safeEnglishAudio = getSafeEnglishAudio(question, phase);
 
-  // ---------- FINISHED CELEBRATION VIEW ----------
+  // ---------- FINISHED CELEBRATION & DETAILED EXAM REPORT VIEW ----------
   if (phase === 'finished') {
     const pct = Math.round((correctCount / Math.max(1, targetTotal)) * 100);
     const diagNow = child.diagnostics[mode.subject];
+    const wrongReviewItems = detailedAnswers.filter((item) => item.outcome !== 'correct');
+    const topicBreakdownEntries = Object.entries(diagNow?.topicBreakdown || {});
+
     return (
       <div className="arena-page">
         <div className="arena-topbar">
@@ -433,13 +467,17 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           </button>
           <div />
         </div>
-        <div className="celebration-card">
-          <div className="celebration-icon">{isDiagnostic ? '🧭' : pct >= 80 ? '🏆' : '🌟'}</div>
+        <div className={`celebration-card ${isMockExam && wrongReviewItems.length > 0 ? 'wide-report' : ''}`}>
+          <div className="celebration-icon">{isDiagnostic ? '🧭' : pct >= 85 ? '🏆' : pct >= 65 ? '🌟' : '💪'}</div>
           <h1>
             {isDiagnostic
-              ? `כל הכבוד ${child.name}! סיימת את משחק ההיכרות!`
+              ? `כל הכבוד ${child.name}! סיימת את מבחן המיפוי!`
               : isMockExam
-                ? `סיימנו את מבחן הדמה — ציון: ${pct}%!`
+                ? g(
+                    child,
+                    `סיימת את המבחן ${child.name} — הציון שלך: ${pct} / 100!`,
+                    `סיימת את המבחן ${child.name} — הציון שלך: ${pct} / 100!`
+                  )
                 : g(
                     child,
                     `איזה אלוף ${child.name}! סיימת את האימון!`,
@@ -463,14 +501,34 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <strong>🌱 מה שנחזק ונצמיח ביחד:</strong> {(diagNow?.areasToGrow || []).join(' · ')}
                 </p>
               )}
-              <p className="diag-note">בניתי עבורך מפת מסע אישית שמתחילה בדיוק מהמקום שהכי מתאים לך!</p>
+              {topicBreakdownEntries.length > 0 && (
+                <div className="diag-topics-chips">
+                  {topicBreakdownEntries.map(([tid, info]) => {
+                    const ok = info.correct >= info.total;
+                    return (
+                      <span key={tid} className={`diag-topic-chip ${ok ? 'strong' : 'grow'}`}>
+                        {ok ? '✅' : '🌱'} {info.title} ({info.correct}/{info.total})
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="diag-note">
+                בניתי עבורך מפת מסע אישית שמתחילה בדיוק מהמקום שהכי מתאים לך — וכל המטבעות והנקודות שלך נשמרו!
+              </p>
             </div>
           ) : (
             <div className="session-stats-grid">
               <div className="session-stat">
-                <span>תשובות מדויקות</span>
+                <span>{isMockExam ? 'ציון במבחן' : 'תשובות מדויקות'}</span>
                 <strong>
-                  {correctCount} / {targetTotal} ({pct}%)
+                  {isMockExam ? `${pct} / 100` : `${correctCount} / ${targetTotal} (${pct}%)`}
+                </strong>
+              </div>
+              <div className="session-stat">
+                <span>תשובות נכונות</span>
+                <strong>
+                  {correctCount} מתוך {targetTotal}
                 </strong>
               </div>
               <div className="session-stat">
@@ -479,9 +537,76 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               </div>
               {dontKnowCount > 0 && (
                 <div className="session-stat">
-                  <span>אומץ לומר "לא יודע/ת"</span>
+                  <span>{g(child, 'אומץ לומר "לא יודע"', 'אומץ לומר "לא יודעת"')}</span>
                   <strong>💡 {dontKnowCount} (למידה אמיתית!)</strong>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* DETAILED MISTAKE-BY-MISTAKE SOLUTION FEEDBACK AFTER EXAMS */}
+          {isMockExam && wrongReviewItems.length > 0 && (
+            <div className="exam-review-panel">
+              <h3>📝 משוב מפורט ודרך הפתרון הנכונה לשאלות שדורשות חיזוק ({wrongReviewItems.length})</h3>
+              <p className="muted-note">
+                {g(
+                  child,
+                  'עבור על כל שאלה שבה טעית — כך תדע בדיוק מה היה צריך לעשות ותשלוט בחומר ב-100%!',
+                  'עברי על כל שאלה שבה טעית — כך תדעי בדיוק מה היה צריך לעשות ותשלטי בחומר ב-100%!'
+                )}
+              </p>
+              <div className="exam-review-list">
+                {wrongReviewItems.map((item, idx) => (
+                  <div key={`${item.question.id}-${idx}`} className="exam-review-item">
+                    <div className="exam-review-q">
+                      <span className="exam-review-num">שאלה {idx + 1}</span>
+                      <strong>{resolveGenderedHebrew(item.question.promptHe, child)}</strong>
+                      {item.question.stimulus && (
+                        <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
+                          {resolveGenderedHebrew(item.question.stimulus, child)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="exam-review-compare">
+                      <div className="review-ans wrong">
+                        <span>❌ מה ענית:</span>
+                        <strong dir="auto">
+                          {item.outcome === 'dont-know'
+                            ? g(child, 'בחרתי "לא יודע"', 'בחרתי "לא יודעת"')
+                            : item.userAnswer || '—'}
+                        </strong>
+                      </div>
+                      <div className="review-ans correct">
+                        <span>✅ התשובה הנכונה:</span>
+                        <strong dir="auto">{item.question.correctAnswer}</strong>
+                      </div>
+                    </div>
+                    <div className="exam-review-steps">
+                      <strong>💡 מה היה צריך לעשות ומה הדרך הנכונה לפתרון:</strong>
+                      <ol>
+                        {(item.question.explanationSteps || []).map((st, sIdx) => (
+                          <li key={sIdx}>{resolveGenderedHebrew(st, child)}</li>
+                        ))}
+                      </ol>
+                      {item.question.hints?.[0] && (
+                        <div className="exam-review-tip">
+                          ✨ טיפ לזכור לפעם הבאה: {resolveGenderedHebrew(item.question.hints[0], child)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isMockExam && wrongReviewItems.length === 0 && (
+            <div className="info-banner" style={{ marginTop: 12 }}>
+              🏆{' '}
+              {g(
+                child,
+                `מדהים ${child.name}! ענית נכון על כל השאלות במבחן — 100 מושלם!`,
+                `מדהימה ${child.name}! ענית נכון על כל השאלות במבחן — 100 מושלם!`
               )}
             </div>
           )}
@@ -493,11 +618,16 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 className="btn btn-accent btn-lg"
                 onClick={() => onRetryMissed(missedQuestions)}
               >
-                <RefreshCw size={18} /> תרגול ממוקד על {missedQuestions.length} השאלות לחיזוק
+                <RefreshCw size={18} />{' '}
+                {g(
+                  child,
+                  `תרגל שוב את ${missedQuestions.length} השאלות לחיזוק`,
+                  `תרגלי שוב את ${missedQuestions.length} השאלות לחיזוק`
+                )}
               </button>
             )}
             <button type="button" className="btn btn-primary btn-lg" onClick={onExit}>
-              {isDiagnostic ? 'צפייה במסלול האישי שלי ←' : 'חזרה למסך הבית ←'}
+              {isDiagnostic ? 'צפייה במסלול האישי שלי ←' : isMockExam ? 'חזרה למסך המבחן ←' : 'חזרה למסך הבית ←'}
             </button>
           </div>
         </div>
@@ -696,7 +826,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           )}
 
           {/* Prompt */}
-          <h2 className={`question-prompt ${isHebrewKinder ? 'kinder-prompt-sub' : ''}`}>{question.promptHe}</h2>
+          <h2 className={`question-prompt ${isHebrewKinder ? 'kinder-prompt-sub' : ''}`}>
+            {resolveGenderedHebrew(question.promptHe, child)}
+          </h2>
 
           {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula) */}
           {question.stimulus && (
@@ -704,7 +836,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               className={`question-stimulus ${isHebrewKinder ? 'kinder-stimulus' : ''}`}
               dir={question.stimulusDir || 'ltr'}
             >
-              {question.stimulus}
+              {question.stimulusDir === 'rtl' ? resolveGenderedHebrew(question.stimulus, child) : question.stimulus}
             </div>
           )}
 
@@ -907,25 +1039,58 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                     disabled={selectedTiles.length !== question.tiles.length}
                     onClick={handleSubmitTypedOrTiles}
                   >
-                    <Check size={18} /> {isHebrewKinder ? 'בִּדְקִי אֶת הַמִּלָּה! ✨' : 'בדוק את המשפט'}
+                    <Check size={18} />{' '}
+                    {isHebrewKinder ? 'בִּדְקִי אֶת הַמִּלָּה! ✨' : g(child, 'בדוק את המשפט', 'בדקי את המשפט')}
                   </button>
                 </div>
               )}
 
-              {/* 4. Speaking Pronunciation Practice */}
+              {/* 4. Speaking Pronunciation Practice (Real PC / Android Mic + VU Meter + Playback!) */}
               {question.kind === 'speaking' && (
                 <div className="speaking-box">
                   {speechMicEnabled && isSpeechRecognitionSupported() ? (
-                    <button
-                      type="button"
-                      className={`btn btn-lg ${isListeningMic ? 'btn-accent' : 'btn-primary'}`}
-                      onClick={handleSpeakMic}
-                    >
-                      {isListeningMic ? <MicOff size={20} /> : <Mic size={20} />}
-                      {isListeningMic ? 'מקשיב לך עכשיו... (לחצו לעצירה)' : 'לחצו ואמרו את המשפט באנגלית'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className={`btn btn-lg ${isListeningMic ? 'btn-accent' : 'btn-primary'}`}
+                        onClick={handleSpeakMic}
+                      >
+                        {isListeningMic ? <MicOff size={20} /> : <Mic size={20} />}
+                        {isListeningMic
+                          ? g(child, 'מקשיב לך עכשיו... (לחץ לסיום)', 'מקשיב לך עכשיו... (לחצי לסיום)')
+                          : g(child, 'לחץ ואמור את המשפט באנגלית', 'לחצי ואמרי את המשפט באנגלית')}
+                      </button>
+                      {isListeningMic && (
+                        <div className="mic-vu-wrap" aria-label="מד עוצמת קול המיקרופון">
+                          <div className="mic-vu-bars">
+                            {[0.25, 0.5, 0.85, 1, 0.75, 0.45, 0.25].map((w, idx) => (
+                              <span
+                                key={idx}
+                                className="mic-vu-bar"
+                                style={{ height: `${Math.max(8, Math.round(micLevel * w * 38) + 6)}px` }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {micStatus && <div className="mic-status-note">{micStatus}</div>}
+                      {micAudioUrl && !isListeningMic && (
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-sm"
+                          onClick={() => {
+                            const audio = new Audio(micAudioUrl);
+                            audio.play().catch(() => {});
+                          }}
+                        >
+                          <Volume2 size={16} /> {g(child, 'שמע את ההקלטה שלי', 'שמעי את ההקלטה שלי')}
+                        </button>
+                      )}
+                    </>
                   ) : (
-                    <p className="muted-note">האזינו למשפט ואמרו אותו בקול רם בבית!</p>
+                    <p className="muted-note">
+                      {g(child, 'האזן למשפט ואמור אותו בקול רם בבית!', 'האזיני למשפט ואמרי אותו בקול רם בבית!')}
+                    </p>
                   )}
                   {micError && <div className="inline-warn">{micError}</div>}
                   <button
@@ -944,8 +1109,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <div className="hint-header">
                     <Lightbulb size={18} /> רמז {hintLevel}
                   </div>
-                  <p>{question.hints[0]}</p>
-                  {hintLevel === 2 && <p className="hint-second">{question.hints[1]}</p>}
+                  <p>{resolveGenderedHebrew(question.hints[0], child)}</p>
+                  {hintLevel === 2 && <p className="hint-second">{resolveGenderedHebrew(question.hints[1], child)}</p>}
                 </div>
               )}
 
@@ -960,7 +1125,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       const nextLevel = hintLevel < 2 ? ((hintLevel + 1) as 1 | 2) : 2;
                       setHintLevel(nextLevel);
                       if (isHebrewKinder && soundEnabled) {
-                        speakHebrew(question.hints[nextLevel - 1]);
+                        speakHebrew(resolveGenderedHebrew(question.hints[nextLevel - 1], child));
                       }
                     }}
                   >
@@ -1011,7 +1176,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <div className="exp-title">דרך הפתרון שלב אחר שלב:</div>
                   <ol>
                     {question.explanationSteps.map((st, idx) => (
-                      <li key={idx}>{st}</li>
+                      <li key={idx}>{resolveGenderedHebrew(st, child)}</li>
                     ))}
                   </ol>
                 </div>
@@ -1020,7 +1185,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               {aiExplain && (
                 <div className="ai-explain-box">
                   <strong>✨ הסבר נוסף מותאם אישית:</strong>
-                  <p>{aiExplain}</p>
+                  <p>{resolveGenderedHebrew(aiExplain, child)}</p>
                 </div>
               )}
 

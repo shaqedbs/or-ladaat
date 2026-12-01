@@ -2128,16 +2128,25 @@ p {
 }
 
 .theme-swatches {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  margin: 4px auto 6px;
 }
 
 .swatch-dot {
-  width: 24px;
-  height: 24px;
+  display: inline-block;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  border: 2px solid var(--surface);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24), inset 0 1px 2px rgba(255, 255, 255, 0.35);
+  flex: 0 0 auto;
 }
 
 .badge-card.locked {
@@ -3249,9 +3258,10 @@ p {
 }
 
 /* Heroes Shop (Taryag-Spirit Illustrated Portraits) */
-.heroes-shop-grid {
+.heroes-shop-grid,
+.heroes-showcase-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 16px;
   margin-top: 14px;
 }
@@ -3261,17 +3271,18 @@ p {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 18px 14px;
+  padding: 16px 14px;
   border-radius: var(--radius-lg);
   border: 2px solid var(--border-soft);
   background: linear-gradient(180deg, var(--surface) 0%, var(--surface-soft) 100%);
   text-align: center;
-  transition: transform 0.16s ease, border-color 0.16s ease;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .hero-shop-card:hover:not(:disabled) {
   transform: translateY(-3px);
   border-color: var(--primary);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.1);
 }
 
 .hero-shop-card.equipped {
@@ -3283,15 +3294,66 @@ p {
   opacity: 0.72;
 }
 
+.hero-card-art-wrap {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  background: var(--surface-soft);
+  flex-shrink: 0;
+}
+
+.hero-card-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.hero-price-pill {
+  position: absolute;
+  bottom: 8px;
+  inset-inline: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.hero-price-pill.rarity-rare {
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+}
+
+.hero-price-pill.rarity-epic {
+  background: linear-gradient(135deg, #7c3aed, #6d28d9);
+}
+
+.hero-price-pill.rarity-legend {
+  background: linear-gradient(135deg, #d97706, #b45309);
+}
+
+.hero-shop-card h4,
 .hero-card-name {
-  font-size: 1.08rem;
+  margin: 4px 0 0;
+  font-size: 1.06rem;
   font-weight: 800;
   color: var(--text-main);
 }
 
+.hero-card-sub,
 .hero-card-title {
+  margin: 0;
   font-size: 0.84rem;
   color: var(--text-muted);
+  line-height: 1.35;
+  flex: 1;
 }
 
 .shop-hero-thumb {
@@ -5326,6 +5388,497 @@ p {
     font-size: 1.25rem;
   }
 }
+
+/* =========================================================================
+   v2.3.0 — SCHOOL-YEAR HEBREW/GREGORIAN CALENDAR, REASSESSMENT OFFER,
+   DETAILED EXAM MISTAKE REVIEW REPORT & LIVE MIC VU METER
+   ========================================================================= */
+
+/* Non-Destructive Comprehensive Diagnostic v2 Offer Banner */
+.reassessment-offer-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 55%, #e0f2fe 100%);
+  border: 2px solid #f59e0b;
+  box-shadow: 0 10px 26px rgba(245, 158, 11, 0.16);
+}
+
+.reassess-icon {
+  font-size: 2.3rem;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1.5px solid #fcd34d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.2);
+}
+
+.reassess-body {
+  flex: 1;
+  min-width: 240px;
+}
+
+.reassess-body strong {
+  display: block;
+  font-size: 1.06rem;
+  color: #78350f;
+  margin-bottom: 4px;
+}
+
+.reassess-body p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #451a03;
+  line-height: 1.45;
+}
+
+.reassess-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Comprehensive Diagnostic Topic Breakdown Chips */
+.diag-topics-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.diag-topics-chips.compact {
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.diag-topic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  border: 1.5px solid transparent;
+}
+
+.diag-topics-chips.compact .diag-topic-chip {
+  padding: 3px 9px;
+  font-size: 0.76rem;
+}
+
+.diag-topic-chip.strong {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.diag-topic-chip.grow {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+/* Israeli School-Year Exam Calendar (Sun-Sat Grid, Dual Hebrew/Gregorian, Shabbat & Holidays Blocked) */
+.school-calendar-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border-soft);
+}
+
+.school-cal-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.school-year-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 800;
+}
+
+.school-holiday-note {
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.school-cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.school-cal-month-select {
+  width: 100%;
+  font-weight: 800;
+}
+
+.school-cal-grid-wrap {
+  background: var(--surface);
+  border: 1.5px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 10px;
+}
+
+.school-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.school-cal-weekdays .shabbat-col {
+  color: #b45309;
+}
+
+.school-cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cal-day-blank {
+  display: block;
+  min-height: 46px;
+}
+
+.cal-day-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+  overflow: hidden;
+}
+
+.cal-day-cell:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.cal-day-cell.selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(20, 91, 130, 0.28);
+}
+
+.cal-day-cell.selected .cal-day-sub {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.cal-day-cell.is-shabbat,
+.cal-day-cell.is-holiday,
+.cal-day-cell:disabled {
+  background: #f1f5f9;
+  border-style: dashed;
+  border-color: #cbd5e1;
+  color: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+.cal-day-cell.is-holiday {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.cal-day-main {
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.cal-day-sub {
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 2px;
+}
+
+.cal-day-cell.is-holiday .cal-day-sub {
+  color: #92400e;
+}
+
+.exam-kind-switch {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.school-year-control-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-md);
+  background: var(--primary-soft);
+  border: 1.5px solid rgba(20, 91, 130, 0.22);
+}
+
+.school-year-control-bar .text-input {
+  min-width: 240px;
+  font-weight: 800;
+}
+
+/* Detailed Exam Grade + Mistake-by-Mistake Solution Review */
+.celebration-card.wide-report {
+  max-width: 860px;
+}
+
+.exam-review-panel {
+  margin-top: 20px;
+  text-align: right;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+}
+
+.exam-review-panel h3 {
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+  color: var(--text-main);
+}
+
+.exam-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.exam-review-list.compact {
+  gap: 9px;
+  margin-top: 8px;
+}
+
+.exam-review-item {
+  background: var(--surface);
+  border: 1.5px solid var(--border-soft);
+  border-right: 4px solid #f59e0b;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.exam-review-q {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.exam-review-num {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.exam-review-stim {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  font-weight: 800;
+  font-size: 1.02rem;
+  border: 1px dashed var(--border-soft);
+}
+
+.exam-review-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.review-ans {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+
+.review-ans span {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.review-ans.wrong {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.review-ans.correct {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.exam-review-steps {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.9rem;
+  color: #451a03;
+}
+
+.exam-review-steps ol {
+  margin: 6px 0 0;
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.exam-review-tip {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #fcd34d;
+  font-weight: 800;
+  color: #92400e;
+  font-size: 0.86rem;
+}
+
+.mock-result-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.btn-xs {
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  border-radius: 999px;
+}
+
+/* Live Microphone VU Level Bars & Status Pill */
+.mic-vu-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(20, 91, 130, 0.08);
+  border: 1.5px solid rgba(20, 91, 130, 0.22);
+}
+
+.mic-vu-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+}
+
+.mic-vu-bar {
+  width: 7px;
+  min-height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f59e0b 0%, #145b82 100%);
+  transition: height 0.08s ease;
+}
+
+.mic-status-note {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-main);
+  text-align: center;
+}
+
+@media (max-width: 759px) {
+  .reassessment-offer-banner {
+    padding: 14px;
+  }
+  .exam-review-compare {
+    grid-template-columns: 1fr;
+  }
+  .school-cal-grid-wrap {
+    padding: 6px;
+  }
+  .cal-day-cell {
+    min-height: 44px;
+    padding: 3px 1px;
+  }
+  .cal-day-main {
+    font-size: 0.85rem;
+  }
+  .cal-day-sub {
+    font-size: 0.6rem;
+  }
+  .school-year-control-bar .text-input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 
 
 

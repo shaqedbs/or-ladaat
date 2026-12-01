@@ -333,7 +333,7 @@ export const EXTRA_READING_SETS: ExtraReadingSet[] = [
         steps: ['כתוב: "any child can borrow a game for a week for free."'],
       },
       {
-        promptHe: 'אילו שני ערכים מלמד הפרויקט לפי המנהל/ת?',
+        promptHe: 'אילו שני ערכים מלמד הפרויקט לפי מנהל בית הספר?',
         options: ['נדיבות ושמירה על הסביבה', 'מהירות ותחרות', 'ציור ומוזיקה', 'בישול ואפייה'],
         correct: 'נדיבות ושמירה על הסביבה',
         hints: ['בדקו את המשפט האחרון.', 'generosity = נדיבות, caring for the environment = שמירה על הסביבה.'],

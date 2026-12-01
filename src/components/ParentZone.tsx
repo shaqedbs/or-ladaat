@@ -11,6 +11,8 @@ import {
   Home,
   KeyRound,
   Lock,
+  Mic,
+  MicOff,
   Minus,
   Plus,
   QrCode,
@@ -25,9 +27,29 @@ import {
 import { getTopicsBySubject } from '../data/curriculum';
 import { createExamPlan, matchTopicsFromSyllabus, parseTeacherVocabList } from '../engine/examPrep';
 import type { AppState, ChildId, CloudProvider, ExamPlan, GradeLevel, Subject, SyncStatus } from '../types';
-import { formatHebrewDate, getChildSubjects, gradeEstimateDescription, gradeLabel, subjectLabel } from '../utils/hebrew';
-import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
-import { configureSpeechSettings, getAvailableVoices, speakEnglish, speakHebrew } from '../utils/sound';
+import {
+  formatHebrewDate,
+  g,
+  getChildSubjects,
+  gradeEstimateDescription,
+  gradeLabel,
+  resolveGenderedHebrew,
+  subjectLabel,
+} from '../utils/hebrew';
+import {
+  formatHebrewCalendarDate,
+  getDefaultSchoolYearStartYear,
+  getNextValidExamDateIso,
+  getSchoolYearInfo,
+} from '../utils/hebrewCalendar';
+import {
+  configureSpeechSettings,
+  getAvailableVoices,
+  getSpeechPlatformLabel,
+  listenEnglishSpeech,
+  speakEnglish,
+  speakHebrew,
+} from '../utils/sound';
 import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -58,15 +80,19 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [pinError, setPinError] = useState('');
   const [tab, setTab] = useState<ParentTab>('reports');
   const [reportChild, setReportChild] = useState<ChildId>('eliav');
+  const [expandedMockId, setExpandedMockId] = useState<string | null>(null);
+
+  const activeSchoolYearStart = state.settings.schoolYearStartYear ?? getDefaultSchoolYearStartYear();
+  const schoolYearInfo = useMemo(() => getSchoolYearInfo(activeSchoolYearStart), [activeSchoolYearStart]);
 
   // Exam creator state
   const [examChild, setExamChild] = useState<ChildId>('eliav');
   const [examSub, setExamSub] = useState<Subject>('math');
+  const [examKind, setExamKind] = useState<'school' | 'independent-summer'>('school');
+  const [examQuestionCount, setExamQuestionCount] = useState<number>(12);
+  const [examDifficulty, setExamDifficulty] = useState<'adaptive' | 'grade' | 'challenge'>('adaptive');
   const [examTitle, setExamTitle] = useState('');
-  const [examDate, setExamDate] = useState(() => {
-    const d = new Date(Date.now() + 5 * 86400000);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  });
+  const [examDate, setExamDate] = useState(() => getNextValidExamDateIso(activeSchoolYearStart, false, 5));
   const [examSyllabus, setExamSyllabus] = useState('');
   const [examVocabRaw, setExamVocabRaw] = useState('');
   const [examTopics, setExamTopics] = useState<string[]>([]);
@@ -89,9 +115,21 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   // Grade promotion notice
   const [gradeNotice, setGradeNotice] = useState('');
 
+  // Live microphone & speech recognition tester state
+  const [micTesting, setMicTesting] = useState(false);
+  const [micTestLevel, setMicTestLevel] = useState(0);
+  const [micTestResult, setMicTestResult] = useState('');
+  const stopMicTestRef = React.useRef<(() => void) | null>(null);
+
   // Available device voices
   const [enVoices, setEnVoices] = useState<{ name: string; lang: string }[]>([]);
   const [heVoices, setHeVoices] = useState<{ name: string; lang: string }[]>([]);
+
+  useEffect(() => {
+    return () => {
+      stopMicTestRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     const refreshVoices = () => {
@@ -237,8 +275,50 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     });
     setGradeNotice(
       resetDiagnostic
-        ? `🎓 ${target.name} עודכן/ה ל${gradeLabel(nextGrade)} והאבחון אופס להתאמת הרמה החדשה (כל המטבעות, המדליות והעולם האישי נשמרו!).`
-        : `🎓 ${target.name} עודכן/ה ל${gradeLabel(nextGrade)}! המסלול התעדכן אוטומטית.`
+        ? `🎓 ${target.name} ${g(target, 'עודכן', 'עודכנה')} ל${gradeLabel(nextGrade)} והאבחון אופס להתאמת הרמה החדשה (כל המטבעות, המדליות והעולם האישי נשמרו!).`
+        : `🎓 ${target.name} ${g(target, 'עודכן', 'עודכנה')} ל${gradeLabel(nextGrade)}! המסלול התעדכן אוטומטית.`
+    );
+  };
+
+  const handleSchoolYearChange = (nextStartYear: number) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        schoolYearStartYear: nextStartYear,
+        updatedAt: Date.now(),
+      },
+    }));
+    const info = getSchoolYearInfo(nextStartYear);
+    setExamDate(getNextValidExamDateIso(nextStartYear, examKind === 'independent-summer', 5));
+    setGradeNotice(`📅 שנת הלימודים עודכנה ל-${info.label}! לוח המבחנים והחגים הותאם אוטומטית.`);
+  };
+
+  const handleTestMic = () => {
+    if (micTesting) {
+      stopMicTestRef.current?.();
+      return;
+    }
+    setMicTestResult('');
+    setMicTesting(true);
+    stopMicTestRef.current = listenEnglishSpeech(
+      {
+        accent: state.settings.englishAccent,
+        expectedText: 'Hello good morning',
+        onLevel: (lvl) => setMicTestLevel(lvl),
+        onStatus: (msg) => setMicTestResult(msg),
+        onPartial: (txt) => setMicTestResult(`🎙️ שומע: "${txt}"...`),
+      },
+      (res) => {
+        setMicTestResult(`✅ המיקרופון עובד מצוין! זיהיתי: "${res.transcript}"`);
+      },
+      (err) => {
+        setMicTestResult(`⚠️ ${err}`);
+      },
+      () => {
+        setMicTesting(false);
+        setMicTestLevel(0);
+      }
     );
   };
 
@@ -293,6 +373,9 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
       subject: examSub,
       title: examTitle || `מבחן ב${subjectLabel(examSub)}`,
       examDateIso: examDate,
+      examKind,
+      questionCount: examQuestionCount,
+      difficultyMode: examDifficulty,
       syllabusText: examSyllabus,
       topicIds,
       customVocabWords: parsedExamVocab,
@@ -307,7 +390,9 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     setExamSyllabus('');
     setExamVocabRaw('');
     setExamTopics([]);
-    setExamSavedMsg(`✅ המבחן "${plan.title}" (${plan.examDateHebrew}) נשמר ויופיע מיד אצל ${targetChild.name}!`);
+    setExamSavedMsg(
+      `✅ המבחן "${plan.title}" (${plan.examDateHebrew} · ${plan.questionCount} שאלות מותאמות לרמה) נשמר ויופיע מיד אצל ${targetChild.name}!`
+    );
   };
 
   const handleSaveSync = async (e: React.FormEvent) => {
@@ -560,6 +645,15 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                           <p>
                             <strong>נקודות לחיזוק:</strong> {growList.join(', ') || 'הכל מאוזן!'}
                           </p>
+                          {d.topicBreakdown && Object.keys(d.topicBreakdown).length > 0 && (
+                            <div className="diag-topics-chips compact">
+                              {Object.entries(d.topicBreakdown).map(([tid, info]) => (
+                                <span key={tid} className={`diag-topic-chip ${info.correct >= info.total ? 'strong' : 'grow'}`}>
+                                  {info.correct >= info.total ? '✅' : '🌱'} {info.title} ({info.correct}/{info.total})
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </>
                       ) : (
                         <p className="muted-note">
@@ -573,6 +667,86 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 })}
               </div>
             </section>
+
+            {/* Graded Exams & Mistake-by-Mistake Review for this child */}
+            {Object.values(state.exams).some((ex) => ex.childId === child.id && (ex.mockResults || []).length > 0) && (
+              <section className="card-panel">
+                <h3>📝 ציוני מבחנים ומשוב שגיאות — {child.name}</h3>
+                <div className="study-days-list">
+                  {Object.values(state.exams)
+                    .filter((ex) => ex.childId === child.id && (ex.mockResults || []).length > 0)
+                    .map((ex) => {
+                      const latest = ex.mockResults[ex.mockResults.length - 1];
+                      const wrongItems = (latest.detailedAnswers || []).filter((it) => it.outcome !== 'correct');
+                      const isOpen = expandedMockId === latest.id;
+                      return (
+                        <div key={ex.id} className="mock-result-block">
+                          <div className="mock-result-row">
+                            <div>
+                              <strong>
+                                {ex.title} ({subjectLabel(ex.subject)}) — ציון: {latest.scorePercent} / 100
+                              </strong>
+                              <div className="muted-note">
+                                {latest.correctCount} מתוך {latest.totalQuestions} נכונות ·{' '}
+                                {new Date(latest.takenAt).toLocaleDateString('he-IL', { day: 'numeric', month: 'short' })}
+                              </div>
+                            </div>
+                            {wrongItems.length > 0 || latest.missedQuestions.length > 0 ? (
+                              <button
+                                type="button"
+                                className="btn btn-soft btn-sm"
+                                onClick={() => setExpandedMockId(isOpen ? null : latest.id)}
+                              >
+                                {isOpen ? 'הסתר שגיאות' : `🔍 צפייה ב-${Math.max(wrongItems.length, latest.missedQuestions.length)} שגיאות`}
+                              </button>
+                            ) : (
+                              <span className="done-chip">🏆 100%</span>
+                            )}
+                          </div>
+                          {isOpen && (
+                            <div className="exam-review-list compact">
+                              {(wrongItems.length > 0
+                                ? wrongItems
+                                : latest.missedQuestions.map((q) => ({ question: q, userAnswer: '—', outcome: 'wrong' as const }))
+                              ).map((item, idx) => (
+                                <div key={`${item.question.id}-${idx}`} className="exam-review-item">
+                                  <div className="exam-review-q">
+                                    <span className="exam-review-num">שאלה {idx + 1}</span>
+                                    <strong>{resolveGenderedHebrew(item.question.promptHe, child)}</strong>
+                                    {item.question.stimulus && (
+                                      <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
+                                        {resolveGenderedHebrew(item.question.stimulus, child)}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="exam-review-compare">
+                                    <div className="review-ans wrong">
+                                      <span>❌ מה {child.name} {g(child, 'ענה', 'ענתה')}:</span>
+                                      <strong dir="auto">{item.userAnswer || '—'}</strong>
+                                    </div>
+                                    <div className="review-ans correct">
+                                      <span>✅ התשובה הנכונה:</span>
+                                      <strong dir="auto">{item.question.correctAnswer}</strong>
+                                    </div>
+                                  </div>
+                                  <div className="exam-review-steps">
+                                    <strong>💡 הדרך הנכונה לפתרון:</strong>
+                                    <ol>
+                                      {(item.question.explanationSteps || []).map((st, sIdx) => (
+                                        <li key={sIdx}>{resolveGenderedHebrew(st, child)}</li>
+                                      ))}
+                                    </ol>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              </section>
+            )}
 
             <section className="card-panel">
               <h3>מיפוי שליטה לפי נושאים</h3>
@@ -615,50 +789,109 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
           </div>
         )}
 
-        {/* TAB 2: ASSIGN EXAMS */}
+        {/* TAB 2: ASSIGN EXAMS (SCHOOL YEAR + SUMMER / INDEPENDENT AUTO-GRADED EXAMS!) */}
         {tab === 'exams' && (
           <div className="games-stack">
             <form className="card-panel" onSubmit={handleAssignExam}>
-              <h2>הגדרת משימת הכנה למבחן</h2>
+              <h2>הגדרת מבחן אוטומטי והכנה למבחן ({schoolYearInfo.label})</h2>
               <p className="muted-note">
-                בחרו תאריך (עברי או לועזי), הדביקו חומר או רשימת מילים מהמורה, ואשרו בדיוק אילו נושאים יהיו במבחן!
+                הגדירו מבחן על כל חומר שתרצו — האפליקציה תכין את הילד, תייצר בעצמה מבחן מותאם לרמתו, תיתן ציון מ-0 עד 100 ותציג משוב מפורט ודרך פתרון לכל תשובה שגויה!
               </p>
+
+              <div className="exam-kind-switch">
+                <button
+                  type="button"
+                  className={`seg-btn ${examKind === 'school' ? 'active' : ''}`}
+                  onClick={() => setExamKind('school')}
+                >
+                  🏫 מבחן שנת הלימודים (1.9 – 30.6 · ללא שבתות וחגים)
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${examKind === 'independent-summer' ? 'active' : ''}`}
+                  onClick={() => setExamKind('independent-summer')}
+                >
+                  ☀️ מבחן עצמאי / חזרה לחופשת הקיץ (זמין גם ביולי–אוגוסט!)
+                </button>
+              </div>
+
               <div className="form-grid-2">
-                <label className="field-label">
-                  עבור מי המבחן?
-                  <select className="text-input" value={examChild} onChange={(e) => setExamChild(e.target.value as ChildId)}>
-                    <option value="eliav">אליאב ({gradeLabel(state.profiles.eliav.grade)})</option>
-                    <option value="hodaya">הודיה ({gradeLabel(state.profiles.hodaya.grade)})</option>
-                    <option value="tehila">תהילה ({gradeLabel(state.profiles.tehila.grade)})</option>
-                  </select>
-                </label>
-                <label className="field-label">
-                  מקצוע
-                  <select
-                    className="text-input"
-                    value={examSub}
-                    onChange={(e) => {
-                      setExamSub(e.target.value as Subject);
-                      setExamTopics([]);
-                    }}
-                  >
-                    <option value="math">חשבון וגאומטריה</option>
-                    <option value="english">אנגלית</option>
-                    <option value="hebrew">קריאה וכתיבה (תהילה)</option>
-                  </select>
-                </label>
-                <label className="field-label">
-                  כותרת המבחן
-                  <input
-                    type="text"
-                    className="text-input"
-                    placeholder="למשל: מבחן מסכם מחצית א׳"
-                    value={examTitle}
-                    onChange={(e) => setExamTitle(e.target.value)}
-                    required
-                  />
-                </label>
-                <HebrewDateInput valueIso={examDate} onChangeIso={setExamDate} label="תאריך המבחן (עברי / לועזי)" />
+                <div className="games-stack" style={{ gap: 12 }}>
+                  <div className="form-grid-2">
+                    <label className="field-label">
+                      עבור מי המבחן?
+                      <select className="text-input" value={examChild} onChange={(e) => setExamChild(e.target.value as ChildId)}>
+                        <option value="eliav">אליאב ({gradeLabel(state.profiles.eliav.grade)})</option>
+                        <option value="hodaya">הודיה ({gradeLabel(state.profiles.hodaya.grade)})</option>
+                        <option value="tehila">תהילה ({gradeLabel(state.profiles.tehila.grade)})</option>
+                      </select>
+                    </label>
+                    <label className="field-label">
+                      מקצוע
+                      <select
+                        className="text-input"
+                        value={examSub}
+                        onChange={(e) => {
+                          setExamSub(e.target.value as Subject);
+                          setExamTopics([]);
+                        }}
+                      >
+                        <option value="math">חשבון וגאומטריה</option>
+                        <option value="english">אנגלית</option>
+                        <option value="hebrew">קריאה וכתיבה (תהילה)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="field-label">
+                    כותרת המבחן
+                    <input
+                      type="text"
+                      className="text-input"
+                      placeholder={examKind === 'independent-summer' ? 'למשל: מבחן חזרה של חופשת הקיץ' : 'למשל: מבחן מסכם מחצית א׳'}
+                      value={examTitle}
+                      onChange={(e) => setExamTitle(e.target.value)}
+                      required
+                    />
+                  </label>
+
+                  <div className="form-grid-2">
+                    <label className="field-label">
+                      מספר שאלות במבחן האוטומטי
+                      <select
+                        className="text-input"
+                        value={examQuestionCount}
+                        onChange={(e) => setExamQuestionCount(Number(e.target.value))}
+                      >
+                        <option value={8}>8 שאלות</option>
+                        <option value={10}>10 שאלות</option>
+                        <option value={12}>12 שאלות (מומלץ)</option>
+                        <option value={16}>16 שאלות</option>
+                        <option value={20}>20 שאלות (מקיף)</option>
+                      </select>
+                    </label>
+                    <label className="field-label">
+                      רמת השאלות
+                      <select
+                        className="text-input"
+                        value={examDifficulty}
+                        onChange={(e) => setExamDifficulty(e.target.value as 'adaptive' | 'grade' | 'challenge')}
+                      >
+                        <option value="adaptive">מותאם אוטומטית לרמה של {state.profiles[examChild].name}</option>
+                        <option value="grade">רמת הכיתה ({gradeLabel(state.profiles[examChild].grade)})</option>
+                        <option value="challenge">רמת אתגר והעשרה</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                <HebrewDateInput
+                  valueIso={examDate}
+                  onChangeIso={setExamDate}
+                  schoolYearStartYear={activeSchoolYearStart}
+                  allowSummer={examKind === 'independent-summer'}
+                  label="תאריך המבחן (עברי / לועזי)"
+                />
               </div>
 
               <label className="field-label">
@@ -742,45 +975,105 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               </div>
 
               {examSavedMsg && <div className="info-banner">{examSavedMsg}</div>}
-              <button type="submit" className="btn btn-primary">
-                שמור ושלח לילד/ה
+              <button type="submit" className="btn btn-primary btn-lg">
+                📝 שמור וצור מבחן עבור {state.profiles[examChild].name}
               </button>
             </form>
 
             <section className="card-panel">
-              <h3>מבחנים קיימים ({Object.keys(state.exams).length})</h3>
+              <h3>מבחנים קיימים וציונים ({Object.keys(state.exams).length})</h3>
               {Object.values(state.exams).length === 0 ? (
                 <p className="muted-note">אין מבחנים מוגדרים כרגע.</p>
               ) : (
                 <div className="study-days-list">
-                  {Object.values(state.exams).map((ex: ExamPlan) => (
-                    <div key={ex.id} className="study-day-row">
-                      <div className="day-badge">{state.profiles[ex.childId].name}</div>
-                      <div className="day-info">
-                        <strong>
-                          {ex.title} ({subjectLabel(ex.subject)})
-                        </strong>
-                        <div className="day-topics-list">
-                          {ex.examDateHebrew || formatHebrewCalendarDate(ex.examDateIso)} ({formatHebrewDate(ex.examDateIso)}) ·{' '}
-                          {ex.topicIds.length} נושאים
-                          {ex.customVocabWords?.length ? ` · ${ex.customVocabWords.length} מילות מורה` : ''}
+                  {Object.values(state.exams).map((ex: ExamPlan) => {
+                    const targetProf = state.profiles[ex.childId];
+                    const latestRes = ex.mockResults?.length ? ex.mockResults[ex.mockResults.length - 1] : null;
+                    const wrongDetails = latestRes ? (latestRes.detailedAnswers || []).filter((it) => it.outcome !== 'correct') : [];
+                    const isOpen = latestRes ? expandedMockId === latestRes.id : false;
+                    return (
+                      <div key={ex.id} className="mock-result-block">
+                        <div className="study-day-row">
+                          <div className="day-badge">{targetProf.name}</div>
+                          <div className="day-info">
+                            <strong>
+                              {ex.examKind === 'independent-summer' ? '☀️ ' : '🏫 '}
+                              {ex.title} ({subjectLabel(ex.subject)})
+                            </strong>
+                            <div className="day-topics-list">
+                              {ex.examDateHebrew || formatHebrewCalendarDate(ex.examDateIso)} ({formatHebrewDate(ex.examDateIso)}) ·{' '}
+                              {ex.questionCount || 12} שאלות · {ex.topicIds.length} נושאים
+                              {ex.customVocabWords?.length ? ` · ${ex.customVocabWords.length} מילות מורה` : ''}
+                              {latestRes ? ` · ⭐ ציון אחרון: ${latestRes.scorePercent}/100` : ' · טרם בוצע'}
+                            </div>
+                          </div>
+                          <div className="chip-row">
+                            {latestRes && (wrongDetails.length > 0 || latestRes.missedQuestions.length > 0) && (
+                              <button
+                                type="button"
+                                className="btn btn-soft btn-xs"
+                                onClick={() => setExpandedMockId(isOpen ? null : latestRes.id)}
+                              >
+                                {isOpen ? 'הסתר משוב' : '🔍 צפה בטעויות'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="icon-pill"
+                              onClick={() =>
+                                onUpdateState((prev) => {
+                                  const next = { ...prev.exams };
+                                  delete next[ex.id];
+                                  return { ...prev, exams: next };
+                                })
+                              }
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
+
+                        {latestRes && isOpen && (
+                          <div className="exam-review-list compact">
+                            {(wrongDetails.length > 0
+                              ? wrongDetails
+                              : latestRes.missedQuestions.map((q) => ({ question: q, userAnswer: '—', outcome: 'wrong' as const }))
+                            ).map((item, idx) => (
+                              <div key={`${item.question.id}-${idx}`} className="exam-review-item">
+                                <div className="exam-review-q">
+                                  <span className="exam-review-num">שאלה {idx + 1}</span>
+                                  <strong>{resolveGenderedHebrew(item.question.promptHe, targetProf)}</strong>
+                                  {item.question.stimulus && (
+                                    <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
+                                      {resolveGenderedHebrew(item.question.stimulus, targetProf)}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="exam-review-compare">
+                                  <div className="review-ans wrong">
+                                    <span>❌ תשובת {targetProf.name}:</span>
+                                    <strong dir="auto">{item.userAnswer || '—'}</strong>
+                                  </div>
+                                  <div className="review-ans correct">
+                                    <span>✅ התשובה הנכונה:</span>
+                                    <strong dir="auto">{item.question.correctAnswer}</strong>
+                                  </div>
+                                </div>
+                                <div className="exam-review-steps">
+                                  <strong>💡 הדרך הנכונה לפתרון:</strong>
+                                  <ol>
+                                    {(item.question.explanationSteps || []).map((st, sIdx) => (
+                                      <li key={sIdx}>{resolveGenderedHebrew(st, targetProf)}</li>
+                                    ))}
+                                  </ol>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        className="icon-pill"
-                        onClick={() =>
-                          onUpdateState((prev) => {
-                            const next = { ...prev.exams };
-                            delete next[ex.id];
-                            return { ...prev, exams: next };
-                          })
-                        }
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -867,7 +1160,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
             {/* PARENT ENCOURAGEMENT GIFT NOTE & BONUS COINS */}
             <form className="card-panel parent-gift-panel" onSubmit={handleSendGiftNote}>
               <h2>
-                <Gift size={20} /> שליחת פתק גאווה ובונוס מטבעות לילד/ה
+                <Gift size={20} /> שליחת פתק גאווה ובונוס מטבעות לילדים
               </h2>
               <p className="muted-note">
                 רוצים להפתיע את הילדים על מאמץ אמיתי בבית, עזרה יפה או מבחן מוצלח? ההודעה והמטבעות יקפצו להם כהפתעה שמחה!
@@ -937,14 +1230,35 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               </button>
             </form>
 
-            {/* GRADE PROMOTION / LEVEL UPDATE */}
+            {/* ACTIVE SCHOOL YEAR & GRADE PROMOTION / LEVEL UPDATE */}
             <section className="card-panel">
               <h2>
-                <GraduationCap size={20} /> עליית כיתה והתאמת רמה מחדש
+                <GraduationCap size={20} /> שנת הלימודים, עליית כיתה והתאמת רמה מחדש
               </h2>
               <p className="muted-note">
-                כשמתחילה שנת לימודים חדשה (או שילד מתקדם מעבר לרמת הכיתה), אפשר לעדכן כאן את הכיתה. כל המטבעות, המדליות והעולם האישי נשמרים ב-100%!
+                שנו כאן את שנת הלימודים הפעילה — לוח המבחנים והחגים (1 בספטמבר עד 30 ביוני) יתעדכן אוטומטית! כל המטבעות, המדליות והעולם האישי של הילדים נשמרים ב-100%.
               </p>
+
+              <div className="school-year-control-bar">
+                <label className="field-label" style={{ flex: 1, minWidth: 240 }}>
+                  📅 שנת הלימודים הפעילה בלוח המבחנים (1.9 – 30.6)
+                  <select
+                    className="text-input"
+                    value={activeSchoolYearStart}
+                    onChange={(e) => handleSchoolYearChange(Number(e.target.value))}
+                  >
+                    {[2024, 2025, 2026, 2027, 2028, 2029].map((yr) => {
+                      const info = getSchoolYearInfo(yr);
+                      return (
+                        <option key={yr} value={yr}>
+                          {info.label} (01.09.{yr} – 30.06.{yr + 1})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              </div>
+
               <div className="goals-stepper-grid">
                 {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => {
                   const prof = state.profiles[cid];
@@ -976,7 +1290,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                         }
                         disabled={prof.grade >= 7}
                       >
-                        🎓 העלה ל{gradeLabel(Math.min(7, prof.grade + 1))} + אבחון חדש
+                        🎓 קידום ל{gradeLabel(Math.min(7, prof.grade + 1))} + אבחון חדש
                       </button>
                     </div>
                   );
@@ -985,10 +1299,10 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               {gradeNotice && <div className="info-banner">{gradeNotice}</div>}
             </section>
 
-            {/* SPEECH SPEED SLIDERS, VOICE SELECTOR & PIN */}
+            {/* SPEECH SPEED SLIDERS, LIVE MIC TESTER, VOICE SELECTOR & PIN */}
             <section className="card-panel">
               <h2>
-                <Volume2 size={20} /> מהירות הקראה (אנגלית ועברית), בחירת קול וקוד PIN
+                <Volume2 size={20} /> מהירות הקראה, בדיקת מיקרופון וקוד PIN
               </h2>
               <div className="form-grid-2">
                 <div className="speech-tune-box">
@@ -1108,6 +1422,43 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     <option value="off">כבוי</option>
                   </select>
                 </label>
+              </div>
+
+              {/* LIVE MICROPHONE & SPEECH RECOGNITION TESTER */}
+              <div className="speech-tune-box" style={{ marginTop: 12 }}>
+                <div className="section-intro-row">
+                  <div>
+                    <strong>🎙️ בדיקת מיקרופון וזיהוי דיבור באנגלית</strong>
+                    <div className="muted-note" style={{ margin: '2px 0 0' }}>
+                      מנוע פעיל במכשיר זה: <strong>{getSpeechPlatformLabel()}</strong> — לחצו ואמרו &ldquo;Hello, good morning!&rdquo;
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${micTesting ? 'btn-accent' : 'btn-primary'}`}
+                    onClick={handleTestMic}
+                  >
+                    {micTesting ? <MicOff size={16} /> : <Mic size={16} />}
+                    {micTesting ? 'עצור בדיקה' : '🎙️ בדוק מיקרופון עכשיו'}
+                  </button>
+                </div>
+                {micTesting && (
+                  <div className="mic-vu-wrap" style={{ marginTop: 8 }}>
+                    <div className="mic-vu-bars">
+                      {[0.25, 0.5, 0.85, 1, 0.75, 0.45, 0.25].map((w, idx) => (
+                        <span
+                          key={idx}
+                          className="mic-vu-bar"
+                          style={{ height: `${Math.max(8, Math.round(micTestLevel * w * 34) + 6)}px` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {micTestResult && <div className="info-banner" style={{ marginTop: 8 }}>{micTestResult}</div>}
+              </div>
+
+              <div className="form-grid-2" style={{ marginTop: 12 }}>
 
                 {enVoices.length > 0 && (
                   <label className="field-label">

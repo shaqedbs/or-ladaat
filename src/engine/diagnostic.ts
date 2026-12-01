@@ -1,14 +1,25 @@
-import { CURRICULUM_TOPICS, getTopicsBySubject } from '../data/curriculum';
+import { CURRICULUM_TOPICS, getTopicById, getTopicsBySubject } from '../data/curriculum';
 import { generateEnglishByGradeStrand, generateEnglishQuestion } from '../data/englishBank';
 import { generateHebrewByLevelStrand, generateHebrewQuestion } from '../data/hebrewBank';
 import { generateMathByGradeStrand, generateMathQuestion } from '../data/mathGenerator';
 import type { ChildProfile, DiagnosticAnswerRecord, DiagnosticState, GradeLevel, Question, Subject } from '../types';
 
-export const DIAGNOSTIC_TOTAL_QUESTIONS = 14;
-export const KINDERGARTEN_DIAGNOSTIC_TOTAL = 10;
+/** Version 2 = Comprehensive Multi-Topic Diagnostic Assessment (v2.3.0+) */
+export const DIAGNOSTIC_VERSION = 2;
 
-export function getDiagnosticTotalForSubject(subject: Subject): number {
-  return subject === 'hebrew' ? KINDERGARTEN_DIAGNOSTIC_TOTAL : DIAGNOSTIC_TOTAL_QUESTIONS;
+export const DIAGNOSTIC_MATH_TOTAL = 20;
+export const DIAGNOSTIC_ENGLISH_TOTAL = 18;
+export const DIAGNOSTIC_HEBREW_TOTAL = 14;
+export const DIAGNOSTIC_KINDER_MATH_TOTAL = 12;
+
+// Backward-compatible named exports
+export const DIAGNOSTIC_TOTAL_QUESTIONS = DIAGNOSTIC_MATH_TOTAL;
+export const KINDERGARTEN_DIAGNOSTIC_TOTAL = DIAGNOSTIC_HEBREW_TOTAL;
+
+export function getDiagnosticTotalForSubject(subject: Subject, childGrade?: GradeLevel): number {
+  if (subject === 'hebrew') return DIAGNOSTIC_HEBREW_TOTAL;
+  if (subject === 'math' && childGrade !== undefined && childGrade <= 1) return DIAGNOSTIC_KINDER_MATH_TOTAL;
+  return subject === 'english' ? DIAGNOSTIC_ENGLISH_TOTAL : DIAGNOSTIC_MATH_TOTAL;
 }
 
 const STRANDS: Record<Subject, { key: string; label: string }[]> = {
@@ -22,13 +33,13 @@ const STRANDS: Record<Subject, { key: string; label: string }[]> = {
     { key: 'vocabulary', label: 'קריאה ואוצר מילים' },
     { key: 'grammar', label: 'דקדוק ותחביר' },
     { key: 'reading', label: 'הבנת הנקרא' },
-    { key: 'skills', label: 'שמיעה, איות ודיבור' },
+    { key: 'skills', label: 'שמיעה, איות והרכבת משפטים' },
   ],
   hebrew: [
     { key: 'letters', label: 'הכרת אותיות וצלילים' },
     { key: 'phonemic', label: 'צליל פותח ומודעות פונולוגית' },
-    { key: 'nikud', label: 'קריאה עם ניקוד' },
-    { key: 'reading', label: 'בניית מילים וקריאה' },
+    { key: 'nikud', label: 'קריאה עם ניקוד והברות' },
+    { key: 'reading', label: 'בניית מילים וקריאה ראשונה' },
   ],
 };
 
@@ -42,16 +53,72 @@ function clampGrade(n: number, subject: Subject, childGrade: GradeLevel): GradeL
   return clamped as GradeLevel;
 }
 
+/**
+ * Selects the next adaptive diagnostic question while maximizing coverage across
+ * as many distinct curriculum topics as possible around the child's current estimated level!
+ */
 export function getNextDiagnosticQuestion(diag: DiagnosticState, child: ChildProfile): Question {
   const strands = STRANDS[diag.subject];
-  const idx = diag.answers.length;
+  const answers = Array.isArray(diag.answers) ? diag.answers : [];
+  const idx = answers.length;
   const strandObj = strands[idx % strands.length];
-  const strandEst = diag.strandEstimates[strandObj.key] ?? diag.currentEstGrade ?? child.grade;
+  const strandEst = diag.strandEstimates?.[strandObj.key] ?? diag.currentEstGrade ?? child.grade;
+  const askedTopicIds = new Set(answers.map((a) => a.topicId));
 
+  // Kindergarten Hebrew — systematically sweep across all early literacy topics (excluding tracing for clean auto-assessment)
   if (diag.subject === 'hebrew') {
+    const hebTopics = getTopicsBySubject('hebrew').filter((t) => t.id !== 'heb-writing-0');
+    const strandTopics = hebTopics.filter((t) => t.strand === strandObj.key);
+    const unseenInStrand = strandTopics.filter((t) => !askedTopicIds.has(t.id));
+    if (unseenInStrand.length > 0) {
+      const target = unseenInStrand[0];
+      return generateHebrewQuestion(target.id);
+    }
+    const anyUnseen = hebTopics.filter((t) => !askedTopicIds.has(t.id));
+    if (anyUnseen.length > 0) {
+      return generateHebrewQuestion(anyUnseen[0].id);
+    }
     return generateHebrewByLevelStrand(strandEst, strandObj.key);
   }
+
+  // Kindergarten Math — cover counting, shapes, comparisons, addition, subtraction & Grade 1–2 stretch!
+  if (diag.subject === 'math' && child.grade <= 1) {
+    const kinderMathIds = ['math-count-0', 'math-shapes-0', 'math-compare-0', 'math-add-0', 'math-sub-0', 'math-add-sub-2'];
+    const unseen = kinderMathIds.filter((id) => !askedTopicIds.has(id));
+    if (unseen.length > 0) {
+      return generateMathQuestion(unseen[0]);
+    }
+    const targetGrade = clampGrade(strandEst, 'math', child.grade);
+    return generateMathByGradeStrand(targetGrade, strandObj.key);
+  }
+
+  // Grades 2–7 Math & English: pick an UNSEEN curriculum topic in the target strand closest to current adaptive estimate!
   const targetGrade = clampGrade(strandEst, diag.subject, child.grade);
+  const subjectTopics = getTopicsBySubject(diag.subject).filter((t) => {
+    if (diag.subject === 'math' && t.grade <= 1) return false;
+    // Skip speaking-only mic topic during diagnostic so mic absence never blocks level placement
+    if (t.id === 'eng-speaking-4') return false;
+    return true;
+  });
+
+  // Prefer unseen topics in the active strand within ±1.5 grades of targetGrade
+  const unseenInStrand = subjectTopics
+    .filter((t) => t.strand === strandObj.key && !askedTopicIds.has(t.id))
+    .sort((a, b) => Math.abs(a.grade - targetGrade) - Math.abs(b.grade - targetGrade));
+
+  if (unseenInStrand.length > 0 && Math.abs(unseenInStrand[0].grade - targetGrade) <= 2) {
+    return generateQuestionForTopic(unseenInStrand[0].id, targetGrade);
+  }
+
+  // Next, pick any unseen topic across the whole subject close to targetGrade to maximize breadth!
+  const unseenAny = subjectTopics
+    .filter((t) => !askedTopicIds.has(t.id))
+    .sort((a, b) => Math.abs(a.grade - targetGrade) - Math.abs(b.grade - targetGrade));
+
+  if (unseenAny.length > 0 && Math.abs(unseenAny[0].grade - targetGrade) <= 1) {
+    return generateQuestionForTopic(unseenAny[0].id, targetGrade);
+  }
+
   if (diag.subject === 'math') {
     return generateMathByGradeStrand(targetGrade, strandObj.key);
   }
@@ -69,13 +136,13 @@ export function recordDiagnosticAnswer(
   const isKinderMath = diag.subject === 'math' && child.grade <= 1;
   const minGrade = isHeb || isKinderMath ? 0 : diag.subject === 'math' ? 2 : 3;
   const maxGrade = isHeb ? 1.2 : isKinderMath ? 2 : 7;
-  const prevStrandEst = diag.strandEstimates[question.strand] ?? diag.currentEstGrade ?? child.grade;
+  const prevStrandEst = diag.strandEstimates?.[question.strand] ?? diag.currentEstGrade ?? child.grade;
   const prevOverall = diag.currentEstGrade ?? child.grade;
 
-  const stepScale = isHeb || isKinderMath ? 0.35 : 1;
-  const delta = (outcome === 'correct' ? 0.65 : outcome === 'wrong' ? -0.55 : -0.8) * stepScale;
+  const stepScale = isHeb || isKinderMath ? 0.3 : 0.85;
+  const delta = (outcome === 'correct' ? 0.58 : outcome === 'wrong' ? -0.5 : -0.72) * stepScale;
   const nextStrandEst = Math.max(minGrade, Math.min(maxGrade, Number((prevStrandEst + delta).toFixed(2))));
-  const nextOverall = Math.max(minGrade, Math.min(maxGrade, Number((prevOverall + delta * 0.55).toFixed(2))));
+  const nextOverall = Math.max(minGrade, Math.min(maxGrade, Number((prevOverall + delta * 0.45).toFixed(2))));
 
   const rec: DiagnosticAnswerRecord = {
     questionId: question.id,
@@ -85,22 +152,36 @@ export function recordDiagnosticAnswer(
     outcome,
   };
 
-  const answers = [...diag.answers, rec];
+  const answers = [...(Array.isArray(diag.answers) ? diag.answers : []), rec];
   const strandEstimates = {
-    ...diag.strandEstimates,
+    ...(diag.strandEstimates || {}),
     [question.strand]: nextStrandEst,
   };
 
-  const totalNeeded = isKinderMath ? KINDERGARTEN_DIAGNOSTIC_TOTAL : getDiagnosticTotalForSubject(diag.subject);
+  const totalNeeded = getDiagnosticTotalForSubject(diag.subject, child.grade);
   const isCompleted = answers.length >= totalNeeded;
   if (!isCompleted) {
     return {
       ...diag,
       status: 'in-progress',
+      diagnosticVersion: DIAGNOSTIC_VERSION,
       currentEstGrade: nextOverall,
       strandEstimates,
       answers,
       updatedAt: Date.now(),
+    };
+  }
+
+  // Compute detailed per-topic breakdown for rich child & parent reports!
+  const topicBreakdown: Record<string, { title: string; correct: number; total: number }> = {};
+  for (const a of answers) {
+    const t = getTopicById(a.topicId);
+    const title = t?.title || a.topicId;
+    const prev = topicBreakdown[a.topicId] || { title, correct: 0, total: 0 };
+    topicBreakdown[a.topicId] = {
+      title,
+      correct: prev.correct + (a.outcome === 'correct' ? 1 : 0),
+      total: prev.total + 1,
     };
   }
 
@@ -115,7 +196,7 @@ export function recordDiagnosticAnswer(
 
   const avgEst = strandScores.reduce((acc, s) => acc + s.est, 0) / strandScores.length;
   const strengths = strandScores
-    .filter((s) => (isHeb || isKinderMath ? s.correctRate >= 0.65 : s.est >= child.grade - 0.1 || s.correctRate >= 0.75))
+    .filter((s) => (isHeb || isKinderMath ? s.correctRate >= 0.65 : s.est >= child.grade - 0.1 || s.correctRate >= 0.72))
     .map((s) => s.label);
   const areasToGrow = strandScores
     .filter((s) => (isHeb || isKinderMath ? s.correctRate < 0.55 : s.est < child.grade - 0.25 || s.correctRate < 0.5))
@@ -141,12 +222,20 @@ export function recordDiagnosticAnswer(
     const subjectTopics = getTopicsBySubject(diag.subject).filter((t) => !(diag.subject === 'math' && t.grade <= 1));
     const scoredTopics = subjectTopics.map((topic) => {
       const sEst = strandEstimates[topic.strand] ?? avgEst;
+      const tb = topicBreakdown[topic.id];
+      const missedDirectly = tb && tb.correct < tb.total;
+      const masteredDirectly = tb && tb.total > 0 && tb.correct === tb.total;
       const diff = topic.grade - sEst;
       let priority = 0;
-      if (diff < -1.6) {
+      if (missedDirectly && topic.grade <= child.grade + 1) {
+        // Prioritize topics directly missed during the comprehensive diagnostic!
+        priority = 2 + Math.max(0, topic.grade - sEst);
+      } else if (masteredDirectly && topic.grade < child.grade) {
+        priority = 115 + Math.abs(diff);
+      } else if (diff < -1.6) {
         priority = 100 + Math.abs(diff);
       } else if (diff < 0) {
-        priority = 10 + Math.abs(diff) * 4;
+        priority = 12 + Math.abs(diff) * 4;
       } else if (diff <= 1.1) {
         priority = 25 + diff * 10;
       } else {
@@ -161,12 +250,14 @@ export function recordDiagnosticAnswer(
   return {
     ...diag,
     status: 'completed',
+    diagnosticVersion: DIAGNOSTIC_VERSION,
     currentEstGrade: Number(avgEst.toFixed(2)),
     strandEstimates,
     answers,
     recommendedTopicIds,
     strengths: strengths.length ? strengths : ['נכונות ללמוד ולהתנסות באתגרים חדשים!'],
     areasToGrow,
+    topicBreakdown,
     completedAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -235,7 +326,6 @@ export function buildDailyChallengeQuestions(child: ChildProfile, subject: Subje
       ? child.diagnostics[subject].recommendedTopicIds
       : getDefaultJourneyTopics(subject, child.grade);
   const review = getReviewTopicsForChild(child, subject);
-  // Mix review topics + current journey + champions enrichment (grade + 1)
   const enrichment = getTopicsBySubject(subject)
     .filter((t) => t.grade === Math.min(7, child.grade + 1))
     .map((t) => t.id);

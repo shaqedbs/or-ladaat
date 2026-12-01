@@ -417,113 +417,56 @@ export function speakHebrew(text: string, slow = false): boolean {
   }
 }
 
-export interface SpeechListenResult {
-  transcript: string;
-  confidence: number;
-}
+export {
+  getSpeechPlatformLabel,
+  isSpeechRecognitionSupported,
+  listenEnglishSpeech,
+  type SpeechListenOptions,
+  type SpeechListenResult,
+} from './speechEngine';
 
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string; confidence: number }>> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-}
-
-export function isSpeechRecognitionSupported(): boolean {
-  if (typeof window === 'undefined') return false;
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
-}
-
-export function listenEnglishSpeech(
-  accent: 'en-US' | 'en-GB' = 'en-US',
-  onResult: (res: SpeechListenResult) => void,
-  onError: (msg: string) => void,
-  onEnd?: () => void
-): () => void {
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
-  if (!Ctor) {
-    onError('זיהוי דיבור במיקרופון אינו נתמך במכשיר זה — אפשר להאזין ולתרגל בקול!');
-    onEnd?.();
-    return () => {};
-  }
-
-  try {
-    const rec = new Ctor();
-    rec.lang = accent;
-    rec.interimResults = false;
-    rec.maxAlternatives = 3;
-
-    rec.onresult = (event) => {
-      const first = event.results?.[0]?.[0];
-      if (first) {
-        onResult({ transcript: first.transcript.trim(), confidence: first.confidence || 0.85 });
-      }
-    };
-
-    rec.onerror = (event) => {
-      if (event.error === 'not-allowed') {
-        onError('יש לאשר גישה למיקרופון בהגדרות המכשיר או הדפדפן.');
-      } else if (event.error === 'no-speech') {
-        onError('לא נשמע קול — נסו לדבר קרוב וברור למיקרופון.');
-      } else {
-        onError('לא הצלחנו לקלוט הפעם, אפשר לנסות שוב!');
-      }
-    };
-
-    rec.onend = () => {
-      onEnd?.();
-    };
-
-    rec.start();
-    return () => {
-      try {
-        rec.stop();
-      } catch {
-        // ignore
-      }
-    };
-  } catch {
-    onError('שגיאה בהפעלת המיקרופון.');
-    onEnd?.();
-    return () => {};
-  }
-}
-
-/** Fuzzy English speech matcher (forgiving of punctuation, case & tiny recognition quirks) */
-export function compareSpokenEnglish(spoken: string, expected: string): { match: boolean; similarity: number } {
+/** Fuzzy English speech matcher (checks transcript AND all alternatives, forgiving punctuation/case & tiny ASR quirks) */
+export function compareSpokenEnglish(
+  spokenOrAlts: string | string[],
+  expected: string
+): { match: boolean; similarity: number; bestSpoken: string } {
+  const candidates = (Array.isArray(spokenOrAlts) ? spokenOrAlts : [spokenOrAlts]).filter(Boolean);
   const norm = (s: string) =>
     s
       .toLowerCase()
       .replace(/[^a-z0-9\s']/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-  const a = norm(spoken);
-  const b = norm(expected);
-  if (!a || !b) return { match: false, similarity: 0 };
-  if (a === b || a.includes(b) || b.includes(a)) return { match: true, similarity: 1 };
 
-  const wordsA = a.split(' ');
+  const b = norm(expected);
+  if (!b || candidates.length === 0) return { match: false, similarity: 0, bestSpoken: candidates[0] || '' };
   const wordsB = b.split(' ');
-  let matchedWords = 0;
-  for (const wb of wordsB) {
-    if (wordsA.some((wa) => wa === wb || levenshtein(wa, wb) <= 1)) {
-      matchedWords++;
+
+  let bestSim = 0;
+  let bestSpoken = candidates[0];
+
+  for (const raw of candidates) {
+    const a = norm(raw);
+    if (!a) continue;
+    if (a === b || a.includes(b) || b.includes(a)) {
+      return { match: true, similarity: 1, bestSpoken: raw };
+    }
+    const wordsA = a.split(' ');
+    let matchedWords = 0;
+    for (const wb of wordsB) {
+      const tol = wb.length >= 6 ? 2 : 1;
+      if (wordsA.some((wa) => wa === wb || levenshtein(wa, wb) <= tol)) {
+        matchedWords++;
+      }
+    }
+    const sim = matchedWords / wordsB.length;
+    if (sim > bestSim) {
+      bestSim = sim;
+      bestSpoken = raw;
     }
   }
-  const sim = matchedWords / wordsB.length;
-  return { match: sim >= 0.72, similarity: sim };
+
+  return { match: bestSim >= 0.7, similarity: bestSim, bestSpoken };
 }
 
 function levenshtein(a: string, b: string): number {

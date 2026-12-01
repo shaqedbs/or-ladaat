@@ -25,6 +25,7 @@ import { getTopicById, getTopicsBySubject } from '../data/curriculum';
 import { getTodaysRiddle } from '../data/dailyRiddles';
 import { getPetStage } from '../data/shopItems';
 import {
+  DIAGNOSTIC_VERSION,
   getDefaultJourneyTopics,
   getDiagnosticTotalForSubject,
   getReviewTopicsForChild,
@@ -57,6 +58,8 @@ interface ChildHubProps {
   onOpenParent: () => void;
   onOpenWorldShop: () => void;
   onStartDiagnostic: () => void;
+  onStartReassessment: (sub: Subject) => void;
+  onDismissReassessment: (sub: Subject) => void;
   onStartDailyChallenge: () => void;
   onStartJourneyTopic: (topicId: string) => void;
   onStartFreeTopic: (topicId: string) => void;
@@ -81,6 +84,8 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   onOpenParent,
   onOpenWorldShop,
   onStartDiagnostic,
+  onStartReassessment,
+  onDismissReassessment,
   onStartDailyChallenge,
   onStartJourneyTopic,
   onStartFreeTopic,
@@ -98,8 +103,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const childSubjects = getChildSubjects(child);
   const effectiveSubject: Subject = childSubjects.includes(subject) ? subject : childSubjects[0];
   const diag = child.diagnostics[effectiveSubject] || child.diagnostics.math;
-  const diagTotal =
-    effectiveSubject === 'math' && child.grade <= 1 ? 10 : getDiagnosticTotalForSubject(effectiveSubject);
+  const diagTotal = getDiagnosticTotalForSubject(effectiveSubject, child.grade);
+  const showReassessmentOffer =
+    diag.status === 'completed' &&
+    (diag.diagnosticVersion || 1) < DIAGNOSTIC_VERSION &&
+    (child.reassessmentDismissedVer?.[effectiveSubject] || 0) < DIAGNOSTIC_VERSION;
   const rank = getChildRank(child);
   const goalPct = Math.min(100, Math.round((child.todayExercises / Math.max(1, child.dailyGoalCount)) * 100));
   const today = todayIso();
@@ -255,6 +263,59 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 }}
               >
                 🎉 איזה כיף! תודה!
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* UPGRADED MULTI-TOPIC DIAGNOSTIC INVITATION (preserves 100% of coins, XP, heroes & world!) */}
+        {showReassessmentOffer && (
+          <section className="reassessment-offer-banner">
+            <div className="reassess-icon">🧭</div>
+            <div className="reassess-body">
+              <h3>
+                {isKindergarten
+                  ? `🌟 ${child.name}, יֵשׁ מִשְׂחַק הֶכֵּרוּת חָדָשׁ וְעוֹד יוֹתֵר מְדוּיָּק!`
+                  : `🎯 ${child.name}, הכנו לך מבחן מיפוי חדש ומקיף יותר ב${subjectLabel(effectiveSubject)}!`}
+              </h3>
+              <p>
+                {isKindergarten
+                  ? `הַמִּשְׂחָק בּוֹדֵק עוֹד אוֹתִיּוֹת וּמִלִּים כְּדֵי לְהַתְאִים לָךְ דְּרָגָה מְדוּיֶּקֶת! כָּל הַמַּטְבְּעוֹת (${child.coins} 🪙) וְהַגָּן שֶׁלָּךְ נִשְׁמָרִים בְּ-100%!`
+                  : g(
+                      child,
+                      `המבחן החדש (${diagTotal} שאלות) בודק הרבה יותר נושאים כדי להתאים לך במדויק את הרמה. כל המטבעות (${child.coins} 🪙), הנקודות, הגיבורים והמפקדה שלך נשמרים ב-100%!`,
+                      `המבחן החדש (${diagTotal} שאלות) בודק הרבה יותר נושאים כדי להתאים לך במדויק את הרמה. כל המטבעות (${child.coins} 🪙), הנקודות, הגיבורות והשמורה שלך נשמרים ב-100%!`
+                    )}
+              </p>
+            </div>
+            <div className="reassess-actions">
+              {isKindergarten && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() =>
+                    speakHebrew(
+                      `שלום תהילה! הכנו לך משחק היכרות חדש שבודק עוד אותיות ומספרים. כל המטבעות והגן שלך נשמרים! לחצי על הכפתור הירוק כדי להתחיל.`
+                    )
+                  }
+                >
+                  <Volume2 size={16} /> שִׁמְעִי
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onStartReassessment(effectiveSubject)}
+              >
+                <Compass size={16} />{' '}
+                {g(child, 'כן, בוא נבדוק את הרמה המדויקת!', 'כן, בואי נבדוק את הרמה המדויקת!')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => onDismissReassessment(effectiveSubject)}
+              >
+                אולי אחר כך
               </button>
             </div>
           </section>
@@ -715,12 +776,18 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   <p>
                     {diag.status === 'in-progress'
                       ? `ענית כבר על ${(diag.answers || []).length} מתוך ${diagTotal} שאלות — אפשר להמשיך בדיוק מאיפה שעצרנו.`
-                      : 'מבחן קצר וידידותי (~8 דקות) שמתחיל מהרמה שלך ובודק גם ידע קודם וגם אתגרים מתקדמים. תמיד אפשר ללחוץ "לא יודע/ת" בלי לחץ!'}
+                      : g(
+                          child,
+                          `מבחן מיפוי מקיף וידידותי (${diagTotal} שאלות) שבודק מגוון רחב של נושאים — ידע קודם וגם אתגרים מתקדמים. תמיד אפשר ללחוץ "לא יודע" בלי לחץ!`,
+                          `מבחן מיפוי מקיף וידידותי (${diagTotal} שאלות) שבודק מגוון רחב של נושאים — ידע קודם וגם אתגרים מתקדמים. תמיד אפשר ללחוץ "לא יודעת" בלי לחץ!`
+                        )}
                   </p>
                   <div className="hero-actions">
                     <button type="button" className="btn btn-light btn-lg" onClick={onStartDiagnostic}>
                       <Play size={18} />
-                      {diag.status === 'in-progress' ? 'המשך אבחון היכרות' : 'התחל אבחון היכרות (8 דק׳)'}
+                      {diag.status === 'in-progress'
+                        ? g(child, 'המשך מבחן מיפוי', 'המשיכי מבחן מיפוי')
+                        : g(child, `התחל מבחן מיפוי (${diagTotal} שאלות)`, `התחילי מבחן מיפוי (${diagTotal} שאלות)`)}
                     </button>
                   </div>
                 </div>
@@ -738,7 +805,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     )}
                   </div>
                 </div>
-                <button type="button" className="btn btn-soft btn-sm" onClick={onStartDiagnostic}>
+                <button type="button" className="btn btn-soft btn-sm" onClick={() => onStartReassessment(effectiveSubject)}>
                   אבחון מחדש
                 </button>
               </section>
@@ -752,17 +819,28 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 </div>
                 <h3>
                   {allJourneyMastered
-                    ? '🏆 מסלול אלופים — משימות אתגר והעשרה אינסופיות!'
+                    ? g(
+                        child,
+                        '🏆 מסלול אלופים — משימות אתגר והעשרה אינסופיות!',
+                        '🏆 מסלול אלופות — משימות אתגר והעשרה אינסופיות!'
+                      )
                     : `משימת בונוס יומית ב${subjectLabel(effectiveSubject)} (5 שאלות)`}
                 </h3>
                 <p className="muted-note">
                   {challengeAlreadyDone
-                    ? 'אלוף/ה! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!'
+                    ? g(
+                        child,
+                        'אלוף! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!',
+                        'אלופה! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!'
+                      )
                     : 'שאלות מגוונות שמחזקות את הידע שלך, מזכות במטבעות כפולים ומצמיחות את החבר שלך בעולם האישי!'}
                 </p>
                 <div className="hero-actions">
                   <button type="button" className="btn btn-primary btn-sm" onClick={onStartDailyChallenge}>
-                    <Zap size={16} /> {challengeAlreadyDone ? 'עוד סבב אתגר!' : 'צא לאתגר היום (×2 🪙)'}
+                    <Zap size={16} />{' '}
+                    {challengeAlreadyDone
+                      ? 'עוד סבב אתגר!'
+                      : g(child, 'צא לאתגר היום (×2 🪙)', 'צאי לאתגר היום (×2 🪙)')}
                   </button>
                 </div>
               </div>
@@ -809,11 +887,19 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   <h3>מתכוננים למבחן</h3>
                   <p>
                     {upcomingExam
-                      ? `קרוב: ${upcomingExam.title} (בעוד ${daysUntil(upcomingExam.examDateIso)} ימים)`
-                      : 'הזינו חומר, תאריך עברי/לועזי או רשימת מילים מהמורה — ונכין אתכם ב-100%!'}
+                      ? `${upcomingExam.createdBy === 'parent' ? '📝 מאבא ואמא: ' : 'קרוב: '}${upcomingExam.title} (${
+                          daysUntil(upcomingExam.examDateIso) > 0
+                            ? `בעוד ${daysUntil(upcomingExam.examDateIso)} ימים`
+                            : 'זמין לביצוע עכשיו!'
+                        })`
+                      : g(
+                          child,
+                          'הזן חומר, תאריך עברי או לועזי או רשימת מילים מהמורה — ונכין אותך ב-100%!',
+                          'הזיני חומר, תאריך עברי או לועזי או רשימת מילים מהמורה — ונכין אותך ב-100%!'
+                        )}
                   </p>
                 </div>
-                {upcomingExam && <span className="pill-accent">פעיל!</span>}
+                {upcomingExam && <span className="pill-accent">{upcomingExam.createdBy === 'parent' ? 'מבחן מההורים!' : 'פעיל!'}</span>}
               </button>
 
               <button type="button" className="mode-card games-mode-card" onClick={() => onOpenQuickGames()}>

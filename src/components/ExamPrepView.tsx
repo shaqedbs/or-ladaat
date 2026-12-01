@@ -24,8 +24,8 @@ import {
 } from '../engine/examPrep';
 import { analyzeExamSyllabusWithAI } from '../engine/gemini';
 import type { ChildProfile, CurriculumTopic, ExamPlan, Question, Subject } from '../types';
-import { daysUntil, formatHebrewDate, g, gradeLabel, subjectLabel } from '../utils/hebrew';
-import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
+import { daysUntil, formatHebrewDate, g, gradeLabel, resolveGenderedHebrew, subjectLabel } from '../utils/hebrew';
+import { formatHebrewCalendarDate, getDefaultSchoolYearStartYear, getNextValidExamDateIso } from '../utils/hebrewCalendar';
 import { speakEnglish } from '../utils/sound';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -35,6 +35,7 @@ interface ExamPrepViewProps {
   child: ChildProfile;
   subject: Subject;
   exams: ExamPlan[];
+  schoolYearStartYear?: number;
   englishAccent: 'en-US' | 'en-GB';
   geminiApiKey: string;
   onSaveExam: (exam: ExamPlan) => void;
@@ -46,15 +47,11 @@ interface ExamPrepViewProps {
   onSwitchChild: () => void;
 }
 
-function defaultFutureDateIso(daysAhead = 5): string {
-  const d = new Date(Date.now() + daysAhead * 86400000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   child,
   subject,
   exams,
+  schoolYearStartYear = getDefaultSchoolYearStartYear(),
   englishAccent,
   geminiApiKey,
   onSaveExam,
@@ -71,10 +68,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
 
   const [selectedExamId, setSelectedExamId] = useState<string | null>(myExams[0]?.id || null);
   const [creating, setCreating] = useState(myExams.length === 0);
+  const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
 
   // Form state for new exam
   const [title, setTitle] = useState('');
-  const [examDate, setExamDate] = useState(defaultFutureDateIso(5));
+  const [examKind, setExamKind] = useState<'school' | 'independent-summer'>('school');
+  const [questionCount, setQuestionCount] = useState<number>(12);
+  const [difficultyMode, setDifficultyMode] = useState<'adaptive' | 'grade' | 'challenge'>('adaptive');
+  const [examDate, setExamDate] = useState(() => getNextValidExamDateIso(schoolYearStartYear, false, 5));
   const [syllabus, setSyllabus] = useState('');
   const [customVocabRaw, setCustomVocabRaw] = useState('');
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
@@ -112,9 +113,21 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
     if (matched.length > 0) {
       setSelectedTopics(matched);
       const names = matched.map((id) => getTopicById(id)?.title).filter(Boolean).join(' · ');
-      setAiStatus(`✅ זוהו בדיוק ${matched.length} נושאים מתאימים: ${names}. בדקו ואשרו למטה (אפשר להוסיף או להסיר בלחיצה)!`);
+      setAiStatus(
+        g(
+          child,
+          `✅ זוהו בדיוק ${matched.length} נושאים מתאימים: ${names}. בדוק ואשר למטה (אפשר להוסיף או להסיר בלחיצה)!`,
+          `✅ זוהו בדיוק ${matched.length} נושאים מתאימים: ${names}. בדקי ואשרי למטה (אפשר להוסיף או להסיר בלחיצה)!`
+        )
+      );
     } else {
-      setAiStatus('לא זוהה שם נושא מדויק בטקסט — סמנו למטה בדיוק את הנושאים שבמבחן (או הדביקו רשימת מילים מהמורה באנגלית).');
+      setAiStatus(
+        g(
+          child,
+          'לא זוהה שם נושא מדויק בטקסט — סמן למטה בדיוק את הנושאים שבמבחן (או הדבק רשימת מילים מהמורה באנגלית).',
+          'לא זוהה שם נושא מדויק בטקסט — סמני למטה בדיוק את הנושאים שבמבחן (או הדביקי רשימת מילים מהמורה באנגלית).'
+        )
+      );
     }
   };
 
@@ -133,7 +146,9 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         setSelectedTopics(res.matchedTopicIds);
       }
       setAiCustomQs(res.customQuestions);
-      setAiStatus(`✨ מעולה! ${res.studyTipHe} (נוצרו גם ${res.customQuestions.length} שאלות מותאמות במיוחד לחומר שלך!)`);
+      setAiStatus(
+        `✨ מעולה! ${resolveGenderedHebrew(res.studyTipHe, child)} (נוצרו גם ${res.customQuestions.length} שאלות מותאמות במיוחד לחומר שלך!)`
+      );
     } catch (e) {
       setAiStatus(e instanceof Error ? e.message : 'שגיאה בניתוח AI — אפשר להשתמש בזיהוי החכם המובנה.');
     } finally {
@@ -149,7 +164,13 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         : matchTopicsFromSyllabus(subject, syllabus, child.grade);
 
     if (autoTopics.length === 0 && parsedVocab.length === 0 && aiCustomQs.length === 0) {
-      setFormWarn('כדי שהמבחן יתרגל בדיוק את החומר הנכון (בלי נושאים לא קשורים), סמנו לפחות נושא אחד מהרשימה למטה או הדביקו מילים מהמורה!');
+      setFormWarn(
+        g(
+          child,
+          'כדי שהמבחן יתרגל בדיוק את החומר הנכון (בלי נושאים לא קשורים), סמן לפחות נושא אחד מהרשימה למטה או הדבק מילים מהמורה!',
+          'כדי שהמבחן יתרגל בדיוק את החומר הנכון (בלי נושאים לא קשורים), סמני לפחות נושא אחד מהרשימה למטה או הדביקי מילים מהמורה!'
+        )
+      );
       return;
     }
 
@@ -158,6 +179,9 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
       subject,
       title: title || `מבחן ב${subjectLabel(subject)}`,
       examDateIso: examDate,
+      examKind,
+      questionCount,
+      difficultyMode,
       syllabusText: syllabus,
       topicIds: autoTopics,
       customVocabWords: parsedVocab,
@@ -212,10 +236,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                   onClick={() => {
                     setSelectedExamId(ex.id);
                     setShowFlashcards(false);
+                    setExpandedReviewId(null);
                   }}
                 >
-                  <span>{ex.title}</span>
-                  <small>{left > 0 ? `עוד ${left} ימים` : left === 0 ? 'היום!' : 'עבר'}</small>
+                  <span>
+                    {ex.examKind === 'independent-summer' ? '☀️ ' : ''}
+                    {ex.title}
+                  </span>
+                  <small>{left > 0 ? `עוד ${left} ימים` : left === 0 ? 'היום!' : 'זמין לביצוע'}</small>
                 </button>
               );
             })}
@@ -233,22 +261,80 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
               )}
             </h2>
             <p className="muted-note">
-              כתבו מה החומר למבחן, בחרו תאריך (עברי או לועזי) ואשרו את הנושאים — האפליקציה תתרגל <strong>רק</strong> את החומר שבחרתם!
+              {g(
+                child,
+                'בחר סוג מבחן (שנת הלימודים או מבחן עצמאי לחופשת הקיץ), בחר תאריך ואשר את הנושאים — האפליקציה תכין אותך ותבדוק את התשובות עם ציון והסבר מפורט!',
+                'בחרי סוג מבחן (שנת הלימודים או מבחן עצמאי לחופשת הקיץ), בחרי תאריך ואשרי את הנושאים — האפליקציה תכין אותך ותבדוק את התשובות עם ציון והסבר מפורט!'
+              )}
             </p>
 
-            <div className="form-grid-2">
-              <label className="field-label">
-                שם המבחן
-                <input
-                  type="text"
-                  className="text-input"
-                  placeholder={subject === 'math' ? 'למשל: מבחן בשברים וזוויות' : 'למשל: מבחן מילים ו-Past Simple'}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </label>
+            {/* School Year vs Summer/Independent Exam Switch */}
+            <div className="exam-kind-switch">
+              <button
+                type="button"
+                className={`seg-btn ${examKind === 'school' ? 'active' : ''}`}
+                onClick={() => setExamKind('school')}
+              >
+                🏫 מבחן בית ספר (שנת הלימודים 1.9 – 30.6)
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${examKind === 'independent-summer' ? 'active' : ''}`}
+                onClick={() => setExamKind('independent-summer')}
+              >
+                ☀️ מבחן עצמאי / חזרה לחופשת הקיץ
+              </button>
+            </div>
 
-              <HebrewDateInput valueIso={examDate} onChangeIso={setExamDate} label="תאריך המבחן (עברי / לועזי)" />
+            <div className="form-grid-2">
+              <div className="games-stack" style={{ gap: 12 }}>
+                <label className="field-label">
+                  שם המבחן
+                  <input
+                    type="text"
+                    className="text-input"
+                    placeholder={subject === 'math' ? 'למשל: מבחן בשברים וזוויות' : 'למשל: מבחן מילים ו-Past Simple'}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </label>
+
+                <div className="form-grid-2">
+                  <label className="field-label">
+                    כמות שאלות במבחן
+                    <select
+                      className="text-input"
+                      value={questionCount}
+                      onChange={(e) => setQuestionCount(Number(e.target.value))}
+                    >
+                      <option value={8}>8 שאלות (קצר)</option>
+                      <option value={12}>12 שאלות (מומלץ)</option>
+                      <option value={16}>16 שאלות (מקיף)</option>
+                      <option value={20}>20 שאלות (מלא)</option>
+                    </select>
+                  </label>
+                  <label className="field-label">
+                    רמת המבחן
+                    <select
+                      className="text-input"
+                      value={difficultyMode}
+                      onChange={(e) => setDifficultyMode(e.target.value as 'adaptive' | 'grade' | 'challenge')}
+                    >
+                      <option value="adaptive">מותאם לרמה שלי (מומלץ)</option>
+                      <option value="grade">רמת הכיתה בדיוק</option>
+                      <option value="challenge">רמת אתגר והעשרה</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <HebrewDateInput
+                valueIso={examDate}
+                onChangeIso={setExamDate}
+                schoolYearStartYear={schoolYearStartYear}
+                allowSummer={examKind === 'independent-summer'}
+                label="תאריך המבחן (לוח עברי / לועזי)"
+              />
             </div>
 
             <label className="field-label">
@@ -401,9 +487,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                 <button
                   type="button"
                   className="btn btn-light btn-lg"
-                  onClick={() => onStartMockExam(activeExam, buildMockExamQuestions(activeExam, child.grade, 12))}
+                  onClick={() => onStartMockExam(activeExam, buildMockExamQuestions(activeExam, child))}
                 >
-                  <ClipboardCheck size={19} /> בצע מבחן דמה מלא (12 שאלות)
+                  <ClipboardCheck size={19} />{' '}
+                  {g(
+                    child,
+                    `בצע מבחן מוערך מלא (${activeExam.questionCount || 12} שאלות + ציון ומשוב)`,
+                    `בצעי מבחן מוערך מלא (${activeExam.questionCount || 12} שאלות + ציון ומשוב)`
+                  )}
                 </button>
                 {activeExam.topicIds.length > 0 && (
                   <button
@@ -423,7 +514,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                 <div className="section-intro-row">
                   <div>
                     <h3>📝 מילות המבחן מהמורה ({activeCustomWords.length} מילים)</h3>
-                    <p className="muted-note">כרטיסיות הקראה איטית + תרגול והכתבה קולית רק על המילים שלכם!</p>
+                    <p className="muted-note">כרטיסיות הקראה איטית + תרגול והכתבה קולית רק על המילים שלך!</p>
                   </div>
                   <div className="hero-actions">
                     <button
@@ -492,7 +583,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                         type="button"
                         className="vocab-preview-chip clickable"
                         onClick={() => speakEnglish(w.en, englishAccent, true)}
-                        title="לחצו לשמיעה איטית"
+                        title="שמיעה איטית"
                       >
                         🔊 <strong dir="ltr">{w.en}</strong>
                         {w.he ? ` — ${w.he}` : ''}
@@ -561,11 +652,9 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                         <button
                           type="button"
                           className="btn btn-accent btn-sm"
-                          onClick={() =>
-                            onStartMockExam(activeExam, buildMockExamQuestions(activeExam, child.grade, 12))
-                          }
+                          onClick={() => onStartMockExam(activeExam, buildMockExamQuestions(activeExam, child))}
                         >
-                          התחל מבחן דמה
+                          {g(child, 'התחל מבחן מוערך', 'התחילי מבחן מוערך')}
                         </button>
                       ) : (
                         <button
@@ -573,7 +662,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                           className="btn btn-primary btn-sm"
                           onClick={() => onStartExamPractice(activeExam, day.topicIds, day.dayIndex)}
                         >
-                          התחל אימון היום
+                          {g(child, 'התחל אימון היום', 'התחילי אימון היום')}
                         </button>
                       )}
                     </div>
@@ -582,37 +671,98 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
               </div>
             </section>
 
-            {/* Past Mock Exam Results + Targeted Mistake Retry */}
+            {/* Past Graded Exam Results + Detailed Mistake-by-Mistake Solution Review */}
             {activeExam.mockResults.length > 0 && (
               <section className="card-panel">
-                <h3>📊 תוצאות מבחני הדמה וחזרה על טעויות</h3>
+                <h3>📊 ציוני המבחנים ומשוב מפורט על שגיאות</h3>
                 <div className="mock-results-list">
-                  {[...activeExam.mockResults].reverse().map((res) => (
-                    <div key={res.id} className="mock-result-row">
-                      <div>
-                        <strong>ציון: {res.scorePercent}%</strong> ({res.correctCount} מתוך {res.totalQuestions})
-                        <div className="muted-note">
-                          {new Date(res.takenAt).toLocaleDateString('he-IL', {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                  {[...activeExam.mockResults].reverse().map((res) => {
+                    const wrongDetails = (res.detailedAnswers || []).filter((it) => it.outcome !== 'correct');
+                    const hasSolutions = wrongDetails.length > 0 || res.missedQuestions.length > 0;
+                    const isOpen = expandedReviewId === res.id;
+                    return (
+                      <div key={res.id} className="mock-result-block">
+                        <div className="mock-result-row">
+                          <div>
+                            <strong>ציון: {res.scorePercent} / 100</strong> ({res.correctCount} מתוך {res.totalQuestions})
+                            <div className="muted-note">
+                              {new Date(res.takenAt).toLocaleDateString('he-IL', {
+                                day: 'numeric',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </div>
+                          <div className="chip-row">
+                            {hasSolutions ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-soft btn-sm"
+                                  onClick={() => setExpandedReviewId(isOpen ? null : res.id)}
+                                >
+                                  {isOpen ? 'הסתר משוב ופתרונות' : '📝 הצג פתרונות לטעויות'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-accent btn-sm"
+                                  onClick={() => onRetryMissed(activeExam, res.missedQuestions)}
+                                >
+                                  <RefreshCw size={15} /> חזרה על {res.missedQuestions.length} טעויות
+                                </button>
+                              </>
+                            ) : (
+                              <span className="done-chip">🏆 מושלם 100%!</span>
+                            )}
+                          </div>
                         </div>
+
+                        {isOpen && hasSolutions && (
+                          <div className="exam-review-list compact">
+                            {(wrongDetails.length > 0
+                              ? wrongDetails
+                              : res.missedQuestions.map((q) => ({
+                                  question: q,
+                                  userAnswer: '—',
+                                  outcome: 'wrong' as const,
+                                }))
+                            ).map((item, idx) => (
+                              <div key={`${item.question.id}-${idx}`} className="exam-review-item">
+                                <div className="exam-review-q">
+                                  <span className="exam-review-num">טעות {idx + 1}</span>
+                                  <strong>{resolveGenderedHebrew(item.question.promptHe, child)}</strong>
+                                  {item.question.stimulus && (
+                                    <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
+                                      {resolveGenderedHebrew(item.question.stimulus, child)}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="exam-review-compare">
+                                  <div className="review-ans wrong">
+                                    <span>❌ מה ענית:</span>
+                                    <strong dir="auto">{item.userAnswer || '—'}</strong>
+                                  </div>
+                                  <div className="review-ans correct">
+                                    <span>✅ התשובה הנכונה:</span>
+                                    <strong dir="auto">{item.question.correctAnswer}</strong>
+                                  </div>
+                                </div>
+                                <div className="exam-review-steps">
+                                  <strong>💡 הדרך הנכונה לפתרון:</strong>
+                                  <ol>
+                                    {(item.question.explanationSteps || []).map((st, sIdx) => (
+                                      <li key={sIdx}>{resolveGenderedHebrew(st, child)}</li>
+                                    ))}
+                                  </ol>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      {res.missedQuestions.length > 0 ? (
-                        <button
-                          type="button"
-                          className="btn btn-accent btn-sm"
-                          onClick={() => onRetryMissed(activeExam, res.missedQuestions)}
-                        >
-                          <RefreshCw size={15} /> חזרה על {res.missedQuestions.length} טעויות
-                        </button>
-                      ) : (
-                        <span className="done-chip">🏆 מושלם 100%!</span>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}

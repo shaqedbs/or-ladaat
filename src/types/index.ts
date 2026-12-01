@@ -129,12 +129,16 @@ export interface DiagnosticAnswerRecord {
 export interface DiagnosticState {
   subject: Subject;
   status: 'not-started' | 'in-progress' | 'completed';
+  /** Version 2 = comprehensive multi-topic diagnostic (v2.3.0+) */
+  diagnosticVersion?: number;
   currentEstGrade: number;
   strandEstimates: Record<string, number>;
   answers: DiagnosticAnswerRecord[];
   recommendedTopicIds: string[];
   strengths: string[];
   areasToGrow: string[];
+  /** Topic-level breakdown map: topicId -> { title, correct, total } */
+  topicBreakdown?: Record<string, { title: string; correct: number; total: number }>;
   completedAt?: number;
   updatedAt: number;
 }
@@ -148,6 +152,12 @@ export interface ExamStudyDay {
   completed: boolean;
 }
 
+export interface ExamQuestionReviewItem {
+  question: Question;
+  userAnswer: string;
+  outcome: 'correct' | 'wrong' | 'dont-know';
+}
+
 export interface MockExamResult {
   id: string;
   takenAt: number;
@@ -156,6 +166,8 @@ export interface MockExamResult {
   correctCount: number;
   missedTopicIds: string[];
   missedQuestions: Question[];
+  /** Full per-question breakdown (user answer vs correct answer & explanation steps!) */
+  detailedAnswers?: ExamQuestionReviewItem[];
 }
 
 export interface CustomVocabWord {
@@ -170,6 +182,12 @@ export interface ExamPlan {
   title: string;
   examDateIso: string;
   examDateHebrew?: string;
+  /** 'school' = restricted to school year (Sep 1 – Jun 30, no Shabbat/holidays); 'independent-summer' = allowed anytime incl. summer! */
+  examKind?: 'school' | 'independent-summer';
+  /** Number of auto-generated questions for the graded exam (default 12) */
+  questionCount?: number;
+  /** Auto-grading level adjustment: adaptive (child's diagnosed level), grade, or challenge */
+  difficultyMode?: 'adaptive' | 'grade' | 'challenge';
   syllabusText: string;
   topicIds: string[];
   /** Custom teacher word list for English exams (exact words pasted by parent/child!) */
@@ -196,7 +214,14 @@ export interface PracticeSessionLog {
   timestamp: number;
 }
 
-export type WorldSceneId = 'israel-day' | 'jerusalem-night' | 'space-station' | 'kinneret-sunset';
+export type WorldSceneId =
+  | 'israel-day'
+  | 'jerusalem-night'
+  | 'space-station'
+  | 'kinneret-sunset'
+  | 'inventor-lab'
+  | 'starlight-conservatory'
+  | 'kinder-palace';
 export type WorldEffectId = 'none' | 'fireworks' | 'rainbow' | 'snow' | 'stars';
 
 export interface PetCompanion {
@@ -249,6 +274,8 @@ export interface ChildProfile {
   worldHighScore?: number;
   /** Last date (YYYY-MM-DD) the child claimed the daily mini-game coin bonus */
   worldMiniGameDateIso?: string | null;
+  /** Dismissed version of the optional upgraded diagnostic prompt per subject */
+  reassessmentDismissedVer?: Partial<Record<Subject, number>>;
   pet?: PetCompanion;
   parentNotes?: ParentNoteGift[];
   dailyRiddleDoneDate?: string | null;
@@ -285,6 +312,8 @@ export interface AppSettings {
   englishVoiceName?: string;
   hebrewVoiceName?: string;
   speechMicEnabled: boolean;
+  /** Start Gregorian year of active Israeli school year (e.g. 2026 => Sep 1, 2026 – Jun 30, 2027) */
+  schoolYearStartYear?: number;
   geminiApiKey: string;
   sync: CloudSyncConfig;
   updatedAt: number;

@@ -107,7 +107,7 @@ ${JSON.stringify(catalog)}
   return {
     matchedTopicIds,
     customQuestions,
-    studyTipHe: parsed.studyTipHe || 'תרגול קצר ורגוע בכל יום יביא אותך מוכן/ה בביטחון למבחן!',
+    studyTipHe: parsed.studyTipHe || 'תרגול קצר ורגוע בכל יום יביא להצלחה גדולה ובטוחה במבחן!',
   };
 }
 

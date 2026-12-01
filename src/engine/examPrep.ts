@@ -1,9 +1,9 @@
 import { getTopicsBySubject } from '../data/curriculum';
 import { ENGLISH_VOCAB_LIST, generateCustomVocabQuestion } from '../data/englishBank';
 import { generateQuestionForTopic } from './diagnostic';
-import type { ChildId, CustomVocabWord, ExamPlan, ExamStudyDay, GradeLevel, Question, Subject } from '../types';
+import type { ChildId, ChildProfile, CustomVocabWord, ExamPlan, ExamStudyDay, GradeLevel, Question, Subject } from '../types';
 import { daysUntil } from '../utils/hebrew';
-import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
+import { formatHebrewCalendarDate, getExamDateBlockReason } from '../utils/hebrewCalendar';
 
 /**
  * Rich Hebrew & English concept synonyms per curriculum topic so free-text exam
@@ -258,24 +258,36 @@ export function parseTeacherVocabList(rawText: string): CustomVocabWord[] {
   return result.slice(0, 60);
 }
 
-/** Build a calm, structured day-by-day study schedule leading right up to examDateIso */
-export function buildStudySchedule(topicIds: string[], examDateIso: string): ExamStudyDay[] {
+/** Build a calm, structured day-by-day study schedule leading right up to examDateIso (skipping Shabbat & holidays!) */
+export function buildStudySchedule(
+  topicIds: string[],
+  examDateIso: string,
+  allowSummer = false
+): ExamStudyDay[] {
   const safeTopics = topicIds.length ? topicIds : [];
-  const remainingDays = Math.max(1, Math.min(10, daysUntil(examDateIso)));
-  const days: ExamStudyDay[] = [];
+  const rawRemaining = Math.max(1, Math.min(14, daysUntil(examDateIso)));
+  const validDates: string[] = [];
   const now = new Date();
-  now.setHours(0, 0, 0, 0);
+  now.setHours(12, 0, 0, 0);
 
-  const isoForOffset = (offset: number) => {
+  for (let offset = 0; offset <= rawRemaining + 6 && validDates.length < Math.min(8, rawRemaining); offset++) {
     const d = new Date(now.getTime() + offset * 86400000);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (iso > examDateIso && validDates.length > 0) break;
+    if (!getExamDateBlockReason(iso, allowSummer)) {
+      validDates.push(iso);
+    }
+  }
+  if (validDates.length === 0) {
+    validDates.push(examDateIso);
+  }
 
-  if (remainingDays === 1) {
+  const days: ExamStudyDay[] = [];
+  if (validDates.length === 1) {
     days.push({
       dayIndex: 1,
-      dateIso: isoForOffset(0),
-      title: 'חזרה מרוכזת + דפי סיכום + מבחן דמה',
+      dateIso: validDates[0],
+      title: 'חזרה מרוכזת + דפי סיכום + מבחן מוערך',
       topicIds: safeTopics,
       activityType: 'mock-exam',
       completed: false,
@@ -283,7 +295,7 @@ export function buildStudySchedule(topicIds: string[], examDateIso: string): Exa
     return days;
   }
 
-  const practiceDaysCount = remainingDays - 1;
+  const practiceDaysCount = validDates.length - 1;
   for (let i = 0; i < practiceDaysCount; i++) {
     const chunk: string[] = [];
     for (let t = 0; t < safeTopics.length; t++) {
@@ -294,7 +306,7 @@ export function buildStudySchedule(topicIds: string[], examDateIso: string): Exa
     const assigned = chunk.length ? chunk : [safeTopics[i % Math.max(1, safeTopics.length)]].filter(Boolean);
     days.push({
       dayIndex: i + 1,
-      dateIso: isoForOffset(i),
+      dateIso: validDates[i],
       title: i === 0 ? 'היכרות עם דפי הסיכום ותרגול ראשון' : `אימון וחיזוק — יום ${i + 1}`,
       topicIds: assigned,
       activityType: i === 0 ? 'summary-and-practice' : 'focused-drill',
@@ -303,9 +315,9 @@ export function buildStudySchedule(topicIds: string[], examDateIso: string): Exa
   }
 
   days.push({
-    dayIndex: remainingDays,
-    dateIso: isoForOffset(remainingDays - 1),
-    title: 'מבחן דמה מלא + חיזוק נקודות אחרונות',
+    dayIndex: validDates.length,
+    dateIso: validDates[validDates.length - 1],
+    title: 'מבחן מסכם מלא + ציון ומשוב מפורט',
     topicIds: safeTopics,
     activityType: 'mock-exam',
     completed: false,
@@ -319,6 +331,9 @@ export function createExamPlan(params: {
   subject: Subject;
   title: string;
   examDateIso: string;
+  examKind?: 'school' | 'independent-summer';
+  questionCount?: number;
+  difficultyMode?: 'adaptive' | 'grade' | 'challenge';
   syllabusText: string;
   topicIds: string[];
   customVocabWords?: CustomVocabWord[];
@@ -326,18 +341,24 @@ export function createExamPlan(params: {
   customAiQuestions?: Question[];
 }): ExamPlan {
   const now = Date.now();
+  const examKind = params.examKind || 'school';
+  const subLabel =
+    params.subject === 'math' ? 'חשבון וגאומטריה' : params.subject === 'hebrew' ? 'קריאה וכתיבה' : 'אנגלית';
   return {
     id: `exam_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     childId: params.childId,
     subject: params.subject,
-    title: params.title.trim() || `מבחן ב${params.subject === 'math' ? 'חשבון וגאומטריה' : 'אנגלית'}`,
+    title: params.title.trim() || `מבחן ב${subLabel}`,
     examDateIso: params.examDateIso,
     examDateHebrew: formatHebrewCalendarDate(params.examDateIso),
+    examKind,
+    questionCount: Math.max(6, Math.min(24, params.questionCount || 12)),
+    difficultyMode: params.difficultyMode || 'adaptive',
     syllabusText: params.syllabusText.trim(),
     topicIds: params.topicIds,
     customVocabWords: params.customVocabWords || [],
     createdBy: params.createdBy,
-    studyDays: buildStudySchedule(params.topicIds, params.examDateIso),
+    studyDays: buildStudySchedule(params.topicIds, params.examDateIso, examKind === 'independent-summer'),
     mockResults: [],
     customAiQuestions: params.customAiQuestions || [],
     createdAt: now,
@@ -359,32 +380,81 @@ export function buildCustomVocabDrillQuestions(
   return questions;
 }
 
-/** Generate a balanced Mock Exam strictly across selected topics, teacher word list, & AI questions (never pulls unrelated topics!) */
-export function buildMockExamQuestions(exam: ExamPlan, childGrade: GradeLevel, count = 12): Question[] {
+/**
+ * Generates an adaptive, level-matched graded Exam strictly across the chosen topics,
+ * teacher word list, & AI questions — prioritizing weaker topics in the child's mastery
+ * while guaranteeing variety and zero unrelated material!
+ */
+export function buildMockExamQuestions(
+  exam: ExamPlan,
+  childOrGrade: ChildProfile | GradeLevel,
+  overrideCount?: number
+): Question[] {
+  const count = overrideCount || exam.questionCount || 12;
+  const child = typeof childOrGrade === 'number' ? null : childOrGrade;
+  const baseGrade: GradeLevel = child ? child.grade : (childOrGrade as GradeLevel);
+
+  // Adaptive level calibration based on diagnosed level & exam difficultyMode
+  let effectiveGrade: GradeLevel = baseGrade;
+  if (exam.difficultyMode === 'challenge') {
+    effectiveGrade = Math.min(7, baseGrade + 1) as GradeLevel;
+  } else if (child && exam.difficultyMode !== 'grade') {
+    const diag = child.diagnostics?.[exam.subject];
+    if (diag?.status === 'completed' && typeof diag.currentEstGrade === 'number') {
+      const est = Math.round(diag.currentEstGrade);
+      effectiveGrade = Math.max(
+        exam.subject === 'hebrew' || baseGrade <= 1 ? 0 : 2,
+        Math.min(7, est)
+      ) as GradeLevel;
+    }
+  }
+
   const questions: Question[] = [];
+  const seenPrompts = new Set<string>();
+
+  const pushUnique = (q: Question): boolean => {
+    const key = `${q.promptHe}|${q.stimulus || ''}|${q.correctAnswer}`;
+    if (seenPrompts.has(key)) return false;
+    seenPrompts.add(key);
+    questions.push(q);
+    return true;
+  };
+
   if (exam.customAiQuestions && exam.customAiQuestions.length > 0) {
-    questions.push(...exam.customAiQuestions.slice(0, Math.min(5, exam.customAiQuestions.length)));
+    for (const q of exam.customAiQuestions.slice(0, Math.min(5, exam.customAiQuestions.length))) {
+      pushUnique(q);
+    }
   }
 
   const customWords = exam.customVocabWords || [];
-  const topics = exam.topicIds || [];
+  const rawTopics = exam.topicIds || [];
 
-  // If exam has ONLY custom teacher words (and no extra grammar topics), generate 100% from those exact words!
-  if (customWords.length > 0 && topics.length === 0) {
-    while (questions.length < count) {
-      questions.push(generateCustomVocabQuestion(customWords, childGrade, ENGLISH_VOCAB_LIST));
+  // Sort selected topics so weaker topics (from child mastery) appear slightly earlier & get reinforced!
+  const weightedTopics = child
+    ? [...rawTopics].sort((a, b) => (child.mastery?.[a]?.score ?? 50) - (child.mastery?.[b]?.score ?? 50))
+    : rawTopics;
+
+  if (customWords.length > 0 && weightedTopics.length === 0) {
+    let tries = 0;
+    while (questions.length < count && tries < count * 5) {
+      tries++;
+      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
+      if (!pushUnique(q) && tries > count * 2) questions.push(q);
     }
     return questions;
   }
 
-  // Mix custom teacher words + selected topics cleanly
   let i = 0;
-  while (questions.length < count) {
-    if (customWords.length > 0 && (i % 2 === 0 || topics.length === 0)) {
-      questions.push(generateCustomVocabQuestion(customWords, childGrade, ENGLISH_VOCAB_LIST));
-    } else if (topics.length > 0) {
-      const tid = topics[i % topics.length];
-      questions.push(generateQuestionForTopic(tid, childGrade));
+  let guard = 0;
+  while (questions.length < count && guard < count * 6) {
+    guard++;
+    if (customWords.length > 0 && (i % 2 === 0 || weightedTopics.length === 0)) {
+      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
+      if (!pushUnique(q) && guard > count * 3) questions.push(q);
+    } else if (weightedTopics.length > 0) {
+      const tid = weightedTopics[i % weightedTopics.length];
+      const q = generateQuestionForTopic(tid, effectiveGrade);
+      if (!pushUnique(q) && guard > count * 3) questions.push(q);
     } else {
       break;
     }

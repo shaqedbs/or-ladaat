@@ -20,16 +20,20 @@ import {
 import {
   BADGE_DEFS,
   BASE_STATIONS,
+  getAvatarsForChild,
+  getBadgeForChild,
   getChildAgeTier,
+  getItemSpeechForChild,
+  getPetCheers,
   getPetStage,
+  getScenesForChild,
+  getWorldItemsForChild,
   getWorldRank,
   PET_CATALOG,
-  SHOP_AVATARS,
   SHOP_FRAMES,
   SHOP_THEMES,
   WORLD_EFFECTS,
   WORLD_ITEMS,
-  WORLD_SCENES,
 } from '../data/shopItems';
 import type { ChildProfile, PetCompanion, ThemeId, WorldEffectId, WorldSceneId } from '../types';
 import { g, todayIso } from '../utils/hebrew';
@@ -112,30 +116,26 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   const targetSeqRef = useRef(1);
   const scoreRef = useRef(0);
 
-  // Pick smart age-appropriate default scene even for migrated cloud saves!
-  const defaultSceneForChild: WorldSceneId = isSenior
-    ? 'space-station'
-    : isKinder
-      ? 'israel-day'
-      : 'kinneret-sunset';
+  // Strictly gender- & age-tailored worlds for THIS child!
+  const childScenes = useMemo(() => getScenesForChild(child.id), [child.id]);
+  const defaultSceneForChild: WorldSceneId = childScenes[0]?.id || (isSenior ? 'space-station' : isKinder ? 'israel-day' : 'kinneret-sunset');
 
   const unlockedScenes: WorldSceneId[] = useMemo(() => {
-    const base: WorldSceneId[] = Array.isArray(child.unlockedScenes) ? child.unlockedScenes : ['israel-day'];
-    return Array.from(new Set([...base, defaultSceneForChild]));
-  }, [child.unlockedScenes, defaultSceneForChild]);
+    const allowedIds = new Set(childScenes.map((s) => s.id));
+    const base: WorldSceneId[] = Array.isArray(child.unlockedScenes)
+      ? child.unlockedScenes.filter((id) => allowedIds.has(id))
+      : [];
+    return Array.from(new Set([defaultSceneForChild, ...base]));
+  }, [child.unlockedScenes, childScenes, defaultSceneForChild]);
 
-  // If Hodaya migrated from v1/v2 with 'israel-day' and hasn't explicitly bought others, showcase her sanctuary!
   const activeScene: WorldSceneId = useMemo(() => {
     if (child.worldScene && unlockedScenes.includes(child.worldScene)) {
-      if (!isKinder && !isSenior && child.worldScene === 'israel-day' && unlockedScenes.length <= 2) {
-        return 'kinneret-sunset';
-      }
       return child.worldScene;
     }
     return defaultSceneForChild;
-  }, [child.worldScene, unlockedScenes, isKinder, isSenior, defaultSceneForChild]);
+  }, [child.worldScene, unlockedScenes, defaultSceneForChild]);
 
-  const activeSceneDef = WORLD_SCENES.find((s) => s.id === activeScene) || WORLD_SCENES[0];
+  const activeSceneDef = childScenes.find((s) => s.id === activeScene) || childScenes[0];
   const activeEffect: WorldEffectId = child.worldEffect || 'none';
   const unlockedEffects: WorldEffectId[] = Array.isArray(child.unlockedEffects) ? child.unlockedEffects : ['none'];
   const baseStations = useMemo(() => child.baseStations || {}, [child.baseStations]);
@@ -416,7 +416,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     }
     const def = WORLD_ITEMS.find((w) => w.id === itemId);
     if (def && def.speechLines.length) {
-      const line = def.speechLines[Math.floor(Math.random() * def.speechLines.length)];
+      const line = getItemSpeechForChild(def, child);
       triggerBubble(itemId, `${def.name}: ${line}`, x, y, def.category === 'heroes' || def.category === 'space');
     }
   };
@@ -450,7 +450,8 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   };
 
   const playWithPet = () => {
-    const cheer = petInfo.def.cheers[Math.floor(Math.random() * petInfo.def.cheers.length)];
+    const cheers = getPetCheers(petInfo.def, child.gender);
+    const cheer = cheers[Math.floor(Math.random() * cheers.length)];
     onUpdateChild((c) => ({
       ...c,
       pet: {
@@ -610,10 +611,13 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     });
   };
 
-  const heroAvatars = SHOP_AVATARS.filter((a) => a.category === 'heroes');
-  const regularAvatars = SHOP_AVATARS.filter((a) => a.category !== 'heroes');
+  // STRICT PER-CHILD FILTERING — Each child ONLY sees their own gender & age heroes, avatars, and items!
+  const childAvatars = useMemo(() => getAvatarsForChild(child.id), [child.id]);
+  const heroAvatars = useMemo(() => childAvatars.filter((a) => a.category === 'heroes'), [childAvatars]);
+  const regularAvatars = useMemo(() => childAvatars.filter((a) => a.category !== 'heroes'), [childAvatars]);
+  const childWorldItems = useMemo(() => getWorldItemsForChild(child.id), [child.id]);
   const filteredWorldItems =
-    itemFilter === 'all' ? WORLD_ITEMS : WORLD_ITEMS.filter((it) => it.category === itemFilter);
+    itemFilter === 'all' ? childWorldItems : childWorldItems.filter((it) => it.category === itemFilter);
 
   const worldHeading = isSenior
     ? `🚀 מפקדת שליחי האור של ${child.name}`
@@ -701,7 +705,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             className={`btn btn-lg hud-play-btn ${gameActive ? 'btn-soft' : 'btn-accent'}`}
             onClick={gameActive ? () => finishMiniGame(scoreRef.current) : startMiniGame}
           >
-            <Gamepad2 size={20} /> {gameActive ? '⏹️ סיים משימה' : miniGameBtnLabel}
+            <Gamepad2 size={20} /> {gameActive ? g(child, '⏹️ סיים משימה', '⏹️ סיימי משחק') : miniGameBtnLabel}
           </button>
         </section>
 
@@ -711,7 +715,8 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             {isSenior ? '🚀 מפקדת הבסיס ומשימה' : isKinder ? '🦋 הַגָּן וּבוּעוֹת' : '🌿 השמורה והמשחק'}
           </button>
           <button type="button" className={`seg-btn ${tab === 'heroes' ? 'active' : ''}`} onClick={() => setTab('heroes')}>
-            <Shield size={16} /> גיבורי שליחי המצוות
+            <Shield size={16} />{' '}
+            {isSenior ? 'גיבורי שליחי המצוות' : isKinder ? 'חֲבֵרוֹת הַגָּן' : 'גיבורות שליחות האור'}
           </button>
           <button type="button" className={`seg-btn ${tab === 'avatars' ? 'active' : ''}`} onClick={() => setTab('avatars')}>
             <Sparkles size={16} /> אווטארים ומסגרות
@@ -832,10 +837,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       </div>
                       <div className="arcade-result-actions">
                         <button type="button" className="btn btn-primary" onClick={startMiniGame}>
-                          <Play size={16} /> שחק שוב!
+                          <Play size={16} /> {g(child, 'שחק שוב!', 'שחקי שוב!')}
                         </button>
                         <button type="button" className="btn btn-soft" onClick={() => setGameResult(null)}>
-                          חזרה לבסיס
+                          {isSenior ? 'חזרה לבסיס' : isKinder ? 'חֲזָרָה לַגָּן' : 'חזרה לשמורה'}
                         </button>
                       </div>
                     </div>
@@ -875,6 +880,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                   placedItems.map((p) => {
                     const def = WORLD_ITEMS.find((w) => w.id === p.itemId);
                     if (!def) return null;
+                    if (def.allowedChildren && !def.allowedChildren.includes(child.id)) return null;
                     const isDragging = draggingId === p.itemId;
                     const isBouncing = bouncingId === p.itemId;
                     return (
@@ -882,7 +888,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                         key={p.itemId}
                         className={`world-placed-item ${def.imageSrc ? 'has-hero-img hero-pedestal' : 'item-badge-node'} ${isDragging ? 'dragging' : ''} ${isBouncing ? 'bouncing' : ''}`}
                         style={{ left: `${p.x}%`, top: `${p.y}%` }}
-                        title={`${def.name} — לחצו או גררו!`}
+                        title={`${def.name} — ${g(child, 'לחץ או גרור!', 'לחצי או גררי!')}`}
                         onPointerDown={(e) => handleWorldItemPointerDown(e, p.itemId)}
                         onPointerUp={() => handleWorldItemPointerUp(p.itemId, p.x, p.y)}
                         onClick={(e) => e.stopPropagation()}
@@ -908,7 +914,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       e.stopPropagation();
                       playWithPet();
                     }}
-                    title={`שחקו עם ${pet.name}!`}
+                    title={g(child, `שחק עם ${pet.name}!`, `שחקי עם ${pet.name}!`)}
                   >
                     <span className="pet-actor-emoji">{petInfo.current.emoji}</span>
                     <span className="pet-actor-tag">{pet.name}</span>
@@ -936,7 +942,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                         ? 'גרור גיבורים ופריטים · לחץ על עמדה או הפעל משימת הגנה!'
                         : isKinder
                           ? '👆 לַחֲצִי עַל הַפַּרְפָּר אוֹ שַׂחֲקִי בּוּעוֹת!'
-                          : 'גררי חברים ופריטים · לחצי על עמדה או שחקי בציד גחליליות!'}
+                          : 'גררי חברות ופריטים · לחצי על עמדה או שחקי בציד גחליליות!'}
                     </span>
                   </div>
                 )}
@@ -952,7 +958,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                   </p>
                 </div>
                 <button type="button" className="btn btn-primary" onClick={startMiniGame} disabled={gameActive}>
-                  <Play size={16} /> {isKinder ? 'שַׂחֲקִי!' : 'התחל משחק!'}
+                  <Play size={16} /> {isKinder ? 'שַׂחֲקִי!' : g(child, 'התחל משחק!', 'התחילי משחק!')}
                 </button>
               </div>
             </section>
@@ -973,7 +979,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       ? 'כל עמדה שאתה בונה ומשדרג מופיעה על המפה, מעלה את דרגת המפקד ומחזקת אותך במשימת ההגנה!'
                       : isKinder
                         ? 'כָּל פִּינָּה שֶׁבּוֹנִים מוֹסִיפָה קֶסֶם וּבוּעוֹת לַגָּן!'
-                        : 'כל פינה שמשדרגים נבנית בשמורה, מעלה את העוצמה ונותנת בונוסים במשחק הגחליליות!'}
+                        : 'כל פינה שאת בונה ומשדרגת מופיעה בשמורה, מעלה את העוצמה ונותנת בונוסים במשחק הגחליליות!'}
                   </p>
                 </div>
               </div>
@@ -1025,7 +1031,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                           </>
                         ) : canAfford ? (
                           <>
-                            {curLvl === 0 ? '🔨 בנה' : `⬆️ שדרג לרמה ${nextLvl}`} · 🪙 {cost}
+                            {curLvl === 0
+                              ? g(child, '🔨 בנה', '🔨 בני')
+                              : g(child, `⬆️ שדרג לרמה ${nextLvl}`, `⬆️ שדרגי לרמה ${nextLvl}`)}{' '}
+                            · 🪙 {cost}
                           </>
                         ) : (
                           <>
@@ -1074,7 +1083,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
 
                 <div className="pet-actions-row">
                   <button type="button" className="btn btn-soft btn-sm" onClick={playWithPet}>
-                    <Heart size={15} /> {isSenior ? 'אימון משותף' : 'שחק ודבר'}
+                    <Heart size={15} /> {isSenior ? 'אימון משותף' : g(child, 'שחק ודבר', 'שחקי ודברי')}
                   </button>
                   <button
                     type="button"
@@ -1082,14 +1091,14 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                     disabled={child.coins < FEED_COST}
                     onClick={feedPet}
                   >
-                    🍎 {isSenior ? 'אנרגיה' : 'האכל'} (+25 XP · 🪙 {FEED_COST})
+                    🍎 {isSenior ? 'אנרגיה' : g(child, 'האכל', 'האכילי')} (+25 XP · 🪙 {FEED_COST})
                   </button>
                 </div>
 
                 {petFeedback && <div className="pet-feedback-note">{petFeedback}</div>}
 
                 <div className="pet-switch-strip">
-                  <span>החלף שותף:</span>
+                  <span>{g(child, 'החלף שותף:', 'החליפי חבר למסע:')}</span>
                   {PET_CATALOG.map((p) => (
                     <button
                       key={p.id}
@@ -1104,11 +1113,17 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                 </div>
               </div>
 
-              {/* HD ILLUSTRATED SCENES & MAGIC EFFECTS */}
+              {/* HD ILLUSTRATED SCENES & MAGIC EFFECTS (STRICTLY TAILORED PER CHILD!) */}
               <div className="card-panel scene-fx-card">
-                <h3>🖼️ עולמות ורקעים מאוירים (HD)</h3>
+                <h3>
+                  {isSenior
+                    ? '🖼️ מפקדות ובסיסים מאוירים (HD)'
+                    : isKinder
+                      ? '🌈 הַגַּנִּים הַקְּסוּמִים שֶׁל תְּהִילָּה'
+                      : '🖼️ שמורות ונופים מאוירים (HD)'}
+                </h3>
                 <div className="hd-scene-picker-grid">
-                  {WORLD_SCENES.map((sc) => {
+                  {childScenes.map((sc) => {
                     const owned = unlockedScenes.includes(sc.id);
                     const active = activeScene === sc.id;
                     const canAfford = child.coins >= sc.price;
@@ -1124,7 +1139,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                         <div className="hd-scene-thumb-meta">
                           <strong>{sc.emoji} {sc.name}</strong>
                           <span>
-                            {active ? '✓ פעיל' : owned ? 'בחר' : `🔒 🪙 ${sc.price}`}
+                            {active ? '✓ פעיל' : owned ? g(child, 'בחר', 'בחרי') : `🔒 🪙 ${sc.price}`}
                           </span>
                         </div>
                       </button>
@@ -1162,14 +1177,14 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             <section className="card-panel">
               <div className="section-intro-row" style={{ marginBottom: 12 }}>
                 <h3>
-                  {isSenior ? '🛡️ גיוס גיבורים וציוד למפקדה' : isKinder ? '🎁 חֲבֵרִים וְקִשּׁוּטִים לַגָּן' : '✨ חברים ופריטים לשמורה'}
+                  {isSenior ? '🛡️ גיוס גיבורים וציוד למפקדה' : isKinder ? '🎁 חֲבֵרוֹת וְקִשּׁוּטִים לַגָּן' : '✨ גיבורות ופריטים לשמורה'}
                 </h3>
                 <div className="chip-row">
                   {(
                     [
                       ['all', 'הכל'],
-                      ['heroes', '🛡️ גיבורים'],
-                      ['space', '🚀 חלל'],
+                      ['heroes', isSenior ? '🛡️ גיבורים' : isKinder ? '👑 חֲבֵרוֹת' : '🛡️ גיבורות'],
+                      ...(isKinder ? [] : ([['space', '🚀 כוכבים וחלל']] as const)),
                       ['israel', '🇮🇱 ארץ ישראל'],
                       ['nature', '🌿 טבע'],
                     ] as const
@@ -1210,11 +1225,11 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                         onClick={() => buyOrToggleWorldItem(item.id, item.price, item.defaultX, item.defaultY)}
                       >
                         {placed ? (
-                          'הוצא מהבמה'
+                          g(child, 'הוצא מהבמה', 'הוציאי מהבמה')
                         ) : owned ? (
-                          'הצב בבמה ✨'
+                          g(child, 'הצב בבמה ✨', 'הציבי בבמה ✨')
                         ) : canAfford ? (
-                          `קנה · 🪙 ${item.price}`
+                          `${g(child, 'קנה', 'קני')} · 🪙 ${item.price}`
                         ) : (
                           <>
                             <Lock size={14} /> 🪙 {item.price}
@@ -1229,14 +1244,23 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </div>
         )}
 
-        {/* TAB 2: TARYAG-SPIRIT ILLUSTRATED HEROES ("שליחי המצוות") */}
+        {/* TAB 2: GENDER- & AGE-TAILORED ILLUSTRATED HEROES */}
         {tab === 'heroes' && (
           <div className="games-stack">
             <section className="card-panel heroes-banner-card">
-              <h2>🛡️ נבחרת &ldquo;שליחי המצוות&rdquo; — גיבורי אור לדעת!</h2>
+              <h2>
+                {isSenior
+                  ? '🛡️ נבחרת "שליחי המצוות" — גיבורי אליאב!'
+                  : isKinder
+                    ? '👑 הַחֲבֵרוֹת הַקְּסוּמוֹת שֶׁל תְּהִילָּה!'
+                    : '🛡️ נבחרת "שליחות האור" — גיבורות הודיה!'}
+              </h2>
               <p className="muted-note">
-                צברו מטבעות מהתמדה בתרגילים, אתגרי היום ופיצוח חידות כדי לגייס את כל 6 גיבורי האור המאוירים — מהמתלמדים ועד{' '}
-                <strong>קפטן תרי״ג האגדי (600 מטבעות)</strong>!
+                {isSenior
+                  ? 'צבור מטבעות מתרגול, אתגרי היום ופיצוח חידות כדי לגייס את כל 6 גיבורי שליחי המצוות — מאביר השבת ועד קפטן תרי״ג האגדי!'
+                  : isKinder
+                    ? 'אִסְפִי כּוֹכָבִים וּמַטְבְּעוֹת כְּדֵי לְהַזְמִין אֶת כָּל 5 הַחֲבֵרוֹת הַחֲמוּדוֹת שֶׁל הַגָּן הַקָּסוּם!'
+                    : 'צברי מטבעות מהתמדה בתרגול, אתגרי היום ופיצוח חידות כדי לגייס את כל 6 גיבורות האור — משומרת החסד ועד מפקדת אור תרי״ג האגדית!'}
               </p>
               <div className="heroes-showcase-grid">
                 {heroAvatars.map((av) => {
@@ -1271,9 +1295,13 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                             <Check size={15} /> הדמות הפעילה שלך!
                           </>
                         ) : owned ? (
-                          'בחר כדמות שלי 🛡️'
+                          g(child, 'בחר כדמות שלי 🛡️', 'בחרי כדמות שלי ✨')
                         ) : canAfford ? (
-                          `גייס את הגיבור! · 🪙 ${av.price}`
+                          isSenior
+                            ? `גייס את הגיבור! · 🪙 ${av.price}`
+                            : isKinder
+                              ? `הַזְמִינִי חֲבֵרָה! · 🪙 ${av.price}`
+                              : `גייסי את הגיבורה! · 🪙 ${av.price}`
                         ) : (
                           <>
                             <Lock size={14} /> חסרים {av.price - child.coins} 🪙
@@ -1288,11 +1316,17 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </div>
         )}
 
-        {/* TAB 3: AVATARS & FRAMES */}
+        {/* TAB 3: EXCLUSIVE PER-CHILD AVATARS & FRAMES */}
         {tab === 'avatars' && (
           <div className="games-stack">
             <section className="card-panel">
-              <h3>דמויות ואווטארים (ממתחילים ועד אגדיים!)</h3>
+              <h3>
+                {isSenior
+                  ? `האווטארים של ${child.name} (ממתחילים ועד אגדיים!)`
+                  : isKinder
+                    ? `הַדְּמוּיוֹת הַחֲמוּדוֹת שֶׁל ${child.name}`
+                    : `האווטארים של ${child.name} (ממתחילות ועד אגדיות!)`}
+              </h3>
               <div className="shop-grid">
                 {regularAvatars.map((av) => {
                   const owned = (child.unlockedAvatars || []).includes(av.id);
@@ -1315,9 +1349,9 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                             <Check size={15} /> נבחר
                           </>
                         ) : owned ? (
-                          'בחר'
+                          g(child, 'בחר', 'בחרי')
                         ) : canAfford ? (
-                          `קנה · 🪙 ${av.price}`
+                          `${g(child, 'קנה', 'קני')} · 🪙 ${av.price}`
                         ) : (
                           <>
                             <Lock size={14} /> 🪙 {av.price}
@@ -1353,9 +1387,9 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                             <Check size={15} /> פעיל
                           </>
                         ) : owned ? (
-                          'הפעל'
+                          g(child, 'הפעל', 'הפעילי')
                         ) : canAfford ? (
-                          `קנה · 🪙 ${fr.price}`
+                          `${g(child, 'קנה', 'קני')} · 🪙 ${fr.price}`
                         ) : (
                           <>
                             <Lock size={14} /> 🪙 {fr.price}
@@ -1370,7 +1404,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </div>
         )}
 
-        {/* TAB 4: THEMES */}
+        {/* TAB 4: THEMES WITH 3 VISIBLE COLOR SWATCH CIRCLES */}
         {tab === 'themes' && (
           <section className="card-panel">
             <h3>ערכות צבעים ועיצוב לאפליקציה</h3>
@@ -1380,10 +1414,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                 const active = child.themeId === th.id;
                 const canAfford = child.coins >= th.price;
                 return (
-                  <div key={th.id} className={`shop-card ${active ? 'equipped' : ''}`}>
-                    <div className="theme-swatches">
+                  <div key={th.id} className={`shop-card theme-shop-card ${active ? 'equipped' : ''}`}>
+                    <div className="theme-swatches" aria-label={`גווני הערכה ${th.name}`}>
                       {th.previewColors.map((c, idx) => (
-                        <span key={idx} style={{ background: c }} />
+                        <span key={idx} className="swatch-dot" style={{ backgroundColor: c }} title={c} />
                       ))}
                     </div>
                     <h4>{th.name}</h4>
@@ -1399,9 +1433,9 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                           <Check size={15} /> ערכה פעילה
                         </>
                       ) : owned ? (
-                        'הפעל ערכה'
+                        g(child, 'הפעל ערכה', 'הפעילי ערכה')
                       ) : canAfford ? (
-                        `קנה · 🪙 ${th.price}`
+                        `${g(child, 'קנה', 'קני')} · 🪙 ${th.price}`
                       ) : (
                         <>
                           <Lock size={14} /> 🪙 {th.price}
@@ -1415,20 +1449,19 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </section>
         )}
 
-        {/* TAB 5: BADGES */}
+        {/* TAB 5: GENDER-SPECIFIC BADGES */}
         {tab === 'badges' && (
           <section className="card-panel">
-            <h3>
-              ארון המדליות של {child.name} ({g(child, 'הישגי התמדה וסקרנות', 'הישגי התמדה וסקרנות')})
-            </h3>
+            <h3>ארון המדליות של {child.name} (הישגי התמדה וסקרנות)</h3>
             <div className="badges-grid">
               {BADGE_DEFS.map((b) => {
                 const earned = (child.badges || []).includes(b.id);
+                const display = getBadgeForChild(b, child);
                 return (
                   <div key={b.id} className={`badge-card ${earned ? 'earned' : 'locked'}`}>
                     <div className="badge-icon">{b.icon}</div>
-                    <h4>{b.name}</h4>
-                    <p>{b.desc}</p>
+                    <h4>{display.name}</h4>
+                    <p>{display.desc}</p>
                     <span className="badge-status">{earned ? '✓ הושג!' : 'בדרך...'}</span>
                   </div>
                 );

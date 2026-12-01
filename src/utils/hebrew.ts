@@ -6,6 +6,46 @@ export function g(genderOrChild: Gender | ChildProfile, masc: string, fem: strin
   return gender === 'male' ? masc : fem;
 }
 
+/**
+ * Guarantees clean single-gender Hebrew addressing without slash forms (אלוף/ה, יודע/ת, אוהב/ת)
+ * whenever addressing a single child of known gender.
+ */
+export function resolveGenderedHebrew(text: string, genderOrChild: Gender | ChildProfile): string {
+  if (!text || !text.includes('/')) return text;
+  const isMale = (typeof genderOrChild === 'string' ? genderOrChild : genderOrChild.gender) === 'male';
+  return text
+    .replace(/אלוף\/ה/g, isMale ? 'אלוף' : 'אלופה')
+    .replace(/אלוף\/ת/g, isMale ? 'אלוף' : 'אלופת')
+    .replace(/יודע\/ת/g, isMale ? 'יודע' : 'יודעת')
+    .replace(/מוכן\/ה/g, isMale ? 'מוכן' : 'מוכנה')
+    .replace(/אוהב\/ת/g, isMale ? 'אוהב' : 'אוהבת')
+    .replace(/מרגיש\/ה/g, isMale ? 'מרגיש' : 'מרגישה')
+    .replace(/בטוח\/ה/g, isMale ? 'בטוח' : 'בטוחה')
+    .replace(/מתמיד\/ה/g, isMale ? 'מתמיד' : 'מתמידה')
+    .replace(/דובר\/ת/g, isMale ? 'דובר' : 'דוברת')
+    .replace(/שליח\/ת/g, isMale ? 'שליח' : 'שליחת')
+    .replace(/חכם\/ת/g, isMale ? 'חכם' : 'חכמת')
+    .replace(/את\/ה/g, isMale ? 'אתה' : 'את')
+    .replace(/חבר\/ה/g, isMale ? 'חבר' : 'חברה')
+    .replace(/מדהימ\/ה/g, isMale ? 'מדהים' : 'מדהימה')
+    .replace(/מתרגל\/ת/g, isMale ? 'מתרגל' : 'מתרגלת')
+    .replace(/בואי\/בוא/g, isMale ? 'בוא' : 'בואי')
+    .replace(/בוא\/י/g, isMale ? 'בוא' : 'בואי')
+    .replace(/עודכן\/ה/g, isMale ? 'עודכן' : 'עודכנה')
+    .replace(/לילד\/ה/g, isMale ? 'לילד' : 'לילדה')
+    .replace(/שמח\/ים/g, isMale ? 'שמח' : 'שמחה')
+    .replace(/מוכן\/ים/g, isMale ? 'מוכן' : 'מוכנה')
+    .replace(/עוזר\/ים/g, isMale ? 'עוזר' : 'עוזרת')
+    .replace(/מתרגש\/ים/g, isMale ? 'מתרגש' : 'מתרגשת');
+}
+
+export function getDefaultSchoolYearStart(): number {
+  const now = new Date();
+  // Israeli school year runs Sep 1 (month 8) to Jun 30 (month 5).
+  // In July–August (months 6–7), default to the upcoming September school year!
+  return now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+}
+
 export function gradeLabel(grade: GradeLevel | number): string {
   const rounded = Math.max(0, Math.min(7, Math.round(grade)));
   const map: Record<number, string> = {

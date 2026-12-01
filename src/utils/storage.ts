@@ -60,14 +60,11 @@ function createInitialProfile(
       : isEliav
         ? ['space-explorer', 'botanical-nature', 'sunshine-garden']
         : ['botanical-nature', 'space-explorer', 'sunshine-garden'],
-    unlockedAvatars: [
-      isEliav ? 'portrait-eliav' : isTehila ? 'portrait-tehila' : 'portrait-hodaya',
-      'owl',
-      'lion',
-      'deer',
-      'rocket',
-      'butterfly',
-    ],
+    unlockedAvatars: isEliav
+      ? ['portrait-eliav', 'lion', 'rocket']
+      : isTehila
+        ? ['portrait-tehila', 'butterfly', 'kinder-bunny']
+        : ['portrait-hodaya', 'deer', 'owl'],
     unlockedFrames: ['frame-classic'],
     unlockedWorldItems: isEliav
       ? ['world-telescope', 'world-olive']
@@ -91,15 +88,16 @@ function createInitialProfile(
           ],
     worldScene: isEliav ? 'space-station' : isTehila ? 'israel-day' : 'kinneret-sunset',
     unlockedScenes: isEliav
-      ? ['space-station', 'israel-day']
+      ? ['space-station']
       : isTehila
         ? ['israel-day']
-        : ['kinneret-sunset', 'israel-day'],
+        : ['kinneret-sunset'],
     worldEffect: 'none',
     unlockedEffects: ['none'],
     baseStations: {},
     worldHighScore: 0,
     worldMiniGameDateIso: null,
+    reassessmentDismissedVer: {},
     pet: {
       petId: isEliav ? 'lion-cub' : isTehila ? 'golden-butterfly' : 'israel-deer',
       name: isEliav ? 'אריאל הגור' : isTehila ? 'פַּרְפָּרוֹן' : 'צְבִי הַגָּן',
@@ -127,8 +125,10 @@ function createInitialProfile(
 }
 
 export function createInitialAppState(): AppState {
+  const now = new Date();
+  const defaultSchoolYearStart = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
   return {
-    version: 3,
+    version: 4,
     profiles: {
       eliav: createInitialProfile('eliav', 'אליאב', 6, 'male'),
       hodaya: createInitialProfile('hodaya', 'הודיה', 4, 'female'),
@@ -144,6 +144,7 @@ export function createInitialAppState(): AppState {
       englishVoiceName: '',
       hebrewVoiceName: '',
       speechMicEnabled: true,
+      schoolYearStartYear: defaultSchoolYearStart,
       geminiApiKey: '',
       sync: {
         provider: 'none',
@@ -207,6 +208,7 @@ function sanitizeDiagnostic(
     ...raw,
     subject,
     status: raw.status === 'completed' || raw.status === 'in-progress' ? raw.status : 'not-started',
+    diagnosticVersion: typeof raw.diagnosticVersion === 'number' ? raw.diagnosticVersion : 1,
     currentEstGrade: typeof raw.currentEstGrade === 'number' && !Number.isNaN(raw.currentEstGrade)
       ? raw.currentEstGrade
       : fallbackGrade,
@@ -215,6 +217,8 @@ function sanitizeDiagnostic(
     recommendedTopicIds: Array.isArray(raw.recommendedTopicIds) ? raw.recommendedTopicIds : [],
     strengths: Array.isArray(raw.strengths) ? raw.strengths : [],
     areasToGrow: Array.isArray(raw.areasToGrow) ? raw.areasToGrow : [],
+    topicBreakdown:
+      raw.topicBreakdown && typeof raw.topicBreakdown === 'object' ? { ...raw.topicBreakdown } : undefined,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
   };
 }
@@ -228,6 +232,10 @@ function sanitizeExamPlan(raw: Partial<ExamPlan> | undefined): ExamPlan | null {
     title: raw.title || 'מבחן',
     examDateIso: raw.examDateIso || todayIso(),
     examDateHebrew: raw.examDateHebrew,
+    examKind: raw.examKind === 'independent-summer' ? 'independent-summer' : 'school',
+    questionCount: typeof raw.questionCount === 'number' ? raw.questionCount : 12,
+    difficultyMode:
+      raw.difficultyMode === 'grade' || raw.difficultyMode === 'challenge' ? raw.difficultyMode : 'adaptive',
     syllabusText: raw.syllabusText || '',
     topicIds: Array.isArray(raw.topicIds) ? raw.topicIds : [],
     customVocabWords: Array.isArray(raw.customVocabWords) ? raw.customVocabWords : [],
@@ -251,6 +259,7 @@ function sanitizeExamPlan(raw: Partial<ExamPlan> | undefined): ExamPlan | null {
           correctCount: typeof m?.correctCount === 'number' ? m.correctCount : 0,
           missedTopicIds: Array.isArray(m?.missedTopicIds) ? m.missedTopicIds : [],
           missedQuestions: Array.isArray(m?.missedQuestions) ? m.missedQuestions : [],
+          detailedAnswers: Array.isArray(m?.detailedAnswers) ? m.detailedAnswers : undefined,
         }))
       : [],
     customAiQuestions: Array.isArray(raw.customAiQuestions) ? raw.customAiQuestions : undefined,
@@ -286,6 +295,10 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
     baseStations: raw.baseStations && typeof raw.baseStations === 'object' ? { ...raw.baseStations } : {},
     worldHighScore: typeof raw.worldHighScore === 'number' ? raw.worldHighScore : 0,
     worldMiniGameDateIso: raw.worldMiniGameDateIso ?? null,
+    reassessmentDismissedVer:
+      raw.reassessmentDismissedVer && typeof raw.reassessmentDismissedVer === 'object'
+        ? { ...raw.reassessmentDismissedVer }
+        : {},
     parentNotes: Array.isArray(raw.parentNotes) ? raw.parentNotes : [],
     badges: Array.isArray(raw.badges) ? raw.badges : fallback.badges,
     tracedLetters: Array.isArray(raw.tracedLetters) ? raw.tracedLetters : [],
@@ -500,6 +513,11 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     unlockedScenes: Array.from(
       new Set([...(local.unlockedScenes || fallback.unlockedScenes || ['israel-day']), ...(remote.unlockedScenes || [])])
     ),
+    reassessmentDismissedVer: {
+      math: Math.max(local.reassessmentDismissedVer?.math || 0, remote.reassessmentDismissedVer?.math || 0),
+      english: Math.max(local.reassessmentDismissedVer?.english || 0, remote.reassessmentDismissedVer?.english || 0),
+      hebrew: Math.max(local.reassessmentDismissedVer?.hebrew || 0, remote.reassessmentDismissedVer?.hebrew || 0),
+    },
     unlockedEffects: Array.from(
       new Set([...(local.unlockedEffects || ['none']), ...(remote.unlockedEffects || [])])
     ),

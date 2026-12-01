@@ -9,6 +9,7 @@ import { FloatingStopSpeechBar } from './components/StopSpeechControl';
 import { WorldAndShop } from './components/WorldAndShop';
 import {
   buildDailyChallengeQuestions,
+  DIAGNOSTIC_VERSION,
   generateQuestionForTopic,
   recordDiagnosticAnswer,
 } from './engine/diagnostic';
@@ -17,6 +18,7 @@ import type {
   ChildId,
   ChildProfile,
   ExamPlan,
+  ExamQuestionReviewItem,
   MockExamResult,
   Question,
   Subject,
@@ -279,6 +281,7 @@ export const App: React.FC = () => {
     dontKnow: number;
     durationSec: number;
     missedQuestions: Question[];
+    detailedAnswers: ExamQuestionReviewItem[];
     topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
   }) => {
     if (!activeChildId) return;
@@ -419,6 +422,7 @@ export const App: React.FC = () => {
                   correctCount: summary.correct,
                   missedTopicIds: Array.from(new Set(summary.missedQuestions.map((q) => q.topicId))),
                   missedQuestions: summary.missedQuestions,
+                  detailedAnswers: summary.detailedAnswers,
                 },
               ]
             : exam.mockResults;
@@ -524,6 +528,7 @@ export const App: React.FC = () => {
         child={activeChild}
         subject={activeSubject}
         exams={allExams}
+        schoolYearStartYear={state.settings.schoolYearStartYear}
         englishAccent={state.settings.englishAccent}
         geminiApiKey={state.settings.geminiApiKey}
         onSaveExam={(exam: ExamPlan) =>
@@ -661,6 +666,38 @@ export const App: React.FC = () => {
     ? activeSubject
     : childAllowedSubjects[0];
 
+  const startFreshDiagnosticPreserveProgress = (sub: Subject) => {
+    // Resets ONLY diagnostics[sub] — preserves 100% of coins, XP, badges, heroes, and Personal World!
+    updateActiveChild((c) => ({
+      ...c,
+      reassessmentDismissedVer: {
+        ...(c.reassessmentDismissedVer || {}),
+        [sub]: DIAGNOSTIC_VERSION,
+      },
+      diagnostics: {
+        ...c.diagnostics,
+        [sub]: {
+          subject: sub,
+          status: 'not-started',
+          diagnosticVersion: DIAGNOSTIC_VERSION,
+          currentEstGrade: c.grade,
+          strandEstimates: {},
+          answers: [],
+          recommendedTopicIds: [],
+          strengths: [],
+          areasToGrow: [],
+          updatedAt: Date.now(),
+        },
+      },
+      updatedAt: Date.now(),
+    }));
+    setScreen({
+      name: 'arena',
+      returnTo: 'hub',
+      mode: { type: 'diagnostic', subject: sub },
+    });
+  };
+
   return (
     <ChildHub
       child={activeChild}
@@ -680,30 +717,25 @@ export const App: React.FC = () => {
       onStartDiagnostic={() => {
         const sub: Subject = resolvedSubject;
         if (activeChild.diagnostics[sub]?.status === 'completed') {
-          updateActiveChild((c) => ({
-            ...c,
-            diagnostics: {
-              ...c.diagnostics,
-              [sub]: {
-                subject: sub,
-                status: 'not-started',
-                currentEstGrade: c.grade,
-                strandEstimates: {},
-                answers: [],
-                recommendedTopicIds: [],
-                strengths: [],
-                areasToGrow: [],
-                updatedAt: Date.now(),
-              },
-            },
-            updatedAt: Date.now(),
-          }));
+          startFreshDiagnosticPreserveProgress(sub);
+          return;
         }
         setScreen({
           name: 'arena',
           returnTo: 'hub',
           mode: { type: 'diagnostic', subject: sub },
         });
+      }}
+      onStartReassessment={(sub) => startFreshDiagnosticPreserveProgress(sub)}
+      onDismissReassessment={(sub) => {
+        updateActiveChild((c) => ({
+          ...c,
+          reassessmentDismissedVer: {
+            ...(c.reassessmentDismissedVer || {}),
+            [sub]: DIAGNOSTIC_VERSION,
+          },
+          updatedAt: Date.now(),
+        }));
       }}
       onStartDailyChallenge={() => {
         const sub: Subject = resolvedSubject;
