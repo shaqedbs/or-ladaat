@@ -1,4 +1,15 @@
 import type { GradeLevel, Question } from '../types';
+import { pickNonRepeating } from '../utils/antiRepeat';
+import {
+  EXTRA_ENGLISH_VOCAB,
+  EXTRA_READING_SETS,
+  EXTRA_SENTENCE_TILES,
+  EXTRA_SPEAKING_PROMPTS,
+  generateCustomVocabQuestion,
+  generateDynamicEnglishGrammar,
+} from './englishExpansion';
+
+export { generateCustomVocabQuestion };
 
 let eqSeq = 1;
 const uid = (p: string) => `${p}_${Date.now().toString(36)}_${eqSeq++}`;
@@ -22,7 +33,7 @@ interface VocabEntry {
   category: string;
 }
 
-export const ENGLISH_VOCAB_LIST: VocabEntry[] = [
+const BASE_ENGLISH_VOCAB_LIST: VocabEntry[] = [
   // Grade 3–4
   { en: 'family', he: 'משפחה', sentence: 'My family eats together on Shabbat.', grade: 4, category: 'משפחה' },
   { en: 'candle', he: 'נר', sentence: 'Mom lights the Shabbat candles.', grade: 4, category: 'שבת' },
@@ -75,6 +86,19 @@ export const ENGLISH_VOCAB_LIST: VocabEntry[] = [
   { en: 'improve', he: 'לשפר / להשתפר', sentence: 'Daily practice helps us improve quickly.', grade: 7, category: 'Band II' },
   { en: 'solution', he: 'פתרון', sentence: 'Together they found a clever solution.', grade: 7, category: 'Band II' },
 ];
+
+export const ENGLISH_VOCAB_LIST: VocabEntry[] = (() => {
+  const seen = new Set<string>();
+  const out: VocabEntry[] = [];
+  for (const item of [...BASE_ENGLISH_VOCAB_LIST, ...EXTRA_ENGLISH_VOCAB]) {
+    const key = item.en.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+})();
 
 interface StaticQ {
   promptHe: string;
@@ -619,7 +643,7 @@ const SPEAKING_PROMPTS: { grade: GradeLevel; phrase: string; he: string }[] = [
 
 export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeLevel): Question {
   if (topicId === 'eng-phonics-3') {
-    const q = pick(PHONICS_3);
+    const q = pickNonRepeating('eng-phonics-3', PHONICS_3, (x) => x.stimulus || x.promptHe);
     return {
       id: uid('ep3'),
       topicId,
@@ -641,7 +665,7 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
   if (topicId.startsWith('eng-vocab-')) {
     const grade = Number(topicId.split('-').pop()) as GradeLevel;
     const pool = ENGLISH_VOCAB_LIST.filter((v) => v.grade === grade);
-    const target = pick(pool.length ? pool : ENGLISH_VOCAB_LIST);
+    const target = pickNonRepeating(topicId, pool.length ? pool : ENGLISH_VOCAB_LIST, (v) => v.en);
     const others = shuffle(ENGLISH_VOCAB_LIST.filter((v) => v.en !== target.en)).slice(0, 3);
     const mode = pick(['en-to-he', 'he-to-en', 'context']);
 
@@ -721,8 +745,13 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
   }
 
   if (GRAMMAR_BANK[topicId]) {
+    // 65% procedural dynamic sentences (500+ combinations!) + 35% curated static bank with anti-repeat
+    if (Math.random() < 0.65) {
+      const dyn = generateDynamicEnglishGrammar(topicId);
+      if (dyn) return dyn;
+    }
     const grade = Number(topicId.split('-').pop()) as GradeLevel;
-    const item = pick(GRAMMAR_BANK[topicId]);
+    const item = pickNonRepeating(topicId, GRAMMAR_BANK[topicId], (x) => x.stimulus || x.promptHe);
     return {
       id: uid('egr'),
       topicId,
@@ -743,9 +772,11 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
 
   if (topicId.startsWith('eng-reading-')) {
     const grade = Number(topicId.split('-').pop()) as GradeLevel;
-    const matchingSets = READING_SETS.filter((s) => s.topicId === topicId);
-    const set = pick(matchingSets.length ? matchingSets : READING_SETS);
-    const q = pick(set.questions);
+    const allSets = [...READING_SETS, ...EXTRA_READING_SETS];
+    const matchingSets = allSets.filter((s) => s.topicId === topicId);
+    const pool = matchingSets.length ? matchingSets : allSets;
+    const flatQuestions = pool.flatMap((set) => set.questions.map((q) => ({ set, q })));
+    const chosen = pickNonRepeating(topicId, flatQuestions, (x) => `${x.set.title}::${x.q.promptHe}`);
     return {
       id: uid('erd'),
       topicId,
@@ -753,20 +784,20 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
       grade,
       strand: 'reading',
       kind: 'multiple-choice',
-      promptHe: q.promptHe,
-      passage: { title: set.title, paragraphs: set.paragraphs },
-      audioText: `${set.title}. ${set.paragraphs.join(' ')}`,
-      options: shuffle(q.options),
-      correctAnswer: q.correct,
-      hints: q.hints,
-      explanationSteps: q.steps,
+      promptHe: chosen.q.promptHe,
+      passage: { title: chosen.set.title, paragraphs: chosen.set.paragraphs },
+      audioText: `${chosen.set.title}. ${chosen.set.paragraphs.join(' ')}`,
+      options: shuffle(chosen.q.options),
+      correctAnswer: chosen.q.correct,
+      hints: chosen.q.hints,
+      explanationSteps: chosen.q.steps,
     };
   }
 
   if (topicId === 'eng-listening-4') {
     const targetGrade = preferredGrade || 5;
     const pool = ENGLISH_VOCAB_LIST.filter((v) => Math.abs(v.grade - targetGrade) <= 1);
-    const target = pick(pool.length ? pool : ENGLISH_VOCAB_LIST);
+    const target = pickNonRepeating('eng-listening-4', pool.length ? pool : ENGLISH_VOCAB_LIST, (v) => v.en);
     const others = shuffle(ENGLISH_VOCAB_LIST.filter((v) => v.en !== target.en)).slice(0, 3);
     return {
       id: uid('els'),
@@ -794,8 +825,9 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
     const mode = pick(['tiles', 'spell']);
     if (mode === 'tiles') {
       const targetGrade = preferredGrade || 5;
-      const pool = SENTENCE_TILES_BANK.filter((s) => Math.abs(s.grade - targetGrade) <= 1);
-      const item = pick(pool.length ? pool : SENTENCE_TILES_BANK);
+      const allTiles = [...SENTENCE_TILES_BANK, ...EXTRA_SENTENCE_TILES];
+      const pool = allTiles.filter((s) => Math.abs(s.grade - targetGrade) <= 1);
+      const item = pickNonRepeating('eng-tiles', pool.length ? pool : allTiles, (s) => s.words.join(' '));
       const correctSentence = item.words.join(' ');
       return {
         id: uid('esp'),
@@ -819,8 +851,8 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
       };
     }
     const targetGrade = preferredGrade || 5;
-    const pool = ENGLISH_VOCAB_LIST.filter((v) => v.grade <= targetGrade + 1 && v.en.length <= 8);
-    const item = pick(pool.length ? pool : ENGLISH_VOCAB_LIST);
+    const pool = ENGLISH_VOCAB_LIST.filter((v) => v.grade <= targetGrade + 1 && v.en.length <= 9);
+    const item = pickNonRepeating('eng-spell', pool.length ? pool : ENGLISH_VOCAB_LIST, (v) => v.en);
     return {
       id: uid('esw'),
       topicId,
@@ -845,8 +877,9 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
 
   // Speaking practice
   const targetGrade = preferredGrade || 5;
-  const pool = SPEAKING_PROMPTS.filter((p) => Math.abs(p.grade - targetGrade) <= 1);
-  const sp = pick(pool.length ? pool : SPEAKING_PROMPTS);
+  const allSpeaking = [...SPEAKING_PROMPTS, ...EXTRA_SPEAKING_PROMPTS];
+  const pool = allSpeaking.filter((p) => Math.abs(p.grade - targetGrade) <= 1);
+  const sp = pickNonRepeating('eng-speak', pool.length ? pool : allSpeaking, (p) => p.phrase);
   return {
     id: uid('espk'),
     topicId: 'eng-speaking-4',

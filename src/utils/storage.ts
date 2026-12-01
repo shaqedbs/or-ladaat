@@ -6,6 +6,7 @@ import type {
   DiagnosticState,
   ExamPlan,
   GradeLevel,
+  ParentNoteGift,
   PracticeSessionLog,
   Subject,
   TopicMastery,
@@ -88,6 +89,20 @@ function createInitialProfile(
             { itemId: 'world-olive', x: 20, y: 66 },
             { itemId: 'world-flowers', x: 68, y: 72 },
           ],
+    worldScene: isEliav ? 'space-station' : isTehila ? 'israel-day' : 'israel-day',
+    unlockedScenes: isEliav ? ['israel-day', 'space-station'] : ['israel-day'],
+    worldEffect: 'none',
+    unlockedEffects: ['none'],
+    pet: {
+      petId: isEliav ? 'lion-cub' : isTehila ? 'golden-butterfly' : 'israel-deer',
+      name: isEliav ? 'אריאל הגור' : isTehila ? 'פַּרְפָּרוֹן' : 'צְבִי הַגָּן',
+      xp: 0,
+      happiness: 80,
+      lastFedDateIso: null,
+    },
+    parentNotes: [],
+    dailyRiddleDoneDate: null,
+    dailyChallengeDoneDate: null,
     badges: ['badge-welcome'],
     diagnostics: {
       math: createInitialDiagnostic('math', grade),
@@ -106,7 +121,7 @@ function createInitialProfile(
 
 export function createInitialAppState(): AppState {
   return {
-    version: 2,
+    version: 3,
     profiles: {
       eliav: createInitialProfile('eliav', 'אליאב', 6, 'male'),
       hodaya: createInitialProfile('hodaya', 'הודיה', 4, 'female'),
@@ -117,6 +132,10 @@ export function createInitialAppState(): AppState {
       parentPin: '1234',
       soundEnabled: true,
       englishAccent: 'en-US',
+      englishSpeechRate: 0.74,
+      hebrewSpeechRate: 0.78,
+      englishVoiceName: '',
+      hebrewVoiceName: '',
       speechMicEnabled: true,
       geminiApiKey: '',
       sync: {
@@ -285,6 +304,33 @@ function mergeProfile(local: ChildProfile, remote?: ChildProfile): ChildProfile 
   const localTodayMin = local.todayDateIso === today ? local.todayMinutes : 0;
   const remoteTodayMin = remote.todayDateIso === today ? remote.todayMinutes : 0;
 
+  // Merge parent gift notes by id (preserving seen=true if seen on either device!)
+  const noteMap = new Map<string, ParentNoteGift>();
+  for (const n of local.parentNotes || []) noteMap.set(n.id, n);
+  for (const n of remote.parentNotes || []) {
+    const prev = noteMap.get(n.id);
+    noteMap.set(n.id, prev ? { ...n, seen: prev.seen || n.seen } : n);
+  }
+  const parentNotes = Array.from(noteMap.values())
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 30);
+
+  // Merge companion pet taking higher XP & newer pet selection
+  const basePet = newer.pet || local.pet || remote.pet;
+  const mergedPet = basePet
+    ? {
+        ...basePet,
+        xp: Math.max(local.pet?.xp || 0, remote.pet?.xp || 0),
+        happiness: Math.max(local.pet?.happiness || 60, remote.pet?.happiness || 60),
+      }
+    : undefined;
+
+  const pickLatestIso = (a?: string | null, b?: string | null) => {
+    if (!a) return b || null;
+    if (!b) return a;
+    return a >= b ? a : b;
+  };
+
   return {
     ...local,
     ...newer,
@@ -301,6 +347,18 @@ function mergeProfile(local: ChildProfile, remote?: ChildProfile): ChildProfile 
     unlockedWorldItems: Array.from(
       new Set([...(local.unlockedWorldItems || []), ...(remote.unlockedWorldItems || [])])
     ),
+    unlockedScenes: Array.from(
+      new Set([...(local.unlockedScenes || ['israel-day']), ...(remote.unlockedScenes || [])])
+    ),
+    unlockedEffects: Array.from(
+      new Set([...(local.unlockedEffects || ['none']), ...(remote.unlockedEffects || [])])
+    ),
+    worldScene: newer.worldScene || local.worldScene || 'israel-day',
+    worldEffect: newer.worldEffect || local.worldEffect || 'none',
+    pet: mergedPet,
+    parentNotes,
+    dailyRiddleDoneDate: pickLatestIso(local.dailyRiddleDoneDate, remote.dailyRiddleDoneDate),
+    dailyChallengeDoneDate: pickLatestIso(local.dailyChallengeDoneDate, remote.dailyChallengeDoneDate),
     badges: Array.from(new Set([...(local.badges || []), ...(remote.badges || [])])),
     tracedLetters: Array.from(new Set([...(local.tracedLetters || []), ...(remote.tracedLetters || [])])),
     diagnostics: {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { SHOP_FRAMES } from '../data/shopItems';
+import { SHOP_AVATARS, SHOP_FRAMES } from '../data/shopItems';
 
 interface AvatarProps {
   avatarId: string;
@@ -21,10 +21,14 @@ const SVG_AVATARS: Record<string, { bg: string; emoji: string; accent: string }>
   planet: { bg: 'linear-gradient(135deg, #1A3A5C, #2F7D8C)', emoji: '🪐', accent: '#F4C96B' },
   fox: { bg: 'linear-gradient(135deg, #B85A34, #DE844A)', emoji: '🦊', accent: '#FFF0DF' },
   lantern: { bg: 'linear-gradient(135deg, #164C6E, #D99226)', emoji: '🏮', accent: '#FFF2C2' },
+  'phoenix-gold': { bg: 'linear-gradient(135deg, #C95B1E, #F0B642)', emoji: '🔥', accent: '#FFF6D6' },
+  'astro-whale': { bg: 'linear-gradient(135deg, #14284B, #3B7CA5)', emoji: '🐋', accent: '#DCEFFF' },
+  'jerusalem-crown': { bg: 'linear-gradient(135deg, #A37212, #F2C94C)', emoji: '👑', accent: '#FFFBE0' },
 };
 
 export const ChildAvatar: React.FC<AvatarProps> = ({ avatarId, frameId = 'frame-classic', size = 72, alt = '' }) => {
   const frame = SHOP_FRAMES.find((f) => f.id === frameId) || SHOP_FRAMES[0];
+  const avatarDef = SHOP_AVATARS.find((a) => a.id === avatarId);
 
   const baseStyle: React.CSSProperties = {
     width: size,
@@ -40,18 +44,12 @@ export const ChildAvatar: React.FC<AvatarProps> = ({ avatarId, frameId = 'frame-
     background: '#EEF4F9',
   };
 
-  if (avatarId === 'portrait-eliav' || avatarId === 'portrait-hodaya' || avatarId === 'portrait-tehila') {
-    const src =
-      avatarId === 'portrait-eliav'
-        ? './assets/avatar-eliav.jpg'
-        : avatarId === 'portrait-tehila'
-          ? './assets/avatar-tehila.jpg'
-          : './assets/avatar-hodaya.jpg';
+  if (avatarDef?.imageSrc) {
     return (
       <div style={baseStyle} className="avatar-ring">
         <img
-          src={src}
-          alt={alt || avatarId}
+          src={avatarDef.imageSrc}
+          alt={alt || avatarDef.name}
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
       </div>

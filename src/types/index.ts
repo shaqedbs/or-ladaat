@@ -34,7 +34,9 @@ export interface DiagramSpec {
     | 'number-line'
     | 'bar-chart'
     | 'vertical-op'
-    | 'symmetry';
+    | 'symmetry'
+    | 'kinder-count'
+    | 'kinder-shapes';
   data: Record<string, unknown>;
 }
 
@@ -156,14 +158,22 @@ export interface MockExamResult {
   missedQuestions: Question[];
 }
 
+export interface CustomVocabWord {
+  en: string;
+  he: string;
+}
+
 export interface ExamPlan {
   id: string;
   childId: ChildId;
   subject: Subject;
   title: string;
   examDateIso: string;
+  examDateHebrew?: string;
   syllabusText: string;
   topicIds: string[];
+  /** Custom teacher word list for English exams (exact words pasted by parent/child!) */
+  customVocabWords?: CustomVocabWord[];
   createdBy: 'child' | 'parent';
   studyDays: ExamStudyDay[];
   mockResults: MockExamResult[];
@@ -175,7 +185,7 @@ export interface ExamPlan {
 export interface PracticeSessionLog {
   id: string;
   subject: Subject;
-  mode: 'journey' | 'topic' | 'diagnostic' | 'exam-practice' | 'mock-exam' | 'quick-game';
+  mode: 'journey' | 'topic' | 'diagnostic' | 'exam-practice' | 'mock-exam' | 'quick-game' | 'daily-challenge';
   topicId?: string;
   examId?: string;
   correct: number;
@@ -184,6 +194,26 @@ export interface PracticeSessionLog {
   coinsEarned: number;
   durationSec: number;
   timestamp: number;
+}
+
+export type WorldSceneId = 'israel-day' | 'jerusalem-night' | 'space-station' | 'kinneret-sunset';
+export type WorldEffectId = 'none' | 'fireworks' | 'rainbow' | 'snow' | 'stars';
+
+export interface PetCompanion {
+  petId: 'lion-cub' | 'wise-owl' | 'israel-deer' | 'golden-butterfly';
+  name: string;
+  xp: number;
+  happiness: number;
+  lastFedDateIso: string | null;
+}
+
+export interface ParentNoteGift {
+  id: string;
+  message: string;
+  bonusCoins: number;
+  fromLabel: string;
+  createdAt: number;
+  seen: boolean;
 }
 
 export interface ChildProfile {
@@ -209,6 +239,14 @@ export interface ChildProfile {
   unlockedFrames: string[];
   unlockedWorldItems: string[];
   placedWorldItems: { itemId: string; x: number; y: number }[];
+  worldScene?: WorldSceneId;
+  unlockedScenes?: WorldSceneId[];
+  worldEffect?: WorldEffectId;
+  unlockedEffects?: WorldEffectId[];
+  pet?: PetCompanion;
+  parentNotes?: ParentNoteGift[];
+  dailyRiddleDoneDate?: string | null;
+  dailyChallengeDoneDate?: string | null;
   badges: string[];
   diagnostics: Record<Subject, DiagnosticState>;
   mastery: Record<string, TopicMastery>;
@@ -236,6 +274,10 @@ export interface AppSettings {
   parentPin: string;
   soundEnabled: boolean;
   englishAccent: 'en-US' | 'en-GB';
+  englishSpeechRate?: number;
+  hebrewSpeechRate?: number;
+  englishVoiceName?: string;
+  hebrewVoiceName?: string;
   speechMicEnabled: boolean;
   geminiApiKey: string;
   sync: CloudSyncConfig;

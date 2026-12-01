@@ -455,5 +455,89 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
     );
   }
 
+  if (type === 'kinder-count') {
+    const emoji = String(data.emoji || '🍎');
+    const leftCount = Number(data.leftCount || 0);
+    const rightCount = Number(data.rightCount || 0);
+    const op = String(data.op || '');
+    const crossedOut = Number(data.crossedOut || 0);
+    return (
+      <div className="diagram-wrap kinder-math-visual" dir="rtl">
+        {op === '+' ? (
+          <div className="kinder-math-groups">
+            <div className="kinder-group-box">
+              {Array.from({ length: leftCount }).map((_, i) => (
+                <span key={`l-${i}`} className="kinder-item-emoji">
+                  {emoji}
+                </span>
+              ))}
+            </div>
+            <span className="kinder-op-sign">+</span>
+            <div className="kinder-group-box">
+              {Array.from({ length: rightCount }).map((_, i) => (
+                <span key={`r-${i}`} className="kinder-item-emoji">
+                  {emoji}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : op === '-' ? (
+          <div className="kinder-group-box single">
+            {Array.from({ length: leftCount }).map((_, i) => {
+              const isCrossed = i >= leftCount - crossedOut;
+              return (
+                <span key={`s-${i}`} className={`kinder-item-emoji ${isCrossed ? 'crossed' : ''}`}>
+                  {emoji}
+                </span>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="kinder-group-box single">
+            {Array.from({ length: leftCount }).map((_, i) => (
+              <span key={`c-${i}`} className="kinder-item-emoji">
+                {emoji}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (type === 'kinder-shapes') {
+    const shape = String(data.shape || 'circle');
+    const color = String(data.color || '#E8735A');
+    return (
+      <div className="diagram-wrap" dir="ltr">
+        <svg viewBox="0 0 180 150" width="180" height="150" role="img" aria-label="צורה הנדסית">
+          {shape === 'circle' && <circle cx="90" cy="75" r="52" fill={color} fillOpacity={0.85} stroke="#2C3E50" strokeWidth={3} />}
+          {shape === 'triangle' && (
+            <polygon points="90,20 148,128 32,128" fill={color} fillOpacity={0.85} stroke="#2C3E50" strokeWidth={3} strokeLinejoin="round" />
+          )}
+          {shape === 'square' && (
+            <rect x="42" y="27" width="96" height="96" rx="6" fill={color} fillOpacity={0.85} stroke="#2C3E50" strokeWidth={3} />
+          )}
+          {shape === 'rectangle' && (
+            <rect x="20" y="42" width="140" height="68" rx="6" fill={color} fillOpacity={0.85} stroke="#2C3E50" strokeWidth={3} />
+          )}
+          {shape === 'star' && (
+            <polygon
+              points="90,16 108,58 154,62 118,92 129,136 90,112 51,136 62,92 26,62 72,58"
+              fill={color}
+              fillOpacity={0.9}
+              stroke="#2C3E50"
+              strokeWidth={3}
+              strokeLinejoin="round"
+            />
+          )}
+          {shape === 'diamond' && (
+            <polygon points="90,18 144,75 90,132 36,75" fill={color} fillOpacity={0.85} stroke="#2C3E50" strokeWidth={3} strokeLinejoin="round" />
+          )}
+        </svg>
+      </div>
+    );
+  }
+
   return null;
 };

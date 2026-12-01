@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v2';
+const CACHE_NAME = 'or-ladaat-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,12 @@ const STATIC_ASSETS = [
   './assets/avatar-eliav.jpg',
   './assets/avatar-hodaya.jpg',
   './assets/avatar-tehila.jpg',
+  './assets/hero-shabbat.jpg',
+  './assets/hero-chessed.jpg',
+  './assets/hero-detective.jpg',
+  './assets/hero-inventor.jpg',
+  './assets/hero-navigator.jpg',
+  './assets/hero-captain.jpg',
 ];
 
 self.addEventListener('install', (event) => {

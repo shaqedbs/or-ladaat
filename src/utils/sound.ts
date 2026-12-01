@@ -1,10 +1,49 @@
-import { stripNikud } from './hebrew';
-
 /**
  * Pleasant synthesized Web Audio sound effects (zero external mp3 failures!)
- * + Web Speech API English & Hebrew pronunciation (normal & slow speed)
+ * + Precision English & Hebrew Speech Synthesis with slower child-friendly defaults,
+ *   Hebrew nikud/phonetic pronunciation fixes (for Tehila!), configurable speed,
+ *   and optional device voice selector
  * + Web Speech Recognition for optional microphone speaking practice
  */
+
+export interface SpeechRuntimeConfig {
+  englishRate: number;
+  hebrewRate: number;
+  englishVoiceName: string;
+  hebrewVoiceName: string;
+}
+
+let speechConfig: SpeechRuntimeConfig = {
+  englishRate: 0.74,
+  hebrewRate: 0.78,
+  englishVoiceName: '',
+  hebrewVoiceName: '',
+};
+
+export function configureSpeechSettings(partial: Partial<SpeechRuntimeConfig>): void {
+  speechConfig = {
+    ...speechConfig,
+    ...(partial.englishRate !== undefined ? { englishRate: Math.max(0.45, Math.min(1.0, partial.englishRate)) } : {}),
+    ...(partial.hebrewRate !== undefined ? { hebrewRate: Math.max(0.5, Math.min(1.0, partial.hebrewRate)) } : {}),
+    ...(partial.englishVoiceName !== undefined ? { englishVoiceName: partial.englishVoiceName } : {}),
+    ...(partial.hebrewVoiceName !== undefined ? { hebrewVoiceName: partial.hebrewVoiceName } : {}),
+  };
+}
+
+export function getAvailableVoices(langPrefix: 'en' | 'he'): { name: string; lang: string }[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  try {
+    const voices = window.speechSynthesis.getVoices();
+    return voices
+      .filter((v) => {
+        const l = v.lang.toLowerCase();
+        return langPrefix === 'he' ? l.startsWith('he') || l.startsWith('iw') : l.startsWith('en');
+      })
+      .map((v) => ({ name: v.name, lang: v.lang }));
+  } catch {
+    return [];
+  }
+}
 
 let audioCtx: AudioContext | null = null;
 
@@ -48,7 +87,7 @@ function playTone(
 }
 
 export function playSound(
-  effect: 'correct' | 'gentle-try' | 'hint' | 'celebrate' | 'click' | 'coin',
+  effect: 'correct' | 'gentle-try' | 'hint' | 'celebrate' | 'click' | 'coin' | 'pop' | 'magic',
   enabled: boolean
 ): void {
   if (!enabled) return;
@@ -77,6 +116,16 @@ export function playSound(
         playTone(783.99, 0.22, 0.14, 'triangle', 0.13);
         playTone(1046.5, 0.34, 0.45, 'sine', 0.15);
         break;
+      case 'pop':
+        playTone(460, 0, 0.07, 'sine', 0.1);
+        playTone(690, 0.04, 0.09, 'triangle', 0.09);
+        break;
+      case 'magic':
+        playTone(587.33, 0, 0.12, 'sine', 0.09);
+        playTone(783.99, 0.08, 0.14, 'sine', 0.1);
+        playTone(1046.5, 0.16, 0.16, 'triangle', 0.11);
+        playTone(1318.51, 0.25, 0.28, 'sine', 0.1);
+        break;
       case 'click':
         playTone(440, 0, 0.05, 'sine', 0.05);
         break;
@@ -95,39 +144,167 @@ export function stopSpeaking(): void {
   }
 }
 
+/**
+ * Child-friendly English pronunciation:
+ * - Normal speed defaults to 0.74 (clear and unhurried for elementary school kids!)
+ * - Slow turtle mode uses ~0.46 (truly slow & articulate!) and adds gentle pause phrasing for longer sentences.
+ */
 export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', slow = false): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
+    const clean = text.replace(/\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim();
+    if (!clean) return false;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = accent;
-    utter.rate = slow ? 0.65 : 0.92;
-    utter.pitch = 1.02;
+
+    const baseRate = speechConfig.englishRate || 0.74;
+    const rate = slow ? Math.max(0.36, Math.min(0.48, baseRate * 0.6)) : baseRate;
+
+    // In turtle-slow mode, gently break long sentences into short chunks so Android TTS doesn't rush!
+    const chunks = slow && clean.split(' ').length >= 5
+      ? clean.split(/([,.;!?])|\s+(?=(?:and|but|or|because|with|in|on|at|to|for)\b)/i).filter((c) => c && c.trim().length > 0)
+      : [clean];
+
     const voices = window.speechSynthesis.getVoices();
-    const preferred =
+    const chosenVoice =
+      (speechConfig.englishVoiceName
+        ? voices.find((v) => v.name === speechConfig.englishVoiceName)
+        : undefined) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase()) && /google|natural|aria|jenny|samantha|daniel/i.test(v.name)) ||
       voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase())) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-    if (preferred) utter.voice = preferred;
-    window.speechSynthesis.speak(utter);
+
+    for (const chunk of chunks) {
+      const t = chunk.trim();
+      if (!t || /^[,.;!?]$/.test(t)) continue;
+      const utter = new SpeechSynthesisUtterance(t);
+      utter.lang = accent;
+      utter.rate = rate;
+      utter.pitch = 1.0;
+      if (chosenVoice) utter.voice = chosenVoice;
+      window.speechSynthesis.speak(utter);
+    }
     return true;
   } catch {
     return false;
   }
 }
 
-/** Speak clear, warm Hebrew audio (automatically strips nikud so TTS pronounces naturally!) */
+/**
+ * Precision Hebrew TTS preprocessor — fixes Android & Windows Hebrew mispronunciations!
+ * Key insight:
+ * - Preserves Hebrew nikud on vocalized words (modern Google he-IL TTS reads vocalized Hebrew much more accurately!)
+ * - Replaces single-letter geresh notations ("א׳", "ב׳", "א׳–ת׳") with explicit unambiguous letter names
+ * - Fixes classic Hebrew TTS homographs ("ספר" -> "סֵפֶר", "חלה" -> "חַלָּה", "פרח" -> "פֶּרַח", "שבת" -> "שַׁבָּת", "למד" -> "לָמֶד", etc.)
+ * - Cleans mathematical/UI symbols (+, =, →, emojis) that TTS otherwise reads awkwardly.
+ */
+const SINGLE_LETTER_SPOKEN: Record<string, string> = {
+  א: 'אָלֶף',
+  ב: 'בֵּת',
+  ג: 'גִּימֶל',
+  ד: 'דָּאלֶת',
+  ה: 'הֵיי',
+  ו: 'וָאו',
+  ז: 'זַיִן',
+  ח: 'חֵת',
+  ט: 'טֵת',
+  י: 'יוֹד',
+  כ: 'כַּף',
+  ל: 'לָאמֶד',
+  מ: 'מֵם',
+  נ: 'נוּן',
+  ס: 'סָאמֶךְ',
+  ע: 'עַיִן',
+  פ: 'פֵּיי',
+  צ: 'צָאדִי',
+  ק: 'קוֹף',
+  ר: 'רֵישׁ',
+  ש: 'שִׁין',
+  ת: 'תָּאו',
+  ך: 'כַּף סוֹפִית',
+  ם: 'מֵם סוֹפִית',
+  ן: 'נוּן סוֹפִית',
+  ף: 'פֵּיי סוֹפִית',
+  ץ: 'צָאדִי סוֹפִית',
+};
+
+const HEBREW_TTS_FIXES: [RegExp, string][] = [
+  [/א[׳']\s*[–-]\s*ת[׳']/g, 'מֵאָלֶף עַד תָּאו'],
+  // Fix ambiguous unvocalized letter names in speech
+  [/האות\s+בית\b/g, 'הָאוֹת בֵּת'],
+  [/האות\s+דלת\b/g, 'הָאוֹת דָּאלֶת'],
+  [/האות\s+הא\b/g, 'הָאוֹת הֵיי'],
+  [/האות\s+וו\b/g, 'הָאוֹת וָאו'],
+  [/האות\s+חית\b/g, 'הָאוֹת חֵת'],
+  [/האות\s+טית\b/g, 'הָאוֹת טֵת'],
+  [/האות\s+למד\b/g, 'הָאוֹת לָאמֶד'],
+  [/האות\s+סמך\b/g, 'הָאוֹת סָאמֶךְ'],
+  [/האות\s+פא\b/g, 'הָאוֹת פֵּיי'],
+  [/האות\s+צדי\b/g, 'הָאוֹת צָאדִי'],
+  [/האות\s+תו\b/g, 'הָאוֹת תָּאו'],
+  // Fix classic unvocalized homographs frequently used in Kindergarten reading
+  [/(^|[\s"״(])ספר(?=[\s"״.,!?)]|$)/g, '$1סֵפֶר'],
+  [/(^|[\s"״(])חלה(?=[\s"״.,!?)]|$)/g, '$1חַלָּה'],
+  [/(^|[\s"״(])פרח(?=[\s"״.,!?)]|$)/g, '$1פֶּרַח'],
+  [/(^|[\s"״(])שבת(?=[\s"״.,!?)]|$)/g, '$1שַׁבָּת'],
+  [/(^|[\s"״(])דג(?=[\s"״.,!?)]|$)/g, '$1דָּג'],
+  [/(^|[\s"״(])גן(?=[\s"״.,!?)]|$)/g, '$1גַּן'],
+  [/(^|[\s"״(])נר(?=[\s"״.,!?)]|$)/g, '$1נֵר'],
+  [/(^|[\s"״(])לב(?=[\s"״.,!?)]|$)/g, '$1לֵב'],
+  [/(^|[\s"״(])עץ(?=[\s"״.,!?)]|$)/g, '$1עֵץ'],
+  [/(^|[\s"״(])מלך(?=[\s"״.,!?)]|$)/g, '$1מֶלֶךְ'],
+  [/(^|[\s"״(])כלב(?=[\s"״.,!?)]|$)/g, '$1כֶּלֶב'],
+  [/(^|[\s"״(])תהילה(?=[\s"״.,!?)]|$)/g, '$1תְּהִילָּה'],
+  [/(^|[\s"״(])אליאב(?=[\s"״.,!?)]|$)/g, '$1אֱלִיאָב'],
+  [/(^|[\s"״(])הודיה(?=[\s"״.,!?)]|$)/g, '$1הוֹדָיָה'],
+  // Clean visual UI symbols that TTS reads clumsily
+  [/\s*\+\s*/g, ' וְעוֹד '],
+  [/\s*=\s*/g, ' שָׁוֶה '],
+  [/[→←↓↑•·|]/g, ', '],
+  [/\s*—\s*/g, ', '],
+  [/["״]/g, ''],
+];
+
+export function prepareHebrewForTTS(raw: string): string {
+  let clean = raw.replace(/\p{Extended_Pictographic}/gu, '').replace(/\uFE0F/g, '').trim();
+  if (!clean) return '';
+
+  // If it's a single bare Hebrew letter (no nikud), pronounce its clear name
+  const bare = clean.replace(/[\u0591-\u05C7]/g, '');
+  if (clean.length === 1 && SINGLE_LETTER_SPOKEN[clean]) {
+    return `הָאוֹת ${SINGLE_LETTER_SPOKEN[clean]}`;
+  }
+  if (bare.length === 1 && clean.length > 1) {
+    // Single letter with nikud — keep vocalized so TTS reads the syllable cleanly
+    return clean;
+  }
+
+  clean = clean.replace(/א[׳']\s*[–-]\s*ת[׳']/g, 'מֵאָלֶף עַד תָּאו');
+  clean = clean.replace(/([א-ת])[׳']/g, (_m: string, ch: string) => SINGLE_LETTER_SPOKEN[ch] || ch);
+  for (const [pattern, replacement] of HEBREW_TTS_FIXES) {
+    clean = clean.replace(pattern, replacement);
+  }
+  return clean.replace(/\s+/g, ' ').trim();
+}
+
+/** Speak clear, accurate, child-paced Hebrew audio (keeps nikud + applies phonetic fixes!) */
 export function speakHebrew(text: string, slow = false): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
   try {
-    const clean = stripNikud(text).replace(/\p{Extended_Pictographic}/gu, '').trim();
+    const clean = prepareHebrewForTTS(text);
     if (!clean) return false;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = 'he-IL';
-    utter.rate = slow ? 0.72 : 0.9;
-    utter.pitch = 1.06;
+    const baseRate = speechConfig.hebrewRate || 0.78;
+    utter.rate = slow ? Math.max(0.45, Math.min(0.58, baseRate * 0.7)) : baseRate;
+    utter.pitch = 1.03;
+
     const voices = window.speechSynthesis.getVoices();
     const preferred =
+      (speechConfig.hebrewVoiceName
+        ? voices.find((v) => v.name === speechConfig.hebrewVoiceName)
+        : undefined) ||
+      voices.find((v) => (v.lang.toLowerCase().startsWith('he') || v.lang.toLowerCase().startsWith('iw')) && /google|hila|avri|carmit|natural/i.test(v.name)) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('he')) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('iw'));
     if (preferred) utter.voice = preferred;
@@ -248,16 +425,14 @@ export function compareSpokenEnglish(spoken: string, expected: string): { match:
 }
 
 function levenshtein(a: string, b: string): number {
-  const m = a.length;
-  const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
       dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
     }
   }
-  return dp[m][n];
+  return dp[a.length][b.length];
 }

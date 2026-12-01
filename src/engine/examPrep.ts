@@ -1,39 +1,261 @@
 import { getTopicsBySubject } from '../data/curriculum';
+import { ENGLISH_VOCAB_LIST, generateCustomVocabQuestion } from '../data/englishBank';
 import { generateQuestionForTopic } from './diagnostic';
-import type { ChildId, ExamPlan, ExamStudyDay, GradeLevel, Question, Subject } from '../types';
+import type { ChildId, CustomVocabWord, ExamPlan, ExamStudyDay, GradeLevel, Question, Subject } from '../types';
 import { daysUntil } from '../utils/hebrew';
+import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
 
 /**
- * Matches free-text Hebrew or English syllabus descriptions against the Ministry of Education curriculum!
- * Works 100% offline with zero API dependency.
+ * Rich Hebrew & English concept synonyms per curriculum topic so free-text exam
+ * descriptions match ONLY the exact topics the parent/child asked for — never unrelated ones!
+ */
+const TOPIC_SYNONYMS: Record<string, string[]> = {
+  // Math
+  'math-count-0': ['ספירה', 'לספור', 'מספרים עד 10', 'כמות', 'ספרות'],
+  'math-compare-0': ['גדול קטן', 'יותר פחות', 'השוואת כמויות', 'מספר עוקב', 'מספר קודם'],
+  'math-add-0': ['חיבור עד 10', 'חיבור לגן', 'תרגילי חיבור פשוטים'],
+  'math-sub-0': ['חיסור עד 10', 'חיסור לגן', 'פחות'],
+  'math-shapes-0': ['צורות לגן', 'עיגול', 'משולש', 'ריבוע', 'מלבן', 'כוכב'],
+  'math-add-sub-2': ['חיבור וחיסור', 'חיבור עד 100', 'חיסור עד 100', 'חיבור וחיסור עד 1000', 'המרה'],
+  'math-mul-div-3': ['כפל', 'חילוק', 'לוח הכפל', 'כפל וחילוק', 'כפולות', 'מכפלה', 'מנה'],
+  'math-place-value-4': ['מבנה עשרוני', 'ערך הספרה', 'ספרת העשרות', 'ספרת המאות', 'ספרת האלפים', 'מיליון', 'מספרים גדולים', 'עיגול מספרים'],
+  'math-vertical-ops-4': ['במאונך', 'כפל במאונך', 'חילוק ארוך', 'חיבור במאונך', 'חיסור במאונך', 'חילוק עם שארית', 'שארית'],
+  'math-order-ops-4': ['סדר פעולות', 'סדר פעולות חשבון', 'סוגריים', 'כפל לפני חיבור'],
+  'math-divisibility-5': ['התחלקות', 'סימני התחלקות', 'ראשוני', 'ראשוניים', 'פריק', 'פריקים', 'גורמים', 'מחלקים', 'מתחלק ב'],
+  'math-powers-6': ['חזקות', 'חזקה', 'שורש', 'שורש ריבועי', 'ריבוע של מספר', 'מעריך'],
+  'math-frac-intro-4': ['שבר', 'שברים', 'שברים פשוטים', 'מונה', 'מכנה', 'הרחבה', 'צמצום', 'שברים שווים', 'שבר מדומה', 'מספר מעורב', 'השוואת שברים'],
+  'math-frac-addsub-5': ['חיבור שברים', 'חיסור שברים', 'מכנה משותף', 'חיבור וחיסור שברים', 'שברים עם מכנים שונים'],
+  'math-decimals-5': ['שבר עשרוני', 'שברים עשרוניים', 'עשרוני', 'עשרוניים', 'עשיריות', 'מאיות', 'נקודה עשרונית', 'חיבור עשרוניים', 'חיסור עשרוניים'],
+  'math-frac-muldiv-6': ['כפל שברים', 'חילוק שברים', 'כפל וחילוק שברים', 'שבר כפול שבר', 'שבר חלקי שבר', 'הופכי'],
+  'math-dec-muldiv-6': ['כפל עשרוניים', 'חילוק עשרוניים', 'כפל שברים עשרוניים', 'חילוק שברים עשרוניים', 'הזזת נקודה'],
+  'math-percent-6': ['אחוז', 'אחוזים', 'הנחה', 'התייקרות', 'מאה אחוז', 'אחוז משלם'],
+  'math-ratio-6': ['יחס', 'יחסים', 'קנה מידה', 'פרופורציה', 'מפה', 'חלוקה לפי יחס'],
+  'geo-shapes-3': ['מצולעים', 'צורות הנדסיות', 'צלעות', 'קדקודים', 'סימטריה', 'מרובעים'],
+  'geo-angles-4': ['זווית', 'זוויות', 'זווית ישרה', 'זווית חדה', 'זווית קהה', 'זווית שטוחה', 'מד זווית', 'מעלות', 'מקבילים', 'מאונכים'],
+  'geo-rect-area-4': ['מלבן', 'ריבוע', 'שטח מלבן', 'היקף מלבן', 'שטח והיקף', 'שטח ריבוע', 'היקף ריבוע'],
+  'geo-triangles-5': ['משולש', 'משולשים', 'שטח משולש', 'גובה במשולש', 'משולש שווה שוקיים', 'משולש שווה צלעות', 'משולש ישר זווית', 'סכום זוויות במשולש'],
+  'geo-quads-5': ['מקבילית', 'טרפז', 'מעוין', 'דלתון', 'שטח מקבילית', 'שטח טרפז', 'מרובעים', 'אלכסונים'],
+  'geo-units-5': ['יחידות מידה', 'המרת יחידות', 'סנטימטר', 'מטר', 'קילומטר', 'גרם', 'קילוגרם', 'ליטר', 'שעות ודקות'],
+  'geo-circle-6': ['מעגל', 'עיגול', 'רדיוס', 'קוטר', 'היקף מעגל', 'שטח עיגול', 'פאי'],
+  'geo-solids-6': ['תיבה', 'קובייה', 'גופים', 'נפח', 'נפח תיבה', 'נפח קובייה', 'שטח פנים', 'מנסרה', 'גליל', 'פריסה'],
+  'math-word-4': ['בעיות מילוליות', 'בעיה מילולית', 'בעיות דו שלביות', 'ממוצע'],
+  'math-stats-5': ['ממוצע', 'גרף', 'גרפים', 'דיאגרמת עמודות', 'טבלה', 'נתונים', 'סטטיסטיקה'],
+  'math-word-6': ['בעיות תנועה', 'מהירות זמן דרך', 'בעיות אחוזים', 'בעיות יחס', 'בעיות מילוליות'],
+  'math-enrich-7': ['מספרים שליליים', 'מספרים מכוונים', 'משוואות', 'נעלם', 'אלגברה', 'ציר המספרים'],
+
+  // English
+  'eng-phonics-3': ['צלילים', 'אותיות באנגלית', 'phonics', 'abc', 'קריאה ראשונה', 'שילובי אותיות', 'sh', 'ch', 'th'],
+  'eng-vocab-4': ['אוצר מילים', 'מילים', 'vocab', 'vocabulary', 'משפחה', 'אוכל', 'חיות', 'צבעים', 'בית ספר'],
+  'eng-vocab-5': ['אוצר מילים', 'מילים', 'vocab', 'vocabulary', 'עונות', 'מזג אוויר', 'טיול', 'שגרה', 'מקומות'],
+  'eng-vocab-6': ['אוצר מילים', 'מילים', 'vocab', 'vocabulary', 'band 1', 'band i', 'בנד 1'],
+  'eng-vocab-7': ['אוצר מילים מתקדם', 'band 2', 'band ii', 'בנד 2'],
+  'eng-be-pronouns-4': ['to be', 'am is are', 'כינויי גוף', 'pronouns', 'i you he she', 'פועל להיות'],
+  'eng-have-can-4': ['have', 'has', 'have has', 'can', 'can\'t', 'there is', 'there are', 'יכולת', 'שייכות'],
+  'eng-pres-simple-5': ['present simple', 'הווה פשוט', 'do does', 'don\'t doesn\'t', 'שגרה', 'הרגלים'],
+  'eng-pres-prog-5': ['present progressive', 'present continuous', 'הווה ממושך', 'ing', 'עכשיו'],
+  'eng-past-simple-6': ['past simple', 'עבר פשוט', 'did', 'didn\'t', 'v2', 'פעלים יוצאי דופן', 'irregular'],
+  'eng-future-comp-6': ['future', 'עתיד', 'will', 'going to', 'השוואת תארים', 'comparative', 'superlative', 'than'],
+  'eng-tenses-7': ['conditional', 'תנאי', 'modals', 'should', 'must', 'past progressive', 'זמנים מעורבים'],
+  'eng-reading-4': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה', 'טקסט'],
+  'eng-reading-5': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה', 'טקסט'],
+  'eng-reading-6': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה', 'טקסט'],
+  'eng-reading-7': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה'],
+  'eng-listening-4': ['הבנת הנשמע', 'האזנה', 'listening', 'שמיעה'],
+  'eng-spelling-4': ['איות', 'הכתבה', 'כתיב', 'spelling', 'dictation', 'הרכבת משפטים', 'בניית משפטים'],
+  'eng-speaking-4': ['דיבור', 'speaking', 'שיחה', 'הגייה', 'קריאה בקול'],
+};
+
+/** Normalize Hebrew & English free text so prefixes ("בשברים", "להכין", "והיקף") match cleanly */
+function normalizeFreeText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/[״"'`׳]/g, '')
+    .replace(/[,.;:/\\()[\]\-_–—+!?]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripHebrewPrefix(word: string): string {
+  if (word.length >= 4 && /^[והבלמכש]/.test(word)) {
+    return word.slice(1);
+  }
+  return word;
+}
+
+/**
+ * High-precision syllabus matcher:
+ * - Understands Hebrew prefixes ("בשברים", "והיקף", "למבחן באחוזים") & English terms
+ * - Uses strict scoring so ONLY topics genuinely mentioned in the syllabus are returned
+ * - Distinguishes specific subtopics (e.g. "שטח משולש" picks triangles, NOT rectangles or circles!)
  */
 export function matchTopicsFromSyllabus(
   subject: Subject,
   syllabusText: string,
   childGrade: GradeLevel
 ): string[] {
-  const text = syllabusText.toLowerCase().trim();
-  if (!text) return [];
+  const norm = normalizeFreeText(syllabusText);
+  if (!norm) return [];
+
+  const tokens = norm.split(' ').filter((w) => w.length >= 2);
+  const strippedTokens = tokens.map(stripHebrewPrefix);
+  const normalizedJoined = ` ${tokens.join(' ')} ${strippedTokens.join(' ')} `;
+
   const topics = getTopicsBySubject(subject);
 
   const scored = topics
     .map((t) => {
       let score = 0;
-      if (text.includes(t.title.toLowerCase())) score += 8;
-      for (const kw of t.keywords) {
-        const k = kw.toLowerCase();
-        if (k.length >= 2 && text.includes(k)) {
-          score += k.length >= 4 ? 4 : 2;
+      let exactPhraseHit = false;
+      const titleNorm = normalizeFreeText(t.title);
+      if (titleNorm.length >= 4 && norm.includes(titleNorm)) {
+        score += 14;
+        exactPhraseHit = true;
+      }
+
+      const synList = [...(TOPIC_SYNONYMS[t.id] || []), ...t.keywords];
+      const seenSyn = new Set<string>();
+      for (const rawKw of synList) {
+        const k = normalizeFreeText(rawKw);
+        if (!k || k.length < 2 || seenSyn.has(k)) continue;
+        seenSyn.add(k);
+
+        // Multi-word phrase match — very strong signal!
+        if (k.includes(' ')) {
+          if (norm.includes(k) || normalizedJoined.includes(` ${k} `)) {
+            score += 10;
+            exactPhraseHit = true;
+          } else {
+            // Check if all constituent words appear (with Hebrew prefix stripping)
+            const parts = k.split(' ').filter((p) => p.length >= 2);
+            if (parts.length >= 2 && parts.every((p) => tokens.includes(p) || strippedTokens.includes(p) || strippedTokens.includes(stripHebrewPrefix(p)))) {
+              score += 7.5;
+              exactPhraseHit = true;
+            }
+          }
+          continue;
+        }
+
+        // Single-word match — require whole-word or prefix-stripped word match (no accidental substring collisions!)
+        const kStripped = stripHebrewPrefix(k);
+        if (k.length >= 3) {
+          const directHit = tokens.includes(k) || strippedTokens.includes(k) || strippedTokens.includes(kStripped);
+          if (directHit) {
+            score += k.length >= 5 ? 5.5 : 4;
+          }
+        } else if (tokens.includes(k)) {
+          // Very short English keywords like "sh", "ch", "th", "v2" must match exact whole token!
+          score += 4;
         }
       }
-      // Small bonus for matching child's grade neighborhood
-      if (score > 0 && Math.abs(t.grade - childGrade) <= 1) score += 1.5;
-      return { id: t.id, score };
+
+      if (score <= 0) return { id: t.id, score: 0, exactPhraseHit };
+
+      // Prefer exact child grade when generic concepts exist across grades (e.g. "אוצר מילים", "אנסין")
+      const gradeDist = Math.abs(t.grade - childGrade);
+      if (gradeDist === 0) score += 2.2;
+      else if (gradeDist === 1) score += 0.8;
+      else if (gradeDist >= 3 && !exactPhraseHit) score -= 2.5;
+
+      return { id: t.id, score, exactPhraseHit };
     })
-    .filter((s) => s.score > 0)
+    .filter((s) => s.score >= 3.5)
     .sort((a, b) => b.score - a.score);
 
-  return scored.slice(0, 6).map((s) => s.id);
+  if (scored.length === 0) return [];
+
+  // Prevent flooding with weak tangential hits when strong matches exist
+  const topScore = scored[0].score;
+  const filtered = scored.filter((s, idx) => idx === 0 || s.score >= Math.max(4, topScore * 0.42));
+
+  // If generic multi-grade topic (like eng-vocab-* or eng-reading-*) matched multiple grades, keep only the closest grade!
+  const deduped: string[] = [];
+  let hasVocab = false;
+  let hasReading = false;
+  for (const s of filtered) {
+    if (s.id.startsWith('eng-vocab-')) {
+      if (hasVocab) continue;
+      hasVocab = true;
+    }
+    if (s.id.startsWith('eng-reading-')) {
+      if (hasReading) continue;
+      hasReading = true;
+    }
+    deduped.push(s.id);
+    if (deduped.length >= 5) break;
+  }
+
+  return deduped;
+}
+
+/**
+ * Parse a teacher's pasted English exam vocabulary list!
+ * Supports:
+ * - "apple - תפוח" / "library = ספרייה" / "morning: בוקר"
+ * - Reversed "תפוח - apple"
+ * - Plain comma/newline separated English words ("apple, library, morning") with automatic dictionary lookup!
+ */
+export function parseTeacherVocabList(rawText: string): CustomVocabWord[] {
+  if (!rawText.trim()) return [];
+  const dict = new Map<string, string>();
+  for (const v of ENGLISH_VOCAB_LIST) {
+    dict.set(v.en.toLowerCase(), v.he);
+  }
+
+  const lines = rawText
+    .split(/\r?\n|;/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const result: CustomVocabWord[] = [];
+  const seen = new Set<string>();
+
+  const addPair = (enRaw: string, heRaw: string) => {
+    const en = enRaw.replace(/^[\d.\-*•)\s]+/, '').trim();
+    const he = heRaw.trim();
+    if (!en || !/[a-zA-Z]/.test(en)) return;
+    const key = en.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push({ en, he: he || dict.get(key) || '' });
+  };
+
+  for (const line of lines) {
+    // Pair with separator (-, –, =, :, |, tab)
+    const sepMatch = line.match(/^(.+?)\s*(?:[-–—=:|]|\t)\s*(.+)$/);
+    if (sepMatch) {
+      const left = sepMatch[1].trim();
+      const right = sepMatch[2].trim();
+      const leftHasLatin = /[a-zA-Z]/.test(left);
+      const rightHasLatin = /[a-zA-Z]/.test(right);
+      if (leftHasLatin && !rightHasLatin) {
+        addPair(left, right);
+        continue;
+      }
+      if (rightHasLatin && !leftHasLatin) {
+        addPair(right, left);
+        continue;
+      }
+    }
+
+    // Comma-separated plain English words on one line
+    const commaParts = line.split(/[,،]+/).map((p) => p.trim()).filter(Boolean);
+    for (const part of commaParts) {
+      if (/[a-zA-Z]/.test(part)) {
+        // Split inline "english עברית" if both appear in one chunk
+        const m = part.match(/^([a-zA-Z][a-zA-Z\s'-]*?)\s+([\u0590-\u05FF].+)$/);
+        if (m) {
+          addPair(m[1], m[2]);
+        } else {
+          const mRev = part.match(/^([\u0590-\u05FF][^\s]*?(?:\s+[\u0590-\u05FF]+)*)\s+([a-zA-Z][a-zA-Z\s'-]+)$/);
+          if (mRev) addPair(mRev[2], mRev[1]);
+          else addPair(part, '');
+        }
+      }
+    }
+  }
+
+  return result.slice(0, 60);
 }
 
 /** Build a calm, structured day-by-day study schedule leading right up to examDateIso */
@@ -63,7 +285,6 @@ export function buildStudySchedule(topicIds: string[], examDateIso: string): Exa
 
   const practiceDaysCount = remainingDays - 1;
   for (let i = 0; i < practiceDaysCount; i++) {
-    // Distribute topics evenly across available study days
     const chunk: string[] = [];
     for (let t = 0; t < safeTopics.length; t++) {
       if (t % practiceDaysCount === i || safeTopics.length <= 2) {
@@ -100,6 +321,7 @@ export function createExamPlan(params: {
   examDateIso: string;
   syllabusText: string;
   topicIds: string[];
+  customVocabWords?: CustomVocabWord[];
   createdBy: 'child' | 'parent';
   customAiQuestions?: Question[];
 }): ExamPlan {
@@ -110,8 +332,10 @@ export function createExamPlan(params: {
     subject: params.subject,
     title: params.title.trim() || `מבחן ב${params.subject === 'math' ? 'חשבון וגאומטריה' : 'אנגלית'}`,
     examDateIso: params.examDateIso,
+    examDateHebrew: formatHebrewCalendarDate(params.examDateIso),
     syllabusText: params.syllabusText.trim(),
     topicIds: params.topicIds,
+    customVocabWords: params.customVocabWords || [],
     createdBy: params.createdBy,
     studyDays: buildStudySchedule(params.topicIds, params.examDateIso),
     mockResults: [],
@@ -121,23 +345,49 @@ export function createExamPlan(params: {
   };
 }
 
-/** Generate a balanced Mock Exam across all selected exam topics (+ any AI-generated bespoke questions) */
+/** Generate focused practice questions strictly from the exam's selected topics & teacher word list */
+export function buildCustomVocabDrillQuestions(
+  words: CustomVocabWord[],
+  childGrade: GradeLevel,
+  count = 8
+): Question[] {
+  if (!words || words.length === 0) return [];
+  const questions: Question[] = [];
+  for (let i = 0; i < count; i++) {
+    questions.push(generateCustomVocabQuestion(words, childGrade, ENGLISH_VOCAB_LIST));
+  }
+  return questions;
+}
+
+/** Generate a balanced Mock Exam strictly across selected topics, teacher word list, & AI questions (never pulls unrelated topics!) */
 export function buildMockExamQuestions(exam: ExamPlan, childGrade: GradeLevel, count = 12): Question[] {
   const questions: Question[] = [];
-  // Include any AI custom questions first (up to half)
   if (exam.customAiQuestions && exam.customAiQuestions.length > 0) {
     questions.push(...exam.customAiQuestions.slice(0, Math.min(5, exam.customAiQuestions.length)));
   }
-  const topics = exam.topicIds.length
-    ? exam.topicIds
-    : getTopicsBySubject(exam.subject)
-        .filter((t) => t.grade === childGrade)
-        .map((t) => t.id);
 
+  const customWords = exam.customVocabWords || [];
+  const topics = exam.topicIds || [];
+
+  // If exam has ONLY custom teacher words (and no extra grammar topics), generate 100% from those exact words!
+  if (customWords.length > 0 && topics.length === 0) {
+    while (questions.length < count) {
+      questions.push(generateCustomVocabQuestion(customWords, childGrade, ENGLISH_VOCAB_LIST));
+    }
+    return questions;
+  }
+
+  // Mix custom teacher words + selected topics cleanly
   let i = 0;
-  while (questions.length < count && topics.length > 0) {
-    const tid = topics[i % topics.length];
-    questions.push(generateQuestionForTopic(tid, childGrade));
+  while (questions.length < count) {
+    if (customWords.length > 0 && (i % 2 === 0 || topics.length === 0)) {
+      questions.push(generateCustomVocabQuestion(customWords, childGrade, ENGLISH_VOCAB_LIST));
+    } else if (topics.length > 0) {
+      const tid = topics[i % topics.length];
+      questions.push(generateQuestionForTopic(tid, childGrade));
+    } else {
+      break;
+    }
     i++;
   }
   return questions;

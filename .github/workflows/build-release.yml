@@ -51,25 +51,28 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create or update GitHub Release v1.1.0
+      - name: Create or update GitHub Release v2.0.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s\n' \
-            'גרסה 1.1.0 של **אור לדעת**!' \
+            'גרסה 2.0.0 הגדולה של **אור לדעת** (אליאב, הודיה ותהילה)!' \
             '' \
-            '- ✨ נוספה **תהילה (גן חובה)** עם מסע קריאה וכתיבה חווייתי מלווה בקול, אבחון היכרות, לוח כתיבת אותיות ומילים אינטראקטיבי ומשחק תמונות ומילים!' \
-            '- 🏠 נוסף כפתור **החלף ילד / תפריט ראשי** ברור למעלה מכל מסך באפליקציה.' \
-            '- ☁️ תאימות מלאה 100% לסנכרון הענן הקיים — עדכון ישיר שומר את כל הנתונים והחיבור לענן!' \
+            '- 🔊 **הקראה משופרת**: אנגלית איטית וברורה בהרבה + סליידר מהירות ובוחר קול; ותיקון מלא של ההקראה העברית לתהילה (אותיות, ניקוד ומילים).' \
+            '- 📚 **מאגרי שאלות לשנה שלמה בלי חזרות**: 210+ מילים באנגלית, מחולל דקדוק דינמי (500+ משפטים), 12 קטעי אנסין, 82 מילים ו-20 משפטים לתהילה + חשבון חזותי לגן חובה!' \
+            '- 📝 **הכנה מדויקת למבחנים**: בוחר תאריך עברי/לועזי, זיהוי חומר חופשי מדויק עם אישור נושאים, והזנת רשימת מילים מהמורה באנגלית עם כרטיסיות והכתבה קולית.' \
+            '- 🛡️ **עולם אישי אינטראקטיבי + גיבורי שליחי המצוות (ברוח תרי״ג)**: 6 דמויות גיבורים מאוירות (180–600 מטבעות), גרירה חופשית, בועות דיבור, חבר למסע מתפתח, רקעים ואפקטים!' \
+            '- 🎓 **אזור הורים משודרג**: תיקון באג היעד היומי בנייד (+/−), עליית כיתה והתאמת רמה, ושליחת פתקי גאווה ובונוס מטבעות לילדים.' \
+            '- ⚡ **משימות מתחדשות**: אתגר יומי (×2 מטבעות), חידת פרשה ומידות יומית ורענון זיכרון חכם.' \
             > release-notes.md
-          if gh release view v1.1.0 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v1.1.0 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          if gh release view v2.0.0 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v2.0.0 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
           else
-            gh release create v1.1.0 \
+            gh release create v2.0.0 \
               -R "${{ github.repository }}" \
               --target main \
               artifacts/or-ladaat-windows-exe/*.exe \
               artifacts/or-ladaat-android-apk/*.apk \
-              --title "אור לדעת v1.1.0 — אליאב, הודיה ותהילה (גן חובה)" \
+              --title "אור לדעת v2.0.0 — עולם אינטראקטיבי, שליחי המצוות, תאריך עברי ומאגרי שנה שלמה!" \
               --notes-file release-notes.md
           fi

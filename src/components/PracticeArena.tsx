@@ -49,7 +49,8 @@ export type ArenaMode =
   | { type: 'diagnostic'; subject: Subject }
   | { type: 'topic'; subject: Subject; topicId: string; isJourney?: boolean; count?: number }
   | { type: 'exam-practice'; subject: Subject; examId: string; title: string; questions: Question[] }
-  | { type: 'mock-exam'; subject: Subject; examId: string; title: string; questions: Question[] };
+  | { type: 'mock-exam'; subject: Subject; examId: string; title: string; questions: Question[] }
+  | { type: 'daily-challenge'; subject: Subject; title: string; questions: Question[] };
 
 interface PracticeArenaProps {
   child: ChildProfile;
@@ -94,7 +95,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const isDiagnostic = mode.type === 'diagnostic';
   const isMockExam = mode.type === 'mock-exam';
   const isHebrewKinder = mode.subject === 'hebrew' || child.grade === 0;
-  const diagTotal = getDiagnosticTotalForSubject(mode.subject);
+  const diagTotal = mode.subject === 'math' && child.grade <= 1 ? 10 : getDiagnosticTotalForSubject(mode.subject);
   const targetTotal = isDiagnostic
     ? diagTotal
     : mode.type === 'topic'

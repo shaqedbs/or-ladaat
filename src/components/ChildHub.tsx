@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -6,22 +6,41 @@ import {
   CheckCircle2,
   Compass,
   Gamepad2,
+  Gift,
   Home,
   Languages,
   Lock,
   PenTool,
   Play,
+  RefreshCw,
+  ScrollText,
   Sparkles,
   Star,
   Target,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { getTopicById, getTopicsBySubject } from '../data/curriculum';
-import { getDefaultJourneyTopics, getDiagnosticTotalForSubject } from '../engine/diagnostic';
+import { getTodaysRiddle } from '../data/dailyRiddles';
+import { getPetStage } from '../data/shopItems';
+import {
+  getDefaultJourneyTopics,
+  getDiagnosticTotalForSubject,
+  getReviewTopicsForChild,
+} from '../engine/diagnostic';
 import type { ChildProfile, CurriculumTopic, ExamPlan, GradeLevel, Subject, SyncStatus } from '../types';
-import { daysUntil, g, getChildRank, gradeEstimateDescription, gradeLabel, subjectLabel } from '../utils/hebrew';
-import { speakHebrew } from '../utils/sound';
+import {
+  daysUntil,
+  g,
+  getChildRank,
+  getChildSubjects,
+  gradeEstimateDescription,
+  gradeLabel,
+  subjectLabel,
+  todayIso,
+} from '../utils/hebrew';
+import { playSound, speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
 import { SummaryModal } from './SummaryModal';
 
@@ -38,10 +57,13 @@ interface ChildHubProps {
   onOpenParent: () => void;
   onOpenWorldShop: () => void;
   onStartDiagnostic: () => void;
+  onStartDailyChallenge: () => void;
   onStartJourneyTopic: (topicId: string) => void;
   onStartFreeTopic: (topicId: string) => void;
   onOpenExamPrep: () => void;
   onOpenQuickGames: (initialTab?: 'writing' | 'match') => void;
+  onSolveDailyRiddle: (coins: number) => void;
+  onDismissParentNote: (noteId: string) => void;
 }
 
 type HubSection = 'journey' | 'topics';
@@ -59,37 +81,78 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   onOpenParent,
   onOpenWorldShop,
   onStartDiagnostic,
+  onStartDailyChallenge,
   onStartJourneyTopic,
   onStartFreeTopic,
   onOpenExamPrep,
   onOpenQuickGames,
+  onSolveDailyRiddle,
+  onDismissParentNote,
 }) => {
   const [section, setSection] = useState<HubSection>('journey');
   const [gradeFilter, setGradeFilter] = useState<GradeLevel | 'all'>('all');
   const [summaryTopic, setSummaryTopic] = useState<CurriculumTopic | null>(null);
+  const [riddleChoice, setRiddleChoice] = useState<number | null>(null);
 
   const isKindergarten = child.grade === 0 || child.id === 'tehila';
-  const effectiveSubject: Subject = isKindergarten ? 'hebrew' : subject;
+  const childSubjects = getChildSubjects(child);
+  const effectiveSubject: Subject = childSubjects.includes(subject) ? subject : childSubjects[0];
   const diag = child.diagnostics[effectiveSubject] || child.diagnostics.math;
-  const diagTotal = getDiagnosticTotalForSubject(effectiveSubject);
+  const diagTotal =
+    effectiveSubject === 'math' && child.grade <= 1 ? 10 : getDiagnosticTotalForSubject(effectiveSubject);
   const rank = getChildRank(child);
   const goalPct = Math.min(100, Math.round((child.todayExercises / Math.max(1, child.dailyGoalCount)) * 100));
+  const today = todayIso();
+
+  const unseenNote = (child.parentNotes || []).find((n) => !n.seen) || null;
+  const riddle = useMemo(() => getTodaysRiddle(isKindergarten), [isKindergarten]);
+  const riddleAlreadyDone = child.dailyRiddleDoneDate === today;
+  const challengeAlreadyDone = child.dailyChallengeDoneDate === today;
 
   const journeyTopicIds =
     diag.status === 'completed' && diag.recommendedTopicIds.length > 0
       ? diag.recommendedTopicIds
       : getDefaultJourneyTopics(effectiveSubject, child.grade);
 
+  const masteredJourneyCount = journeyTopicIds.filter((tid) => (child.mastery[tid]?.stars || 0) >= 2).length;
+  const allJourneyMastered = journeyTopicIds.length > 0 && masteredJourneyCount >= journeyTopicIds.length;
+  const reviewTopicIds = getReviewTopicsForChild(child, effectiveSubject);
+
   const subjectExams = exams.filter((e) => e.childId === child.id && e.subject === effectiveSubject);
   const upcomingExam = subjectExams
     .filter((e) => daysUntil(e.examDateIso) >= 0)
     .sort((a, b) => a.examDateIso.localeCompare(b.examDateIso))[0];
 
-  const allSubjectTopics = getTopicsBySubject(effectiveSubject);
+  const allSubjectTopics = getTopicsBySubject(effectiveSubject).filter((t) =>
+    effectiveSubject === 'math' && child.grade > 1 ? t.grade >= 2 : true
+  );
   const filteredTopics =
     gradeFilter === 'all' ? allSubjectTopics : allSubjectTopics.filter((t) => t.grade === gradeFilter);
 
-  const availableGrades: GradeLevel[] = effectiveSubject === 'math' ? [2, 3, 4, 5, 6, 7] : [3, 4, 5, 6, 7];
+  const availableGrades: GradeLevel[] =
+    effectiveSubject === 'math'
+      ? child.grade <= 1
+        ? [0, 1, 2]
+        : [2, 3, 4, 5, 6, 7]
+      : effectiveSubject === 'hebrew'
+        ? [0, 1]
+        : [3, 4, 5, 6, 7];
+
+  const petEmoji = child.pet ? getPetStage(child.pet).current.emoji : '🦁';
+
+  const handleRiddleAnswer = (idx: number) => {
+    if (riddleChoice !== null || riddleAlreadyDone) return;
+    setRiddleChoice(idx);
+    if (idx === riddle.correctIndex) {
+      playSound('celebrate', soundEnabled);
+      if (isKindergarten && soundEnabled) speakHebrew(riddle.explanation);
+      onSolveDailyRiddle(riddle.coins);
+    } else {
+      playSound('gentle-try', soundEnabled);
+      if (isKindergarten && soundEnabled) speakHebrew('כמעט! בואי ננסה תשובה אחרת!');
+      window.setTimeout(() => setRiddleChoice(null), 900);
+    }
+  };
 
   return (
     <div className={`hub-page ${isKindergarten ? 'kinder-hub' : ''}`}>
@@ -129,7 +192,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             🔥 <strong>{child.streakDays}</strong>
           </span>
           <button type="button" className="btn btn-soft btn-sm" onClick={onOpenWorldShop}>
-            <Award size={16} /> {isKindergarten ? 'הַגָּן שֶׁלִּי' : 'העולם והחנות שלי'}
+            <span>{petEmoji}</span> {isKindergarten ? 'הַגָּן וְהַחֲנוּת' : 'העולם והחנות שלי'}
           </button>
           <button
             type="button"
@@ -147,25 +210,111 @@ export const ChildHub: React.FC<ChildHubProps> = ({
       </header>
 
       <main className="hub-main">
-        {/* KINDERGARTEN HUB FOR TEHILA — 100% Audio-Guided, Big Visual Cards, Zero Reading Required! */}
+        {/* PARENT SURPRISE GIFT BANNER (When parents send an encouragement note or coin bonus!) */}
+        {unseenNote && (
+          <section className="parent-gift-banner">
+            <div className="gift-banner-icon">
+              <Gift size={28} />
+            </div>
+            <div className="gift-banner-body">
+              <div className="gift-banner-from">💌 הפתעה מ{unseenNote.fromLabel}!</div>
+              <p className="gift-banner-msg">״{unseenNote.message}״</p>
+              {unseenNote.bonusCoins > 0 && (
+                <span className="gift-bonus-pill">🪙 +{unseenNote.bonusCoins} מטבעות נוספו לארנק שלך!</span>
+              )}
+            </div>
+            <div className="gift-banner-actions">
+              {isKindergarten && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() => speakHebrew(`הפתעה מ${unseenNote.fromLabel}! ${unseenNote.message}`)}
+                >
+                  <Volume2 size={16} /> שִׁמְעִי
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  playSound('celebrate', soundEnabled);
+                  onDismissParentNote(unseenNote.id);
+                }}
+              >
+                🎉 איזה כיף! תודה!
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* KINDERGARTEN HUB FOR TEHILA — Audio-Guided Hebrew Reading/Writing + Visual Kindergarten Math! */}
         {isKindergarten ? (
           <>
+            {/* Giant visual subject switcher for Tehila */}
+            <div className="kinder-subject-switch" role="tablist" aria-label="בחירת מקצוע לתהילה">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveSubject === 'hebrew'}
+                className={`kinder-sub-btn ${effectiveSubject === 'hebrew' ? 'active' : ''}`}
+                onClick={() => {
+                  if (soundEnabled) speakHebrew('קריאה וכתיבה בעברית!');
+                  onChangeSubject('hebrew');
+                }}
+              >
+                <span>📖</span>
+                <span>קְרִיאָה וּכְתִיבָה</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveSubject === 'math'}
+                className={`kinder-sub-btn ${effectiveSubject === 'math' ? 'active' : ''}`}
+                onClick={() => {
+                  if (soundEnabled) speakHebrew('חשבון לגן! בואי נספור ונשחק עם צורות ומספרים!');
+                  onChangeSubject('math');
+                }}
+              >
+                <span>🔢</span>
+                <span>חֶשְׁבּוֹן לַגַּן</span>
+              </button>
+              {childSubjects.includes('english') && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveSubject === 'english'}
+                  className={`kinder-sub-btn ${effectiveSubject === 'english' ? 'active' : ''}`}
+                  onClick={() => onChangeSubject('english')}
+                >
+                  <span>🔤</span>
+                  <span>אַנְגְּלִית (כִּתָּה א׳)</span>
+                </button>
+              )}
+            </div>
+
             {/* Audio Welcome + Daily Star Goal */}
             <section className="hero-card kinder-hero">
               <div className="kinder-hero-row">
                 <div className="hero-content">
                   <div className="hero-badge">
-                    <Sparkles size={16} /> מַסַּע הַקְּרִיאָה וְהַכְּתִיבָה שֶׁל תְּהִילָּה
+                    <Sparkles size={16} />{' '}
+                    {effectiveSubject === 'math'
+                      ? 'חֶשְׁבּוֹן וְצוּרוֹת בְּכֵיף לִתְהִילָּה!'
+                      : 'מַסַּע הַקְּרִיאָה וְהַכְּתִיבָה שֶׁל תְּהִילָּה'}
                   </div>
                   <h2>
-                    {diag.status === 'completed'
-                      ? 'הַיּוֹם לוֹמְדִים לִקְרֹא וְלִכְתֹּב בְּכֵיף!'
-                      : 'בּוֹאִי נְשַׂחֵק מִשְׂחַק הֶכֵּרוּת קָטָן!'}
+                    {effectiveSubject === 'math'
+                      ? 'סוֹפְרִים, מְחַבְּרִים וּמְגַלִּים צוּרוֹת!'
+                      : diag.status === 'completed'
+                        ? 'הַיּוֹם לוֹמְדִים לִקְרֹא וְלִכְתֹּב בְּכֵיף!'
+                        : 'בּוֹאִי נְשַׂחֵק מִשְׂחַק הֶכֵּרוּת קָטָן!'}
                   </h2>
                   <p>
-                    {diag.status === 'completed'
-                      ? `יֹופִי תְּהִילָּה! כְּבָר כָּתַבְתְּ ${child.tracedLetters?.length || 0} אוֹתִיּוֹת וּמִלִּים — בַּחֲרִי מִשְׂחָק וְנַמְשִׁיךְ!`
-                      : 'נְשַׂחֵק יַחַד 10 שְׁאֵלוֹת עִם קוֹל וּתְמוּנוֹת כְּדֵי לְהַכִּיר מָה אַתְּ כְּבָר יוֹדַעַת! תָּמִיד אֶפְשָׁר לִלְחֹץ "לֹא יוֹדַעַת".'}
+                    {effectiveSubject === 'math'
+                      ? 'תַּרְגִּילִים צִבְעוֹנִיִּים עִם תַּפּוּחִים, כּוֹכָבִים, צוּרוֹת וְהַקְרָאָה בְּקוֹל!'
+                      : diag.status === 'completed'
+                        ? `יֹופִי תְּהִילָּה! כְּבָר כָּתַבְתְּ ${child.tracedLetters?.length || 0} אוֹתִיּוֹת וּמִלִּים — בַּחֲרִי מִשְׂחָק וְנַמְשִׁיךְ!`
+                        : 'נְשַׂחֵק יַחַד 10 שְׁאֵלוֹת עִם קוֹל וּתְמוּנוֹת כְּדֵי לְהַכִּיר מָה אַתְּ כְּבָר יוֹדַעַת! תָּמִיד אֶפְשָׁר לִלְחֹץ "לֹא יוֹדַעַת".'}
                   </p>
                   <div className="hero-actions">
                     {diag.status !== 'completed' ? (
@@ -186,9 +335,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       className="btn btn-outline-light btn-lg"
                       onClick={() =>
                         speakHebrew(
-                          diag.status === 'completed'
-                            ? 'שלום תהילה! איזה כיף שבאת! בחרי משחק: ציור וכתיבת אותיות, משחק תמונות ומילים, או המשיכי במסע הקריאה שלך!'
-                            : 'שלום תהילה! בואי נשחק משחק היכרות קצר עם תמונות וקול, או נצייר ונכתוב אותיות בלוח הכתיבה!'
+                          effectiveSubject === 'math'
+                            ? 'שלום תהילה! כאן סופרים תפוחים, מגלים צורות ומשחקים בחיבור וחיסור עם תמונות!'
+                            : diag.status === 'completed'
+                              ? 'שלום תהילה! איזה כיף שבאת! בחרי משחק: ציור וכתיבת אותיות, משחק תמונות ומילים, או המשיכי במסע הקריאה שלך!'
+                              : 'שלום תהילה! בואי נשחק משחק היכרות קצר עם תמונות וקול, או נצייר ונכתוב אותיות בלוח הכתיבה!'
                         )
                       }
                     >
@@ -213,7 +364,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 type="button"
                 className="kinder-action-card kinder-write"
                 onClick={() => {
-                  if (soundEnabled) speakHebrew('לוח כתיבת אותיות ומילים! בואי נכתוב יחד!');
+                  if (soundEnabled) speakHebrew('לוּחַ כְּתִיבָה וְאוֹתִיּוֹת! בּוֹאִי נִכְתֹּב יַחַד!');
                   onOpenQuickGames('writing');
                 }}
               >
@@ -229,7 +380,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 type="button"
                 className="kinder-action-card kinder-match"
                 onClick={() => {
-                  if (soundEnabled) speakHebrew('משחק תמונות ומילים! בואי נתאים מילים לתמונות!');
+                  if (soundEnabled) speakHebrew('מִשְׂחַק תְּמוּנוֹת וּמִלִּים! בּוֹאִי נַתְאִים מִלִּים לַתְּמוּנוֹת!');
                   onOpenQuickGames('match');
                 }}
               >
@@ -245,24 +396,77 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 type="button"
                 className="kinder-action-card kinder-garden"
                 onClick={() => {
-                  if (soundEnabled) speakHebrew('הגן והחנות של תהילה! בואי נקשט את הגן שלך!');
+                  if (soundEnabled) speakHebrew('הַגָּן וְהַחֲנוּת שֶׁל תְּהִילָּה! בּוֹאִי נְשַׂחֵק עִם הַפַּרְפָּר וּנְקַשֵּׁט אֶת הַגָּן!');
                   onOpenWorldShop();
                 }}
               >
-                <div className="kinder-big-emoji">🌈</div>
+                <div className="kinder-big-emoji">{petEmoji}</div>
                 <h3>הַגָּן וְהַחֲנוּת שֶׁלִּי</h3>
-                <p>קוֹנִים פְּרָחִים, פַּרְפָּרִים וּמַדְבֵּקוֹת בַּמַּטְבְּעוֹת!</p>
+                <p>מְשַׂחֲקִים עִם הַחֲבֵרִים בַּגָּן וְקוֹנִים פְּרָסִים!</p>
                 <span className="kinder-tap-pill">
                   <Award size={16} /> 🪙 {child.coins} מַטְבְּעוֹת
                 </span>
               </button>
             </section>
 
-            {/* Tehila's Audio-Guided Reading & Writing Journey Map */}
+            {/* Daily Values Riddle + Daily Bonus Challenge for Tehila */}
+            <section className="daily-bonuses-row">
+              <div className="card-panel daily-riddle-card">
+                <div className="riddle-head">
+                  <span className="riddle-cat-pill">
+                    {riddle.emoji} חִידַת הַיּוֹם · {riddle.category}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-pill"
+                    onClick={() => speakHebrew(riddle.audioHe || riddle.question)}
+                    aria-label="הקרא חידת היום"
+                  >
+                    <Volume2 size={18} />
+                  </button>
+                </div>
+                <h3>{riddle.question}</h3>
+                {riddleAlreadyDone ? (
+                  <div className="done-chip">🌟 פָּתַרְתְּ אֶת חִידַת הַיּוֹם וְזָכִית בְּ-+{riddle.coins} 🪙!</div>
+                ) : (
+                  <div className="riddle-options-row">
+                    {riddle.options.map((opt, i) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        className={`riddle-opt-btn ${
+                          riddleChoice === i ? (i === riddle.correctIndex ? 'correct' : 'wrong') : ''
+                        }`}
+                        onClick={() => handleRiddleAnswer(i)}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="card-panel daily-challenge-card">
+                <div className="riddle-cat-pill accent">
+                  <Zap size={15} /> אֶתְגַּר הַיּוֹם · מַטְבְּעוֹת כְּפוּלִים!
+                </div>
+                <h3>5 שְׁאֵלוֹת הַפְתָּעָה חֲדָשׁוֹת לַיּוֹם!</h3>
+                <p className="muted-note">כָּל יוֹם מִשְׂחָק חָדָשׁ שֶׁנּוֹתֵן ×2 מַטְבְּעוֹת וּמְגַדֵּל אֶת הֶחָבֵר בַּגָּן!</p>
+                <button type="button" className="btn btn-primary" onClick={onStartDailyChallenge}>
+                  <Zap size={17} /> {challengeAlreadyDone ? 'שַׂחֲקִי אֶתְגַּר נוֹסָף!' : 'הַתְחִילִי אֶתְגַּר הַיּוֹם! 🌟'}
+                </button>
+              </div>
+            </section>
+
+            {/* Tehila's Audio-Guided Journey Map (Hebrew or Kindergarten Math) */}
             <section className="journey-section">
               <div className="section-intro-row">
                 <div>
-                  <h2>🗺️ הַמַּסָּע שֶׁל תְּהִילָּה — לוֹמְדִים לִקְרֹא וְלִכְתֹּב!</h2>
+                  <h2>
+                    {effectiveSubject === 'math'
+                      ? '🔢 הַמַּסָּע שֶׁל תְּהִילָּה בְּחֶשְׁבּוֹן וְצוּרוֹת!'
+                      : '🗺️ הַמַּסָּע שֶׁל תְּהִילָּה — לוֹמְדִים לִקְרֹא וְלִכְתֹּב!'}
+                  </h2>
                   <p>לַחֲצִי עַל הָרַמְקוֹל 🔊 בְּכָל שָׁלָב כְּדֵי לִשְׁמֹעַ מָה עוֹשִׂים, וְאָז עַל "שַׂחֲקִי"!</p>
                 </div>
                 {diag.status === 'completed' && (
@@ -330,7 +534,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             </section>
           </>
         ) : (
-          /* STANDARD ELEMENTARY HUB FOR ELIAV (6th) & HODAYA (4th) */
+          /* ELEMENTARY HUB FOR ELIAV & HODAYA */
           <>
             <section className="subject-header-row">
               <div className="subject-tabs" role="tablist" aria-label="בחירת מקצוע">
@@ -421,6 +625,61 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </section>
             )}
 
+            {/* DAILY CHALLENGE + DAILY PARASHA & MIDDOT VALUES RIDDLE */}
+            <section className="daily-bonuses-row">
+              <div className="card-panel daily-challenge-card">
+                <div className="riddle-cat-pill accent">
+                  <Zap size={15} /> אתגר היום · ×2 מטבעות (מתחדש כל יום!)
+                </div>
+                <h3>
+                  {allJourneyMastered
+                    ? '🏆 מסלול אלופים — משימות אתגר והעשרה אינסופיות!'
+                    : `משימת בונוס יומית ב${subjectLabel(effectiveSubject)} (5 שאלות)`}
+                </h3>
+                <p className="muted-note">
+                  {challengeAlreadyDone
+                    ? 'אלוף/ה! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!'
+                    : 'שאלות מגוונות שמחזקות את הידע שלך, מזכות במטבעות כפולים ומצמיחות את החבר שלך בעולם האישי!'}
+                </p>
+                <div className="hero-actions">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={onStartDailyChallenge}>
+                    <Zap size={16} /> {challengeAlreadyDone ? 'עוד סבב אתגר!' : 'צא לאתגר היום (×2 🪙)'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="card-panel daily-riddle-card">
+                <div className="riddle-head">
+                  <span className="riddle-cat-pill">
+                    <ScrollText size={14} /> {riddle.emoji} חידת היום · {riddle.category}
+                  </span>
+                  <span className="coin-mini-tag">+{riddle.coins} 🪙</span>
+                </div>
+                <h3>{riddle.question}</h3>
+                {riddleAlreadyDone ? (
+                  <div className="riddle-done-box">
+                    <strong>✅ פתרת את חידת היום!</strong>
+                    <span>{riddle.explanation}</span>
+                  </div>
+                ) : (
+                  <div className="riddle-options-row">
+                    {riddle.options.map((opt, i) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        className={`riddle-opt-btn ${
+                          riddleChoice === i ? (i === riddle.correctIndex ? 'correct' : 'wrong') : ''
+                        }`}
+                        onClick={() => handleRiddleAnswer(i)}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
             {/* Quick Mode Action Cards */}
             <section className="mode-cards-row">
               <button type="button" className="mode-card exam-mode-card" onClick={onOpenExamPrep}>
@@ -432,7 +691,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   <p>
                     {upcomingExam
                       ? `קרוב: ${upcomingExam.title} (בעוד ${daysUntil(upcomingExam.examDateIso)} ימים)`
-                      : 'ספרו מה חומר המבחן — ונבנה תוכנית אימון, דפי סיכום ומבחן דמה!'}
+                      : 'הזינו חומר, תאריך עברי/לועזי או רשימת מילים מהמורה — ונכין אתכם ב-100%!'}
                   </p>
                 </div>
                 {upcomingExam && <span className="pill-accent">פעיל!</span>}
@@ -449,11 +708,41 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   <p>
                     {effectiveSubject === 'math'
                       ? 'תרגול מהנה וממוקד של לוח הכפל בלי לחץ זמן + מעקב התקדמות'
-                      : 'התאמת מילים עם הקראה קולית ותרגול הגייה במיקרופון'}
+                      : 'התאמת מילים עם הקראה איטית ותרגול הגייה במיקרופון'}
                   </p>
                 </div>
               </button>
             </section>
+
+            {/* Spaced Repetition Refresh Strip (when older practiced topics need a quick tune-up) */}
+            {reviewTopicIds.length > 0 && (
+              <section className="card-panel review-strip">
+                <div className="section-intro-row">
+                  <div>
+                    <h3>
+                      <RefreshCw size={17} /> רענון זיכרון חכם (לשמור על שליטה כל השנה!)
+                    </h3>
+                    <p className="muted-note">נושאים שכדאי לרענן היום כדי שלא יישכחו:</p>
+                  </div>
+                  <div className="chip-row">
+                    {reviewTopicIds.map((tid) => {
+                      const t = getTopicById(tid);
+                      if (!t) return null;
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          className="filter-pill active"
+                          onClick={() => onStartFreeTopic(tid)}
+                        >
+                          {t.icon} {t.title} ({child.mastery[tid]?.score || 0}%)
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* Tabs: Personal Journey Map vs Free Topic Explorer */}
             <div className="section-switch-bar">
@@ -481,11 +770,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       ? 'מפת המסע האישית שנבנתה במיוחד עבורך'
                       : `מפת המסע המומלצת ל${gradeLabel(child.grade)}`}
                   </h2>
-                  <p>התקדמו שלב אחר שלב בקצב רגוע, אספו כוכבים וגלו אתגרים חדשים!</p>
+                  <p>
+                    {allJourneyMastered
+                      ? '🏆 כל הכבוד! סיימת את כל שלבי המסלול — נפתחו לך אתגרי אלופים והעשרה לכיתה הבאה!'
+                      : 'התקדמו שלב אחר שלב בקצב רגוע, אספו כוכבים וגלו אתגרים חדשים!'}
+                  </p>
                 </div>
 
                 <div className="journey-path-grid">
-                  {journeyTopicIds.slice(0, 10).map((tid, idx) => {
+                  {journeyTopicIds.slice(0, 12).map((tid, idx) => {
                     const topic = getTopicById(tid);
                     if (!topic) return null;
                     const m = child.mastery[tid];

@@ -32,12 +32,13 @@ const STRANDS: Record<Subject, { key: string; label: string }[]> = {
   ],
 };
 
-function clampGrade(n: number, subject: Subject): GradeLevel {
+function clampGrade(n: number, subject: Subject, childGrade: GradeLevel): GradeLevel {
   if (subject === 'hebrew') {
     return (n >= 0.75 ? 1 : 0) as GradeLevel;
   }
-  const min = subject === 'math' ? 2 : 3;
-  const clamped = Math.max(min, Math.min(7, Math.round(n)));
+  const min = subject === 'math' ? (childGrade <= 1 ? 0 : 2) : 3;
+  const max = subject === 'math' && childGrade <= 1 ? 2 : 7;
+  const clamped = Math.max(min, Math.min(max, Math.round(n)));
   return clamped as GradeLevel;
 }
 
@@ -50,7 +51,7 @@ export function getNextDiagnosticQuestion(diag: DiagnosticState, child: ChildPro
   if (diag.subject === 'hebrew') {
     return generateHebrewByLevelStrand(strandEst, strandObj.key);
   }
-  const targetGrade = clampGrade(strandEst, diag.subject);
+  const targetGrade = clampGrade(strandEst, diag.subject, child.grade);
   if (diag.subject === 'math') {
     return generateMathByGradeStrand(targetGrade, strandObj.key);
   }
@@ -65,12 +66,13 @@ export function recordDiagnosticAnswer(
 ): DiagnosticState {
   const strands = STRANDS[diag.subject];
   const isHeb = diag.subject === 'hebrew';
-  const minGrade = isHeb ? 0 : diag.subject === 'math' ? 2 : 3;
-  const maxGrade = isHeb ? 1.2 : 7;
+  const isKinderMath = diag.subject === 'math' && child.grade <= 1;
+  const minGrade = isHeb || isKinderMath ? 0 : diag.subject === 'math' ? 2 : 3;
+  const maxGrade = isHeb ? 1.2 : isKinderMath ? 2 : 7;
   const prevStrandEst = diag.strandEstimates[question.strand] ?? diag.currentEstGrade ?? child.grade;
   const prevOverall = diag.currentEstGrade ?? child.grade;
 
-  const stepScale = isHeb ? 0.35 : 1;
+  const stepScale = isHeb || isKinderMath ? 0.35 : 1;
   const delta = (outcome === 'correct' ? 0.65 : outcome === 'wrong' ? -0.55 : -0.8) * stepScale;
   const nextStrandEst = Math.max(minGrade, Math.min(maxGrade, Number((prevStrandEst + delta).toFixed(2))));
   const nextOverall = Math.max(minGrade, Math.min(maxGrade, Number((prevOverall + delta * 0.55).toFixed(2))));
@@ -89,7 +91,7 @@ export function recordDiagnosticAnswer(
     [question.strand]: nextStrandEst,
   };
 
-  const totalNeeded = getDiagnosticTotalForSubject(diag.subject);
+  const totalNeeded = isKinderMath ? KINDERGARTEN_DIAGNOSTIC_TOTAL : getDiagnosticTotalForSubject(diag.subject);
   const isCompleted = answers.length >= totalNeeded;
   if (!isCompleted) {
     return {
@@ -113,15 +115,14 @@ export function recordDiagnosticAnswer(
 
   const avgEst = strandScores.reduce((acc, s) => acc + s.est, 0) / strandScores.length;
   const strengths = strandScores
-    .filter((s) => (isHeb ? s.correctRate >= 0.65 : s.est >= child.grade - 0.1 || s.correctRate >= 0.75))
+    .filter((s) => (isHeb || isKinderMath ? s.correctRate >= 0.65 : s.est >= child.grade - 0.1 || s.correctRate >= 0.75))
     .map((s) => s.label);
   const areasToGrow = strandScores
-    .filter((s) => (isHeb ? s.correctRate < 0.55 : s.est < child.grade - 0.25 || s.correctRate < 0.5))
+    .filter((s) => (isHeb || isKinderMath ? s.correctRate < 0.55 : s.est < child.grade - 0.25 || s.correctRate < 0.5))
     .map((s) => s.label);
 
   let recommendedTopicIds: string[];
   if (isHeb) {
-    // Pedagogical Hebrew literacy progression adapted to Tehila's diagnostic results:
     const lettersWeak = (strandScores.find((s) => s.key === 'letters')?.correctRate ?? 1) < 0.7;
     const phonemicWeak = (strandScores.find((s) => s.key === 'phonemic')?.correctRate ?? 1) < 0.7;
     const nikudWeak = (strandScores.find((s) => s.key === 'nikud')?.correctRate ?? 0) < 0.7;
@@ -130,13 +131,14 @@ export function recordDiagnosticAnswer(
     if (phonemicWeak) ordered.push('heb-phonemic-0');
     ordered.push('heb-nikud-a-0', 'heb-writing-0', 'heb-nikud-i-e-0', 'heb-syllables-0', 'heb-nikud-o-u-0', 'heb-words-0');
     if (!nikudWeak) ordered.push('heb-sentences-1');
-    // Append any remaining Hebrew topics so all 9 stages appear cleanly
     for (const t of getTopicsBySubject('hebrew')) {
       if (!ordered.includes(t.id)) ordered.push(t.id);
     }
     recommendedTopicIds = ordered;
+  } else if (isKinderMath) {
+    recommendedTopicIds = ['math-count-0', 'math-shapes-0', 'math-compare-0', 'math-add-0', 'math-sub-0', 'math-add-sub-2'];
   } else {
-    const subjectTopics = getTopicsBySubject(diag.subject);
+    const subjectTopics = getTopicsBySubject(diag.subject).filter((t) => !(diag.subject === 'math' && t.grade <= 1));
     const scoredTopics = subjectTopics.map((topic) => {
       const sEst = strandEstimates[topic.strand] ?? avgEst;
       const diff = topic.grade - sEst;
@@ -197,10 +199,53 @@ export function getDefaultJourneyTopics(subject: Subject, grade: GradeLevel): st
       'heb-sentences-1',
     ];
   }
-  const topics = getTopicsBySubject(subject);
+  if (subject === 'math' && grade <= 1) {
+    return ['math-count-0', 'math-shapes-0', 'math-compare-0', 'math-add-0', 'math-sub-0', 'math-add-sub-2'];
+  }
+  const topics = getTopicsBySubject(subject).filter((t) => !(subject === 'math' && t.grade <= 1));
   const near = topics
     .filter((t) => t.grade >= Math.max(2, grade - 1) && t.grade <= Math.min(7, grade + 1))
     .sort((a, b) => a.grade - b.grade);
   const rest = topics.filter((t) => !near.some((n) => n.id === t.id)).sort((a, b) => a.grade - b.grade);
   return [...near, ...rest].map((t) => t.id);
+}
+
+/** Spaced Repetition: topics needing a refresh (>10 days untouched or <80% mastery) */
+export function getReviewTopicsForChild(child: ChildProfile, subject: Subject): string[] {
+  const now = Date.now();
+  const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
+  const topics = getTopicsBySubject(subject).filter((t) =>
+    subject === 'math' && child.grade > 1 ? t.grade >= 2 : true
+  );
+  return topics
+    .filter((t) => {
+      const m = child.mastery[t.id];
+      if (!m || m.attempts === 0) return false;
+      return m.score < 80 || now - (m.updatedAt || 0) > tenDaysMs;
+    })
+    .sort((a, b) => (child.mastery[a.id]?.score || 0) - (child.mastery[b.id]?.score || 0))
+    .slice(0, 4)
+    .map((t) => t.id);
+}
+
+/** Build a fresh, rotating Daily Bonus Challenge (5 questions, 2x coins!) — endless year-long variety */
+export function buildDailyChallengeQuestions(child: ChildProfile, subject: Subject, count = 5): Question[] {
+  const journey =
+    child.diagnostics[subject]?.recommendedTopicIds?.length
+      ? child.diagnostics[subject].recommendedTopicIds
+      : getDefaultJourneyTopics(subject, child.grade);
+  const review = getReviewTopicsForChild(child, subject);
+  // Mix review topics + current journey + champions enrichment (grade + 1)
+  const enrichment = getTopicsBySubject(subject)
+    .filter((t) => t.grade === Math.min(7, child.grade + 1))
+    .map((t) => t.id);
+  const daySeed = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
+  const pool = Array.from(new Set([...review, ...journey.slice(0, 6), ...enrichment]));
+  const safePool = pool.length ? pool : journey;
+  const qs: Question[] = [];
+  for (let i = 0; i < count; i++) {
+    const tid = safePool[(daySeed + i) % safePool.length];
+    qs.push(generateQuestionForTopic(tid, child.grade));
+  }
+  return qs;
 }

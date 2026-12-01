@@ -150,6 +150,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                         📖 קְרִיאָה {hebDone ? '✓ מותאם' : '· היכרות'}
                       </span>
                       <span className="mini-status done">✏️ כְּתִיבָה</span>
+                      <span className="mini-status done">🔢 חֶשְׁבּוֹן</span>
                     </>
                   ) : (
                     <>
@@ -162,6 +163,10 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                     </>
                   )}
                 </div>
+
+                {(child.parentNotes || []).some((n) => !n.seen) && (
+                  <div className="profile-gift-tag">💌 יש לך הפתעה מההורים!</div>
+                )}
 
                 {upcomingExams.length > 0 && (
                   <div className="profile-exam-tag">

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowRight,
@@ -6,9 +6,13 @@ import {
   Cloud,
   Copy,
   Download,
+  Gift,
+  GraduationCap,
   Home,
   KeyRound,
   Lock,
+  Minus,
+  Plus,
   QrCode,
   RefreshCw,
   Settings,
@@ -16,12 +20,16 @@ import {
   Target,
   Trash2,
   Upload,
+  Volume2,
 } from 'lucide-react';
 import { getTopicsBySubject } from '../data/curriculum';
-import { createExamPlan, matchTopicsFromSyllabus } from '../engine/examPrep';
-import type { AppState, ChildId, CloudProvider, ExamPlan, Subject, SyncStatus } from '../types';
+import { createExamPlan, matchTopicsFromSyllabus, parseTeacherVocabList } from '../engine/examPrep';
+import type { AppState, ChildId, CloudProvider, ExamPlan, GradeLevel, Subject, SyncStatus } from '../types';
 import { formatHebrewDate, getChildSubjects, gradeEstimateDescription, gradeLabel, subjectLabel } from '../utils/hebrew';
-import { createInitialAppState, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
+import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
+import { configureSpeechSettings, getAvailableVoices, speakEnglish, speakHebrew } from '../utils/sound';
+import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
+import { HebrewDateInput } from './HebrewDateInput';
 
 interface ParentZoneProps {
   state: AppState;
@@ -59,7 +67,43 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
   const [examSyllabus, setExamSyllabus] = useState('');
+  const [examVocabRaw, setExamVocabRaw] = useState('');
+  const [examTopics, setExamTopics] = useState<string[]>([]);
   const [examSavedMsg, setExamSavedMsg] = useState('');
+
+  // Fixed mobile-friendly goal draft inputs (only clamped on blur/commit!)
+  const [goalDrafts, setGoalDrafts] = useState<Record<ChildId, string>>({
+    eliav: String(state.profiles.eliav.dailyGoalCount),
+    hodaya: String(state.profiles.hodaya.dailyGoalCount),
+    tehila: String(state.profiles.tehila.dailyGoalCount),
+  });
+
+  // Parent encouragement gift state
+  const [giftChild, setGiftChild] = useState<ChildId>('eliav');
+  const [giftFrom, setGiftFrom] = useState('אבא ואמא');
+  const [giftMessage, setGiftMessage] = useState('');
+  const [giftCoins, setGiftCoins] = useState(40);
+  const [giftNotice, setGiftNotice] = useState('');
+
+  // Grade promotion notice
+  const [gradeNotice, setGradeNotice] = useState('');
+
+  // Available device voices
+  const [enVoices, setEnVoices] = useState<{ name: string; lang: string }[]>([]);
+  const [heVoices, setHeVoices] = useState<{ name: string; lang: string }[]>([]);
+
+  useEffect(() => {
+    const refreshVoices = () => {
+      setEnVoices(getAvailableVoices('en'));
+      setHeVoices(getAvailableVoices('he'));
+    };
+    refreshVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+      return () => window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+    }
+    return undefined;
+  }, []);
 
   // Settings / Sync state
   const [newPin, setNewPin] = useState('');
@@ -73,6 +117,11 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [pairingNotice, setPairingNotice] = useState('');
   const [geminiKey, setGeminiKey] = useState(state.settings.geminiApiKey);
   const [copiedMsg, setCopiedMsg] = useState('');
+
+  const parsedExamVocab = useMemo(
+    () => (examSub === 'english' ? parseTeacherVocabList(examVocabRaw) : []),
+    [examSub, examVocabRaw]
+  );
 
   const pairingCode =
     state.settings.sync.provider !== 'none'
@@ -150,16 +199,93 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
 
   const child = state.profiles[reportChild];
 
+  const setChildDailyGoal = (cid: ChildId, rawVal: number) => {
+    const val = Math.max(3, Math.min(40, Math.round(rawVal)));
+    setGoalDrafts((prev) => ({ ...prev, [cid]: String(val) }));
+    onUpdateState((prev) => ({
+      ...prev,
+      profiles: {
+        ...prev.profiles,
+        [cid]: { ...prev.profiles[cid], dailyGoalCount: val, updatedAt: Date.now() },
+      },
+    }));
+  };
+
+  const handleGradeChange = (cid: ChildId, nextGrade: GradeLevel, resetDiagnostic: boolean) => {
+    const target = state.profiles[cid];
+    onUpdateState((prev) => {
+      const p = prev.profiles[cid];
+      return {
+        ...prev,
+        profiles: {
+          ...prev.profiles,
+          [cid]: {
+            ...p,
+            grade: nextGrade,
+            diagnostics: resetDiagnostic
+              ? {
+                  math: createInitialDiagnostic('math', nextGrade),
+                  english: createInitialDiagnostic('english', nextGrade),
+                  hebrew: createInitialDiagnostic('hebrew', nextGrade),
+                }
+              : p.diagnostics,
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    });
+    setGradeNotice(
+      resetDiagnostic
+        ? `🎓 ${target.name} עודכן/ה ל${gradeLabel(nextGrade)} והאבחון אופס להתאמת הרמה החדשה (כל המטבעות, המדליות והעולם האישי נשמרו!).`
+        : `🎓 ${target.name} עודכן/ה ל${gradeLabel(nextGrade)}! המסלול התעדכן אוטומטית.`
+    );
+  };
+
+  const handleSendGiftNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = state.profiles[giftChild];
+    const msg = giftMessage.trim() || `כל הכבוד ${target.name}! אנחנו כל כך גאים בך על המאמץ וההשקעה!`;
+    const noteId = `note_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    onUpdateState((prev) => {
+      const p = prev.profiles[giftChild];
+      return {
+        ...prev,
+        profiles: {
+          ...prev.profiles,
+          [giftChild]: {
+            ...p,
+            coins: p.coins + giftCoins,
+            totalCoinsEarned: p.totalCoinsEarned + giftCoins,
+            parentNotes: [
+              {
+                id: noteId,
+                message: msg,
+                bonusCoins: giftCoins,
+                fromLabel: giftFrom.trim() || 'אבא ואמא',
+                createdAt: Date.now(),
+                seen: false,
+              },
+              ...(p.parentNotes || []),
+            ].slice(0, 30),
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    });
+    setGiftMessage('');
+    setGiftNotice(`💌 נשלח פתק גאווה${giftCoins > 0 ? ` + ${giftCoins} מטבעות` : ''} ל${target.name}! ההפתעה תקפוץ בכניסה הבאה.`);
+  };
+
   const handleAssignExam = (e: React.FormEvent) => {
     e.preventDefault();
     const targetChild = state.profiles[examChild];
-    const matched = matchTopicsFromSyllabus(examSub, examSyllabus, targetChild.grade);
-    const topicIds = matched.length
-      ? matched
-      : getTopicsBySubject(examSub)
-          .filter((t) => t.grade === targetChild.grade)
-          .slice(0, 3)
-          .map((t) => t.id);
+    const topicIds =
+      examTopics.length > 0 ? examTopics : matchTopicsFromSyllabus(examSub, examSyllabus, targetChild.grade);
+
+    if (topicIds.length === 0 && parsedExamVocab.length === 0) {
+      setExamSavedMsg('⚠️ לא זוהו נושאים מדויקים — סמנו לפחות נושא אחד מהרשימה למטה או הדביקו מילים באנגלית כדי שלא יופיעו תרגילים לא קשורים.');
+      return;
+    }
 
     const plan = createExamPlan({
       childId: examChild,
@@ -168,6 +294,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
       examDateIso: examDate,
       syllabusText: examSyllabus,
       topicIds,
+      customVocabWords: parsedExamVocab,
       createdBy: 'parent',
     });
 
@@ -177,7 +304,9 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     }));
     setExamTitle('');
     setExamSyllabus('');
-    setExamSavedMsg(`המבחן "${plan.title}" נשמר ויופיע מיד במסך הבית של ${targetChild.name}!`);
+    setExamVocabRaw('');
+    setExamTopics([]);
+    setExamSavedMsg(`✅ המבחן "${plan.title}" (${plan.examDateHebrew}) נשמר ויופיע מיד אצל ${targetChild.name}!`);
   };
 
   const handleSaveSync = async (e: React.FormEvent) => {
@@ -484,21 +613,32 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
         {tab === 'exams' && (
           <div className="games-stack">
             <form className="card-panel" onSubmit={handleAssignExam}>
-              <h2>הגדרת משימת הכנה למבחן עבור אליאב או הודיה</h2>
-              <p className="muted-note">המבחן שתגדירו כאן יופיע אוטומטית על כרטיס הילד במסך הפתיחה ובמסך הבית!</p>
+              <h2>הגדרת משימת הכנה למבחן</h2>
+              <p className="muted-note">
+                בחרו תאריך (עברי או לועזי), הדביקו חומר או רשימת מילים מהמורה, ואשרו בדיוק אילו נושאים יהיו במבחן!
+              </p>
               <div className="form-grid-2">
                 <label className="field-label">
                   עבור מי המבחן?
                   <select className="text-input" value={examChild} onChange={(e) => setExamChild(e.target.value as ChildId)}>
-                    <option value="eliav">אליאב (כיתה ו׳)</option>
-                    <option value="hodaya">הודיה (כיתה ד׳)</option>
+                    <option value="eliav">אליאב ({gradeLabel(state.profiles.eliav.grade)})</option>
+                    <option value="hodaya">הודיה ({gradeLabel(state.profiles.hodaya.grade)})</option>
+                    <option value="tehila">תהילה ({gradeLabel(state.profiles.tehila.grade)})</option>
                   </select>
                 </label>
                 <label className="field-label">
                   מקצוע
-                  <select className="text-input" value={examSub} onChange={(e) => setExamSub(e.target.value as Subject)}>
+                  <select
+                    className="text-input"
+                    value={examSub}
+                    onChange={(e) => {
+                      setExamSub(e.target.value as Subject);
+                      setExamTopics([]);
+                    }}
+                  >
                     <option value="math">חשבון וגאומטריה</option>
                     <option value="english">אנגלית</option>
+                    <option value="hebrew">קריאה וכתיבה (תהילה)</option>
                   </select>
                 </label>
                 <label className="field-label">
@@ -512,27 +652,89 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     required
                   />
                 </label>
-                <label className="field-label">
-                  תאריך המבחן
-                  <input
-                    type="date"
-                    className="text-input"
-                    value={examDate}
-                    onChange={(e) => setExamDate(e.target.value)}
-                    required
-                  />
-                </label>
+                <HebrewDateInput valueIso={examDate} onChangeIso={setExamDate} label="תאריך המבחן (עברי / לועזי)" />
               </div>
+
               <label className="field-label">
-                פירוט חומר המבחן (האפליקציה תתאים אוטומטית נושאים ותבנה תוכנית יומית!)
+                פירוט חומר המבחן בשפה חופשית
                 <textarea
                   className="text-area"
-                  rows={3}
-                  placeholder="למשל: שברים פשוטים, שטח משולש, אחוזים..."
+                  rows={2}
+                  placeholder="למשל: חיבור שברים, שטח משולש, אחוזים..."
                   value={examSyllabus}
                   onChange={(e) => setExamSyllabus(e.target.value)}
                 />
               </label>
+
+              <div className="syllabus-match-actions">
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  disabled={!examSyllabus.trim()}
+                  onClick={() => {
+                    const matched = matchTopicsFromSyllabus(examSub, examSyllabus, state.profiles[examChild].grade);
+                    setExamTopics(matched);
+                    setExamSavedMsg(
+                      matched.length > 0
+                        ? `🔍 זוהו ${matched.length} נושאים מדויקים! בדקו ואשרו אותם למטה.`
+                        : 'לא זוהה נושא אוטומטית מהטקסט — סמנו ידנית למטה בדיוק מה שצריך.'
+                    );
+                  }}
+                >
+                  🔍 זהה נושאים מדויקים מהטקסט
+                </button>
+              </div>
+
+              {examSub === 'english' && (
+                <div className="teacher-vocab-box">
+                  <label className="field-label">
+                    📝 רשימת מילים מהמורה (אופציונלי — נתרגל ונכתיב רק את המילים האלה!)
+                    <textarea
+                      className="text-area"
+                      rows={3}
+                      dir="auto"
+                      placeholder={'library - ספרייה\nimportant - חשוב\nאו מילים באנגלית מופרדות בפסיקים'}
+                      value={examVocabRaw}
+                      onChange={(e) => setExamVocabRaw(e.target.value)}
+                    />
+                  </label>
+                  {parsedExamVocab.length > 0 && (
+                    <div className="parsed-vocab-preview">
+                      <strong>✅ נקלטו {parsedExamVocab.length} מילות מבחן מהמורה!</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="topic-picker-section">
+                <h4>אישור נושאים במבחן ({examTopics.length} נבחרו):</h4>
+                <div className="topic-chips-grid compact">
+                  {getTopicsBySubject(examSub)
+                    .filter((t) => !(examSub === 'math' && state.profiles[examChild].grade > 1 && t.grade <= 1))
+                    .map((t) => {
+                      const active = examTopics.includes(t.id);
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`topic-check-chip ${active ? 'selected' : ''}`}
+                          onClick={() =>
+                            setExamTopics((prev) =>
+                              prev.includes(t.id) ? prev.filter((x) => x !== t.id) : [...prev, t.id]
+                            )
+                          }
+                        >
+                          <span>{t.icon}</span>
+                          <div>
+                            <strong>{t.title}</strong>
+                            <small>{gradeLabel(t.grade)}</small>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+
               {examSavedMsg && <div className="info-banner">{examSavedMsg}</div>}
               <button type="submit" className="btn btn-primary">
                 שמור ושלח לילד/ה
@@ -553,7 +755,9 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                           {ex.title} ({subjectLabel(ex.subject)})
                         </strong>
                         <div className="day-topics-list">
-                          תאריך: {formatHebrewDate(ex.examDateIso)} · {ex.topicIds.length} נושאים
+                          {ex.examDateHebrew || formatHebrewCalendarDate(ex.examDateIso)} ({formatHebrewDate(ex.examDateIso)}) ·{' '}
+                          {ex.topicIds.length} נושאים
+                          {ex.customVocabWords?.length ? ` · ${ex.customVocabWords.length} מילות מורה` : ''}
                         </div>
                       </div>
                       <button
@@ -577,40 +781,284 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
           </div>
         )}
 
-        {/* TAB 3: GOALS & SETTINGS */}
+        {/* TAB 3: GOALS, GRADE PROMOTION, PARENT GIFTS & SPEECH SETTINGS */}
         {tab === 'goals' && (
           <div className="games-stack">
+            {/* FIXED MOBILE-FRIENDLY DAILY GOALS */}
             <section className="card-panel">
-              <h2>יעד יומי גמיש לכל ילד</h2>
+              <h2>🎯 יעד תרגילים יומי לכל ילד (נוח למגע בנייד!)</h2>
+              <p className="muted-note">השתמשו בכפתורי + / −, בבחירה מהירה או בהקלדה חופשית (טווח 3 עד 40).</p>
+              <div className="goals-stepper-grid">
+                {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => {
+                  const prof = state.profiles[cid];
+                  return (
+                    <div key={cid} className="goal-stepper-card">
+                      <div className="goal-stepper-title">
+                        <strong>{prof.name}</strong>
+                        <small>{gradeLabel(prof.grade)}</small>
+                      </div>
+                      <div className="stepper-row">
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          aria-label={`הקטן יעד ל${prof.name}`}
+                          onClick={() => setChildDailyGoal(cid, prof.dailyGoalCount - 1)}
+                        >
+                          <Minus size={18} />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          className="stepper-input"
+                          value={goalDrafts[cid]}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
+                            setGoalDrafts((prev) => ({ ...prev, [cid]: digits }));
+                            const parsed = parseInt(digits, 10);
+                            if (!Number.isNaN(parsed) && parsed >= 3 && parsed <= 40) {
+                              onUpdateState((prev) => ({
+                                ...prev,
+                                profiles: {
+                                  ...prev.profiles,
+                                  [cid]: { ...prev.profiles[cid], dailyGoalCount: parsed, updatedAt: Date.now() },
+                                },
+                              }));
+                            }
+                          }}
+                          onBlur={() => {
+                            const parsed = parseInt(goalDrafts[cid], 10);
+                            setChildDailyGoal(cid, Number.isNaN(parsed) ? prof.dailyGoalCount : parsed);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          aria-label={`הגדל יעד ל${prof.name}`}
+                          onClick={() => setChildDailyGoal(cid, prof.dailyGoalCount + 1)}
+                        >
+                          <Plus size={18} />
+                        </button>
+                      </div>
+                      <div className="goal-presets-row">
+                        {[5, 8, 10, 12, 15, 20].map((num) => (
+                          <button
+                            key={num}
+                            type="button"
+                            className={`mini-preset-btn ${prof.dailyGoalCount === num ? 'active' : ''}`}
+                            onClick={() => setChildDailyGoal(cid, num)}
+                          >
+                            {num}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* PARENT ENCOURAGEMENT GIFT NOTE & BONUS COINS */}
+            <form className="card-panel parent-gift-panel" onSubmit={handleSendGiftNote}>
+              <h2>
+                <Gift size={20} /> שליחת פתק גאווה ובונוס מטבעות לילד/ה
+              </h2>
+              <p className="muted-note">
+                רוצים להפתיע את הילדים על מאמץ אמיתי בבית, עזרה יפה או מבחן מוצלח? ההודעה והמטבעות יקפצו להם כהפתעה שמחה!
+              </p>
               <div className="form-grid-2">
-                {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => (
-                  <label key={cid} className="field-label">
-                    יעד תרגילים יומי ל{state.profiles[cid].name} ({gradeLabel(state.profiles[cid].grade)})
+                <label className="field-label">
+                  למי לשלוח?
+                  <select className="text-input" value={giftChild} onChange={(e) => setGiftChild(e.target.value as ChildId)}>
+                    <option value="eliav">אליאב</option>
+                    <option value="hodaya">הודיה</option>
+                    <option value="tehila">תהילה</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  מאת
+                  <input
+                    type="text"
+                    className="text-input"
+                    value={giftFrom}
+                    onChange={(e) => setGiftFrom(e.target.value)}
+                    placeholder="אבא / אמא / אבא ואמא"
+                  />
+                </label>
+              </div>
+              <label className="field-label">
+                הודעת העידוד האישית
+                <input
+                  type="text"
+                  className="text-input"
+                  value={giftMessage}
+                  onChange={(e) => setGiftMessage(e.target.value)}
+                  placeholder="למשל: כל הכבוד על העזרה בהכנות לשבת! גאים בך מאוד!"
+                />
+              </label>
+              <div className="chip-row">
+                {[
+                  'כל הכבוד על ההתמדה והרצינות! גאים בך!',
+                  'תודה על העזרה המקסימה בבית היום! 💛',
+                  'יישר כוח על מאמץ מיוחד בלימודים! 🌟',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="filter-pill"
+                    onClick={() => setGiftMessage(preset)}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <div className="gift-coins-row">
+                <span>בונוס מטבעות מצורף:</span>
+                {[0, 25, 50, 100, 150].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`mini-preset-btn ${giftCoins === c ? 'active' : ''}`}
+                    onClick={() => setGiftCoins(c)}
+                  >
+                    {c === 0 ? 'בלי מטבעות' : `+${c} 🪙`}
+                  </button>
+                ))}
+              </div>
+              {giftNotice && <div className="info-banner">{giftNotice}</div>}
+              <button type="submit" className="btn btn-primary">
+                💌 שלח הפתעה ל{state.profiles[giftChild].name}!
+              </button>
+            </form>
+
+            {/* GRADE PROMOTION / LEVEL UPDATE */}
+            <section className="card-panel">
+              <h2>
+                <GraduationCap size={20} /> עליית כיתה והתאמת רמה מחדש
+              </h2>
+              <p className="muted-note">
+                כשמתחילה שנת לימודים חדשה (או שילד מתקדם מעבר לרמת הכיתה), אפשר לעדכן כאן את הכיתה. כל המטבעות, המדליות והעולם האישי נשמרים ב-100%!
+              </p>
+              <div className="goals-stepper-grid">
+                {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => {
+                  const prof = state.profiles[cid];
+                  return (
+                    <div key={cid} className="goal-stepper-card">
+                      <div className="goal-stepper-title">
+                        <strong>{prof.name}</strong>
+                        <span className="rank-pill">{gradeLabel(prof.grade)}</span>
+                      </div>
+                      <select
+                        className="text-input"
+                        value={prof.grade}
+                        onChange={(e) => handleGradeChange(cid, Number(e.target.value) as GradeLevel, false)}
+                      >
+                        <option value={0}>גן חובה</option>
+                        <option value={1}>כיתה א׳</option>
+                        <option value={2}>כיתה ב׳</option>
+                        <option value={3}>כיתה ג׳</option>
+                        <option value={4}>כיתה ד׳</option>
+                        <option value={5}>כיתה ה׳</option>
+                        <option value={6}>כיתה ו׳</option>
+                        <option value={7}>כיתה ז׳ (העשרה)</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        onClick={() =>
+                          handleGradeChange(cid, Math.min(7, prof.grade + 1) as GradeLevel, true)
+                        }
+                        disabled={prof.grade >= 7}
+                      >
+                        🎓 העלה ל{gradeLabel(Math.min(7, prof.grade + 1))} + אבחון חדש
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {gradeNotice && <div className="info-banner">{gradeNotice}</div>}
+            </section>
+
+            {/* SPEECH SPEED SLIDERS, VOICE SELECTOR & PIN */}
+            <section className="card-panel">
+              <h2>
+                <Volume2 size={20} /> מהירות הקראה (אנגלית ועברית), בחירת קול וקוד PIN
+              </h2>
+              <div className="form-grid-2">
+                <div className="speech-tune-box">
+                  <label className="field-label">
+                    מהירות דיבור באנגלית: <strong>{Math.round((state.settings.englishSpeechRate ?? 0.74) * 100)}%</strong>
                     <input
-                      type="number"
-                      min={3}
-                      max={40}
-                      className="text-input"
-                      value={state.profiles[cid].dailyGoalCount}
+                      type="range"
+                      min={0.45}
+                      max={1.0}
+                      step={0.05}
+                      value={state.settings.englishSpeechRate ?? 0.74}
                       onChange={(e) => {
-                        const val = Math.max(3, Math.min(40, Number(e.target.value) || 8));
+                        const rate = Number(e.target.value);
+                        configureSpeechSettings({ englishRate: rate });
                         onUpdateState((prev) => ({
                           ...prev,
-                          profiles: {
-                            ...prev.profiles,
-                            [cid]: { ...prev.profiles[cid], dailyGoalCount: val, updatedAt: Date.now() },
-                          },
+                          settings: { ...prev.settings, englishSpeechRate: rate, updatedAt: Date.now() },
                         }));
                       }}
                     />
                   </label>
-                ))}
-              </div>
-            </section>
+                  <div className="chip-row">
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => speakEnglish('Good morning! We are learning English together.', state.settings.englishAccent, false)}
+                    >
+                      🔊 בדוק אנגלית רגיל
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => speakEnglish('Good morning! We are learning English together.', state.settings.englishAccent, true)}
+                    >
+                      🐢 בדוק אנגלית לאט
+                    </button>
+                  </div>
+                </div>
 
-            <section className="card-panel">
-              <h2>הגדרות קול, אנגלית וקוד PIN</h2>
-              <div className="form-grid-2">
+                <div className="speech-tune-box">
+                  <label className="field-label">
+                    מהירות דיבור בעברית (תהילה): <strong>{Math.round((state.settings.hebrewSpeechRate ?? 0.78) * 100)}%</strong>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={1.0}
+                      step={0.05}
+                      value={state.settings.hebrewSpeechRate ?? 0.78}
+                      onChange={(e) => {
+                        const rate = Number(e.target.value);
+                        configureSpeechSettings({ hebrewRate: rate });
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, hebrewSpeechRate: rate, updatedAt: Date.now() },
+                        }));
+                      }}
+                    />
+                  </label>
+                  <div className="chip-row">
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => speakHebrew('שָׁלוֹם תְּהִילָּה! הָאוֹת בֵּת, הַמִּלָּה סֵפֶר וְחַלָּה לְשַׁבָּת!', false)}
+                    >
+                      🔊 בדוק קול לתהילה
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => speakHebrew('שָׁלוֹם תְּהִילָּה! הָאוֹת בֵּת, הַמִּלָּה סֵפֶר וְחַלָּה לְשַׁבָּת!', true)}
+                    >
+                      🐢 בדוק לאט
+                    </button>
+                  </div>
+                </div>
+
                 <label className="field-label">
                   מבטא הקראה באנגלית
                   <select
@@ -652,6 +1100,54 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     <option value="off">כבוי</option>
                   </select>
                 </label>
+
+                {enVoices.length > 0 && (
+                  <label className="field-label">
+                    קול אנגלית במכשיר (אופציונלי)
+                    <select
+                      className="text-input"
+                      value={state.settings.englishVoiceName || ''}
+                      onChange={(e) => {
+                        configureSpeechSettings({ englishVoiceName: e.target.value });
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, englishVoiceName: e.target.value, updatedAt: Date.now() },
+                        }));
+                      }}
+                    >
+                      <option value="">אוטומטי (מומלץ)</option>
+                      {enVoices.map((v) => (
+                        <option key={v.name} value={v.name}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {heVoices.length > 0 && (
+                  <label className="field-label">
+                    קול עברית במכשיר (לתהילה)
+                    <select
+                      className="text-input"
+                      value={state.settings.hebrewVoiceName || ''}
+                      onChange={(e) => {
+                        configureSpeechSettings({ hebrewVoiceName: e.target.value });
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, hebrewVoiceName: e.target.value, updatedAt: Date.now() },
+                        }));
+                      }}
+                    >
+                      <option value="">אוטומטי (מומלץ)</option>
+                      {heVoices.map((v) => (
+                        <option key={v.name} value={v.name}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
 
               <div className="pin-change-row">

@@ -1,4 +1,4 @@
-import type { ThemeId } from '../types';
+import type { PetCompanion, ThemeId, WorldEffectId, WorldSceneId } from '../types';
 
 export interface ShopTheme {
   id: ThemeId;
@@ -11,8 +11,10 @@ export interface ShopTheme {
 export interface ShopAvatar {
   id: string;
   name: string;
-  category: 'portrait' | 'animal' | 'nature' | 'space';
+  title?: string;
+  category: 'portrait' | 'heroes' | 'animal' | 'nature' | 'space';
   price: number;
+  imageSrc?: string;
 }
 
 export interface ShopFrame {
@@ -25,11 +27,35 @@ export interface ShopFrame {
 export interface WorldItem {
   id: string;
   name: string;
-  category: 'nature' | 'space' | 'israel';
+  category: 'heroes' | 'nature' | 'space' | 'israel';
   price: number;
   emoji: string;
+  imageSrc?: string;
   defaultX: number;
   defaultY: number;
+  speechLines: string[];
+}
+
+export interface WorldSceneDef {
+  id: WorldSceneId;
+  name: string;
+  emoji: string;
+  price: number;
+}
+
+export interface WorldEffectDef {
+  id: WorldEffectId;
+  name: string;
+  emoji: string;
+  price: number;
+}
+
+export interface PetDef {
+  id: PetCompanion['petId'];
+  name: string;
+  defaultNick: string;
+  stages: { minXp: number; label: string; emoji: string }[];
+  cheers: string[];
 }
 
 export interface BadgeDef {
@@ -65,71 +91,447 @@ export const SHOP_THEMES: ShopTheme[] = [
     id: 'jerusalem-gold',
     name: 'ירושלים של זהב',
     desc: 'אבן ירושלמית חמימה, כחול מלכותי וזהב',
-    price: 60,
+    price: 90,
     previewColors: ['#1F558A', '#C7891C', '#F6EFE0'],
   },
   {
     id: 'ocean-breeze',
     name: 'בריזת הים התיכון',
     desc: 'טורקיז צלול, תכלת רגוע וחול זהוב',
-    price: 75,
+    price: 110,
     previewColors: ['#0E7A8E', '#E28730', '#E8F5F7'],
   },
   {
     id: 'desert-sunset',
     name: 'שקיעה בנגב ובעין גדי',
     desc: 'חמרה חמימה, זית רענן וכתום מדברי',
-    price: 90,
+    price: 140,
     previewColors: ['#B8522E', '#4E7A4B', '#D68E23'],
   },
   {
     id: 'starry-calm',
     name: 'לילה כוכבי רגוע',
     desc: 'כחול לילה עמוק ונעים לעיניים עם כוכבי זהב',
-    price: 110,
+    price: 180,
     previewColors: ['#132234', '#3FA6BE', '#F0B642'],
   },
 ];
 
 export const SHOP_AVATARS: ShopAvatar[] = [
-  { id: 'portrait-eliav', name: 'חוקר הכוכבים (אליאב)', category: 'portrait', price: 0 },
-  { id: 'portrait-hodaya', name: 'חוקרת הטבע (הודיה)', category: 'portrait', price: 0 },
-  { id: 'portrait-tehila', name: 'חוקרת האותיות (תהילה)', category: 'portrait', price: 0 },
+  // Personal portraits (free)
+  { id: 'portrait-eliav', name: 'חוקר הכוכבים (אליאב)', category: 'portrait', price: 0, imageSrc: './assets/avatar-eliav.jpg' },
+  { id: 'portrait-hodaya', name: 'חוקרת הטבע (הודיה)', category: 'portrait', price: 0, imageSrc: './assets/avatar-hodaya.jpg' },
+  { id: 'portrait-tehila', name: 'חוקרת האותיות (תהילה)', category: 'portrait', price: 0, imageSrc: './assets/avatar-tehila.jpg' },
+
+  // Original Illustrated Heroes in the spirit of "חבורת שליחי המצוות / תרי״ג" (aspirational prices 180-600!)
+  {
+    id: 'hero-shabbat',
+    name: 'אביר השבת',
+    title: 'שליח אור ושמחת שבת',
+    category: 'heroes',
+    price: 180,
+    imageSrc: './assets/hero-shabbat.jpg',
+  },
+  {
+    id: 'hero-chessed',
+    name: 'שומרת החסד',
+    title: 'שליחת הלב הטוב והנתינה',
+    category: 'heroes',
+    price: 180,
+    imageSrc: './assets/hero-chessed.jpg',
+  },
+  {
+    id: 'hero-detective',
+    name: 'בלש הפרשה',
+    title: 'מפצח חידות התורה והחכמה',
+    category: 'heroes',
+    price: 260,
+    imageSrc: './assets/hero-detective.jpg',
+  },
+  {
+    id: 'hero-inventor',
+    name: 'ממציאת החכמה',
+    title: 'בונה המצאות וגאומטריה',
+    category: 'heroes',
+    price: 260,
+    imageSrc: './assets/hero-inventor.jpg',
+  },
+  {
+    id: 'hero-navigator',
+    name: 'נווט ארץ ישראל',
+    title: 'מגלה שבילי הארץ והטבע',
+    category: 'heroes',
+    price: 420,
+    imageSrc: './assets/hero-navigator.jpg',
+  },
+  {
+    id: 'hero-captain',
+    name: 'קפטן תרי״ג — שומר האור',
+    title: 'דרגת אגדה! מפקד חבורת האור',
+    category: 'heroes',
+    price: 600,
+    imageSrc: './assets/hero-captain.jpg',
+  },
+
+  // Animals, Nature & Rare Space Avatars (starter + tiered)
   { id: 'owl', name: 'ינשוף חכם', category: 'animal', price: 0 },
   { id: 'lion', name: 'גור אריות אמיץ', category: 'animal', price: 0 },
   { id: 'deer', name: 'צבי ארץ-ישראלי', category: 'animal', price: 0 },
   { id: 'rocket', name: 'חללית גילוי', category: 'space', price: 0 },
   { id: 'butterfly', name: 'פרפר אביבי', category: 'nature', price: 0 },
-  { id: 'dolphin', name: 'דולפין סקרן', category: 'animal', price: 45 },
-  { id: 'eagle', name: 'נשר הגולן', category: 'animal', price: 55 },
-  { id: 'compass', name: 'מצפן הזהב', category: 'space', price: 50 },
-  { id: 'olive-dove', name: 'יונת השלום ועלה זית', category: 'nature', price: 65 },
-  { id: 'planet', name: 'כוכב שבתאי', category: 'space', price: 70 },
-  { id: 'fox', name: 'שועל המדבר', category: 'animal', price: 60 },
-  { id: 'lantern', name: 'פנס אור לדעת', category: 'nature', price: 80 },
+  { id: 'dolphin', name: 'דולפין סקרן', category: 'animal', price: 65 },
+  { id: 'eagle', name: 'נשר הגולן', category: 'animal', price: 85 },
+  { id: 'compass', name: 'מצפן הזהב', category: 'space', price: 90 },
+  { id: 'olive-dove', name: 'יונת השלום ועלה זית', category: 'nature', price: 110 },
+  { id: 'planet', name: 'כוכב שבתאי', category: 'space', price: 130 },
+  { id: 'fox', name: 'שועל המדבר', category: 'animal', price: 120 },
+  { id: 'lantern', name: 'פנס אור לדעת', category: 'nature', price: 150 },
+  { id: 'phoenix-gold', name: 'עוף החול הזהוב (נדיר!)', category: 'nature', price: 220 },
+  { id: 'astro-whale', name: 'לווייתן הכוכבים (נדיר!)', category: 'space', price: 280 },
+  { id: 'jerusalem-crown', name: 'כתר ירושלים של זהב (אגדי!)', category: 'space', price: 380 },
 ];
 
 export const SHOP_FRAMES: ShopFrame[] = [
   { id: 'frame-classic', name: 'מסגרת קלאסית', price: 0, borderStyle: '3px solid var(--primary)' },
-  { id: 'frame-gold', name: 'עיטור זהב ירושלמי', price: 50, borderStyle: '4px solid #E0A31C' },
-  { id: 'frame-emerald', name: 'עלי זית רעננים', price: 65, borderStyle: '4px solid #2E9E6E' },
-  { id: 'frame-starlight', name: 'הילת כוכבים', price: 95, borderStyle: '4px double #3FA6BE' },
+  { id: 'frame-gold', name: 'עיטור זהב ירושלמי', price: 80, borderStyle: '4px solid #E0A31C' },
+  { id: 'frame-emerald', name: 'עלי זית רעננים', price: 100, borderStyle: '4px solid #2E9E6E' },
+  { id: 'frame-starlight', name: 'הילת כוכבים', price: 140, borderStyle: '4px double #3FA6BE' },
+  { id: 'frame-rainbow', name: 'מסגרת קשת שמחה', price: 180, borderStyle: '4px solid #D95F4C' },
+  { id: 'frame-taryag', name: 'הילת שליחי המצוות', price: 260, borderStyle: '5px double #C88A14' },
+  { id: 'frame-royal', name: 'כתר אלופי הדעת (אגדי)', price: 380, borderStyle: '5px ridge #D4AF37' },
 ];
 
+export const WORLD_SCENES: WorldSceneDef[] = [
+  { id: 'israel-day', name: 'יום שמש בגן ישראל', emoji: '☀️', price: 0 },
+  { id: 'jerusalem-night', name: 'ליל כוכבים בירושלים', emoji: '🌙', price: 110 },
+  { id: 'space-station', name: 'תחנת גילוי בחלל', emoji: '🌌', price: 140 },
+  { id: 'kinneret-sunset', name: 'שקיעה מוזהבת בכינרת', emoji: '🌅', price: 160 },
+];
+
+export const WORLD_EFFECTS: WorldEffectDef[] = [
+  { id: 'none', name: 'רגוע וצלול', emoji: '🍃', price: 0 },
+  { id: 'rainbow', name: 'קשת צבעונית', emoji: '🌈', price: 75 },
+  { id: 'stars', name: 'כוכבים נופלים', emoji: '✨', price: 110 },
+  { id: 'snow', name: 'שלג בירושלים!', emoji: '❄️', price: 150 },
+  { id: 'fireworks', name: 'זיקוקי חגיגה!', emoji: '🎆', price: 210 },
+];
+
+export const PET_CATALOG: PetDef[] = [
+  {
+    id: 'lion-cub',
+    name: 'גור אריות ירושלמי',
+    defaultNick: 'אריאל הגור',
+    stages: [
+      { minXp: 0, label: 'ביצה מוזהבת', emoji: '🥚' },
+      { minXp: 40, label: 'גור קטן וסקרן', emoji: '🐱' },
+      { minXp: 120, label: 'אריה צעיר ואמיץ', emoji: '🦁' },
+      { minXp: 260, label: 'אריה יהודה האגדי!', emoji: '👑🦁' },
+    ],
+    cheers: [
+      'שאגה של גאווה! כל הכבוד על ההתמדה! 🦁',
+      'אני מתחזק בכל פעם שאת/ה מתרגל/ת!',
+      'בואו נכבוש עוד כוכבים ביחד היום! ⭐',
+    ],
+  },
+  {
+    id: 'wise-owl',
+    name: 'ינשוף החכמה',
+    defaultNick: 'חכמון',
+    stages: [
+      { minXp: 0, label: 'ביצה כחולה', emoji: '🥚' },
+      { minXp: 40, label: 'גוזל חוקר', emoji: '🐣' },
+      { minXp: 120, label: 'ינשוף הספרים', emoji: '🦉' },
+      { minXp: 260, label: 'ינשוף האור האגדי!', emoji: '✨🦉' },
+    ],
+    cheers: [
+      'הו-הו! איזה מוח חד ומבריק יש לך! 🦉',
+      'ידעת שינשוף יכול לסובב את הראש כמעט בסיבוב שלם?',
+      'עוד שאלה אחת ואנחנו מתפתחים לשלב הבא!',
+    ],
+  },
+  {
+    id: 'israel-deer',
+    name: 'צבי ארץ-ישראל',
+    defaultNick: 'צְבִי הַגָּן',
+    stages: [
+      { minXp: 0, label: 'עופר ישנוני', emoji: '🌿' },
+      { minXp: 40, label: 'עופר קופצני', emoji: '🦌' },
+      { minXp: 120, label: 'צבי מהיר וגאה', emoji: '🦌✨' },
+      { minXp: 260, label: 'צבי ארץ הצבי האגדי!', emoji: '👑🦌' },
+    ],
+    cheers: [
+      'קפיצה שמחה! איזה כיף לרוץ איתך בעולם שלנו! 🦌',
+      '״הֱוֵי קַל כַּנֶּשֶׁר וְרָץ כַּצְּבִי״!',
+      'תודה שטיפלת בי! את/ה חבר/ה מדהימ/ה! 💚',
+    ],
+  },
+  {
+    id: 'golden-butterfly',
+    name: 'פרפר הזהב',
+    defaultNick: 'פַּרְפָּרוֹן',
+    stages: [
+      { minXp: 0, label: 'זחל קטן וחמוד', emoji: '🐛' },
+      { minXp: 40, label: 'גולם קסום', emoji: '✨' },
+      { minXp: 120, label: 'פרפר צבעוני', emoji: '🦋' },
+      { minXp: 260, label: 'פרפר הקשת האגדי!', emoji: '🌈🦋' },
+    ],
+    cheers: [
+      'פִּרְפּוּר שָׂמֵחַ! אֵיזֶה כֵּיף שֶׁבָּאתָ לְשַׂחֵק אִתִּי! 🦋',
+      'כָּל אוֹת וְתַרְגִּיל צוֹבְעִים לִי אֶת הַכְּנָפַיִם!',
+      'אַתְּ אַלּוּפָה אֲמִתִּית! 🌟',
+    ],
+  },
+];
+
+export function getPetStage(pet: PetCompanion) {
+  const def = PET_CATALOG.find((p) => p.id === pet.petId) || PET_CATALOG[0];
+  let stageIdx = 0;
+  for (let i = 0; i < def.stages.length; i++) {
+    if (pet.xp >= def.stages[i].minXp) stageIdx = i;
+  }
+  const current = def.stages[stageIdx];
+  const next = def.stages[stageIdx + 1] || null;
+  return { def, stageIdx, current, next };
+}
+
 export const WORLD_ITEMS: WorldItem[] = [
-  { id: 'world-olive', name: 'עץ זית עתיק', category: 'israel', price: 0, emoji: '🫒', defaultX: 18, defaultY: 66 },
-  { id: 'world-telescope', name: 'טלסקופ כוכבים', category: 'space', price: 0, emoji: '🔭', defaultX: 74, defaultY: 64 },
-  { id: 'world-flowers', name: 'ערוגת כלניות ופרחים', category: 'nature', price: 0, emoji: '🌺', defaultX: 66, defaultY: 74 },
-  { id: 'world-arch', name: 'קשת אבן ירושלמית', category: 'israel', price: 45, emoji: '🏛️', defaultX: 48, defaultY: 58 },
-  { id: 'world-rocket', name: 'חללית מחקר', category: 'space', price: 55, emoji: '🚀', defaultX: 82, defaultY: 28 },
-  { id: 'world-deer', name: 'צבי מטייל', category: 'nature', price: 50, emoji: '🦌', defaultX: 34, defaultY: 72 },
-  { id: 'world-books', name: 'ספריית גן פתוחה', category: 'israel', price: 60, emoji: '📚', defaultX: 56, defaultY: 72 },
-  { id: 'world-palm', name: 'עץ תמר מהנגב', category: 'israel', price: 40, emoji: '🌴', defaultX: 84, defaultY: 66 },
-  { id: 'world-butterfly', name: 'להקת פרפרים', category: 'nature', price: 35, emoji: '🦋', defaultX: 30, defaultY: 36 },
-  { id: 'world-moon', name: 'ירח וכוכבים מאירים', category: 'space', price: 70, emoji: '🌙', defaultX: 20, defaultY: 20 },
-  { id: 'world-tent', name: 'אוהל טיול וגילוי', category: 'nature', price: 65, emoji: '⛺', defaultX: 42, defaultY: 68 },
-  { id: 'world-rainbow', name: 'קשת בענן', category: 'nature', price: 85, emoji: '🌈', defaultX: 52, defaultY: 22 },
-  { id: 'world-lighthouse', name: 'מגדלור הדעת', category: 'israel', price: 95, emoji: '🗼', defaultX: 14, defaultY: 50 },
+  {
+    id: 'world-olive',
+    name: 'עץ זית עתיק',
+    category: 'israel',
+    price: 0,
+    emoji: '🫒',
+    defaultX: 18,
+    defaultY: 66,
+    speechLines: [
+      'עץ זית יכול לחיות אלפי שנים בארץ ישראל! 🫒',
+      'שמן זית זך האיר את המנורה בבית המקדש!',
+    ],
+  },
+  {
+    id: 'world-telescope',
+    name: 'טלסקופ כוכבים',
+    category: 'space',
+    price: 0,
+    emoji: '🔭',
+    defaultX: 74,
+    defaultY: 64,
+    speechLines: [
+      'הציצו למעלה! בשביל החלב יש מעל 100 מיליארד כוכבים! ✨',
+      '״מָה רַבּוּ מַעֲשֶׂיךָ ה׳!״ — איזה יקום מופלא!',
+    ],
+  },
+  {
+    id: 'world-flowers',
+    name: 'ערוגת כלניות ופרחים',
+    category: 'nature',
+    price: 0,
+    emoji: '🌺',
+    defaultX: 66,
+    defaultY: 74,
+    speechLines: [
+      'הכלנית היא הפרח הלאומי של ארץ ישראל! 🌺',
+      'איזה ריח נהדר של אביב בגינה שלך!',
+    ],
+  },
+  // Placeable interactive Hero characters in the world!
+  {
+    id: 'world-hero-shabbat',
+    name: 'אביר השבת בעולם',
+    category: 'heroes',
+    price: 160,
+    emoji: '🕯️',
+    imageSrc: './assets/hero-shabbat.jpg',
+    defaultX: 32,
+    defaultY: 62,
+    speechLines: [
+      'שבת שלום ומבורך! העששית שלי מאירה את כל העולם שלך! ✨',
+      'מוכן/ה למשימת מצווה חדשה היום? 💪',
+    ],
+  },
+  {
+    id: 'world-hero-chessed',
+    name: 'שומרת החסד בעולם',
+    category: 'heroes',
+    price: 160,
+    emoji: '💛',
+    imageSrc: './assets/hero-chessed.jpg',
+    defaultX: 54,
+    defaultY: 64,
+    speechLines: [
+      'סל של לבבות טובים! כל עזרה קטנה בבית היא מצווה ענקית! 💛',
+      'איזה כיף שהזמנת אותי לגן שלך! 🌸',
+    ],
+  },
+  {
+    id: 'world-hero-detective',
+    name: 'בלש הפרשה בעולם',
+    category: 'heroes',
+    price: 220,
+    emoji: '🔍',
+    imageSrc: './assets/hero-detective.jpg',
+    defaultX: 25,
+    defaultY: 56,
+    speechLines: [
+      'מצאתי רמז חדש במגילה! האם פתרת כבר את חידת היום? 🔍',
+      'זכוכית המגדלת שלי מגלה שהתקדמת המון השבוע! 📜',
+    ],
+  },
+  {
+    id: 'world-hero-captain',
+    name: 'קפטן תרי״ג בעולם!',
+    category: 'heroes',
+    price: 450,
+    emoji: '⭐',
+    imageSrc: './assets/hero-captain.jpg',
+    defaultX: 50,
+    defaultY: 46,
+    speechLines: [
+      'הצדעה לאלוף/ת אור לדעת! הגעת לדרגה הגבוהה ביותר! 👑',
+      'יחד נאיר את העולם בתורה, במדע ובמידות טובות! 🌟',
+    ],
+  },
+  // Rich interactive world objects
+  {
+    id: 'world-arch',
+    name: 'קשת אבן ירושלמית',
+    category: 'israel',
+    price: 55,
+    emoji: '🏛️',
+    defaultX: 48,
+    defaultY: 58,
+    speechLines: ['אבן ירושלמית מוזהבת בשמש השקיעה! 🏛️', 'ירושלים — עיר השלום והשמחה!'],
+  },
+  {
+    id: 'world-rocket',
+    name: 'חללית מחקר',
+    category: 'space',
+    price: 75,
+    emoji: '🚀',
+    defaultX: 82,
+    defaultY: 28,
+    speechLines: ['3... 2... 1... המראה לחלל! 🚀', 'החללית ״בראשית״ הביאה את דגל ישראל עד הירח! 🇮🇱'],
+  },
+  {
+    id: 'world-deer',
+    name: 'צבי מטייל',
+    category: 'nature',
+    price: 60,
+    emoji: '🦌',
+    defaultX: 34,
+    defaultY: 72,
+    speechLines: ['קפצתי לומר שלום מהרי יהודה! 🦌', 'הצבי הארץ-ישראלי רץ עד 80 קמ״ש!'],
+  },
+  {
+    id: 'world-books',
+    name: 'ספריית גן פתוחה',
+    category: 'israel',
+    price: 70,
+    emoji: '📚',
+    defaultX: 56,
+    defaultY: 72,
+    speechLines: ['איזה סיפור נקרא היום? 📚', '״עֲשֵׂה לְךָ רַב וּקְנֵה לְךָ חָבֵר״!'],
+  },
+  {
+    id: 'world-palm',
+    name: 'עץ תמר מהנגב',
+    category: 'israel',
+    price: 45,
+    emoji: '🌴',
+    defaultX: 84,
+    defaultY: 66,
+    speechLines: ['״צַדִּיק כַּתָּמָר יִפְרָח!״ 🌴', 'תמרים מתוקים מהערבה — אחד משבעת המינים!'],
+  },
+  {
+    id: 'world-butterfly',
+    name: 'להקת פרפרים',
+    category: 'nature',
+    price: 40,
+    emoji: '🦋',
+    defaultX: 30,
+    defaultY: 36,
+    speechLines: ['פִּרְפּוּר צבעוני מעל הפרחים! 🦋', 'ידעת שפרפרים טועמים עם הרגליים שלהם?!'],
+  },
+  {
+    id: 'world-moon',
+    name: 'ירח וכוכבים מאירים',
+    category: 'space',
+    price: 85,
+    emoji: '🌙',
+    defaultX: 20,
+    defaultY: 20,
+    speechLines: ['לפי הירח אנו קובעים את החודשים העבריים! 🌙', 'חודש טוב ומבורך!'],
+  },
+  {
+    id: 'world-tent',
+    name: 'אוהל טיול וגילוי',
+    category: 'nature',
+    price: 80,
+    emoji: '⛺',
+    defaultX: 42,
+    defaultY: 68,
+    speechLines: ['מוכנים ללינת שטח תחת הכוכבים? ⛺', 'האוהל של אברהם אבינו היה פתוח לכל האורחים!'],
+  },
+  {
+    id: 'world-rainbow',
+    name: 'קשת בענן',
+    category: 'nature',
+    price: 100,
+    emoji: '🌈',
+    defaultX: 52,
+    defaultY: 22,
+    speechLines: ['שבעה צבעים זוהרים אחרי הגשם! 🌈', 'ברית השלום של הקב״ה עם העולם!'],
+  },
+  {
+    id: 'world-lighthouse',
+    name: 'מגדלור הדעת',
+    category: 'israel',
+    price: 120,
+    emoji: '🗼',
+    defaultX: 14,
+    defaultY: 50,
+    speechLines: ['מאיר את הדרך לספינות בים התיכון! 🗼', '״כִּי נֵר מִצְוָה וְתוֹרָה אוֹר״!'],
+  },
+  {
+    id: 'world-balloon',
+    name: 'כדור פורח מעל העמק',
+    category: 'space',
+    price: 135,
+    emoji: '🎈',
+    defaultX: 68,
+    defaultY: 24,
+    speechLines: ['עולים גבוה ורואים את כל הרי הגליל! 🎈', 'רוח נעימה לוקחת אותנו להרפתקה חדשה!'],
+  },
+  {
+    id: 'world-fountain',
+    name: 'מזרקת מים חיים',
+    category: 'israel',
+    price: 145,
+    emoji: '⛲',
+    defaultX: 40,
+    defaultY: 76,
+    speechLines: ['שפריץ מרענן! ⛲', '״וּשְׁאַבְתֶּם מַיִם בְּשָׂשׂוֹן!״'],
+  },
+  {
+    id: 'world-chest',
+    name: 'תיבת אוצר המצוות',
+    category: 'israel',
+    price: 220,
+    emoji: '🧰',
+    defaultX: 78,
+    defaultY: 75,
+    speechLines: ['פתחת את תיבת האוצר! האוצר האמיתי הוא הידע שצברת! 💎', 'איזה השקעה מרשימה — מגיע לך כפיים! 👏'],
+  },
+  {
+    id: 'world-castle',
+    name: 'ארמון החכמה (אגדי!)',
+    category: 'israel',
+    price: 340,
+    emoji: '🏰',
+    defaultX: 48,
+    defaultY: 42,
+    speechLines: ['ברוכים הבאים לארמון החכמה של אור לדעת! 🏰', 'רק המתמידים הגדולים ביותר זוכים לבנות ארמון כזה! 👑'],
+  },
 ];
 
 export const BADGE_DEFS: BadgeDef[] = [
@@ -148,4 +550,7 @@ export const BADGE_DEFS: BadgeDef[] = [
   { id: 'badge-mul-master', name: 'אלוף/ת לוח הכפל', desc: 'פתרון 20 תרגילי כפל בהצלחה', icon: '⚡' },
   { id: 'badge-speaker', name: 'דובר/ת בביטחון', desc: 'תרגול דיבור והגייה באנגלית', icon: '🎙️' },
   { id: 'badge-collector', name: 'בונה עולמות', desc: 'רכישת 3 פריטים בחנות הפרסים', icon: '🎨' },
+  { id: 'badge-taryag-hero', name: 'שליח/ת המצוות', desc: 'פתיחת גיבור מאויר מסדרת שליחי המצוות!', icon: '🛡️' },
+  { id: 'badge-pet-evolve', name: 'חבר נאמן', desc: 'פיתוח החבר למסע לשלב הבא בעולם האישי!', icon: '🦁' },
+  { id: 'badge-daily-riddle', name: 'חכם/ת הפרשה', desc: 'פיצוח חידת הערכים והפרשה היומית!', icon: '📜' },
 ];

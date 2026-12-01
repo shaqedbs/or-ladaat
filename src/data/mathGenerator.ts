@@ -59,6 +59,16 @@ function makeSignedOptions(correct: number, deltas: number[]): string[] {
 
 export function generateMathQuestion(topicId: string, subSkillHint?: string): Question {
   switch (topicId) {
+    case 'math-count-0':
+      return genKinderCount0();
+    case 'math-compare-0':
+      return genKinderCompare0();
+    case 'math-add-0':
+      return genKinderAdd0();
+    case 'math-sub-0':
+      return genKinderSub0();
+    case 'math-shapes-0':
+      return genKinderShapes0();
     case 'math-add-sub-2':
       return genAddSub2(subSkillHint);
     case 'math-mul-div-3':
@@ -1738,10 +1748,190 @@ function genEnrich7(subSkill?: string): Question {
   };
 }
 
+// =========================================================================
+// KINDERGARTEN / GRADE 1 VISUAL MATH GENERATORS (תהילה!)
+// =========================================================================
+
+const KINDER_OBJECTS = [
+  { emoji: '🍎', plural: 'תַּפּוּחִים', spokenPlural: 'תפוחים' },
+  { emoji: '🌸', plural: 'פְּרָחִים', spokenPlural: 'פרחים' },
+  { emoji: '⭐', plural: 'כּוֹכָבִים', spokenPlural: 'כוכבים' },
+  { emoji: '🍓', plural: 'תּוּתִים', spokenPlural: 'תותים' },
+  { emoji: '🦋', plural: 'פַּרְפָּרִים', spokenPlural: 'פרפרים' },
+  { emoji: '🎈', plural: 'בָּלוֹנִים', spokenPlural: 'בלונים' },
+  { emoji: '🐟', plural: 'דָּגִים', spokenPlural: 'דגים' },
+  { emoji: '🍪', plural: 'עוּגִיּוֹת', spokenPlural: 'עוגיות' },
+];
+
+function genKinderCount0(): Question {
+  const obj = pick(KINDER_OBJECTS);
+  const count = randInt(2, 10);
+  const options = makeNumericOptions(count, [-2, -1, 1, 2, 3]);
+  return {
+    id: uid('mkc'),
+    topicId: 'math-count-0',
+    subject: 'math',
+    grade: 0,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    promptHe: `כַּמָּה ${obj.plural} יֵשׁ בַּתְּמוּנָה? סִפְרִי בְּנַחַת!`,
+    audioHe: `כמה ${obj.spokenPlural} יש בתמונה? ספרי אחד אחד ובחרי את המספר הנכון!`,
+    diagram: { type: 'kinder-count', data: { emoji: obj.emoji, leftCount: count } },
+    options,
+    correctAnswer: String(count),
+    hints: [
+      `הַצְבִּיעִי עַל כָּל ${obj.emoji} וְסִפְרִי מֵ-1 עַד הַסּוֹף!`,
+      `הַמִּסְפָּר שֶׁלָּנוּ נִמְצָא בֵּין ${Math.max(1, count - 1)} לְ-${count + 1}.`,
+    ],
+    explanationSteps: [`כָּל הַכָּבוֹד! סָפַרְנוּ בְּיַחַד וְיֵשׁ בְּדִיּוּק ${count} ${obj.plural} ${obj.emoji}!`],
+  };
+}
+
+function genKinderCompare0(): Question {
+  const mode = pick(['bigger', 'after', 'before']);
+  if (mode === 'after') {
+    const n = randInt(1, 9);
+    const ans = n + 1;
+    return {
+      id: uid('mka'),
+      topicId: 'math-compare-0',
+      subject: 'math',
+      grade: 0,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      visualEmoji: '🔢',
+      promptHe: `אֵיזֶה מִסְפָּר בָּא מִיָּד אַחֲרֵי ${n}?`,
+      audioHe: `איזה מספר בא מיד אחרי ${n}?`,
+      stimulus: `${n}  ←  ?`,
+      options: makeNumericOptions(ans, [-2, -1, 1, 2]),
+      correctAnswer: String(ans),
+      hints: [`נִסְפֹּר בְּקוֹל: ..., ${Math.max(1, n - 1)}, ${n}, ... מָה בָּא אַחֲרֵי?`, `אַחֲרֵי ${n} בָּא ${ans}!`],
+      explanationSteps: [`מְצֻיָּן! בַּסְּפִירָה אַחֲרֵי ${n} מַגִּיעַ הַמִּסְפָּר ${ans}!`],
+    };
+  }
+  if (mode === 'before') {
+    const n = randInt(2, 10);
+    const ans = n - 1;
+    return {
+      id: uid('mkb'),
+      topicId: 'math-compare-0',
+      subject: 'math',
+      grade: 0,
+      strand: 'numbers',
+      kind: 'multiple-choice',
+      visualEmoji: '🔢',
+      promptHe: `אֵיזֶה מִסְפָּר בָּא לִפְנֵי ${n}?`,
+      audioHe: `איזה מספר בא לפני ${n}?`,
+      stimulus: `?  ←  ${n}`,
+      options: makeNumericOptions(ans, [-1, 1, 2, 3]),
+      correctAnswer: String(ans),
+      hints: [`נִסְפֹּר מֵ-1 וְנִשְׁמַע מָה אוֹמְרִים לִפְנֵי ${n}!`, `לִפְנֵי ${n} בָּא ${ans}!`],
+      explanationSteps: [`יֹופִי! לִפְנֵי ${n} בָּא הַמִּסְפָּר ${ans}!`],
+    };
+  }
+  const nums = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).slice(0, 4);
+  const maxVal = Math.max(...nums);
+  return {
+    id: uid('mkg'),
+    topicId: 'math-compare-0',
+    subject: 'math',
+    grade: 0,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    visualEmoji: '⚖️',
+    promptHe: 'אֵיזֶה מִסְפָּר הוּא הֲכִי גָּדוֹל?',
+    audioHe: 'איזה מספר הוא הכי גדול מבין המספרים שלפנייך?',
+    options: nums.map(String),
+    correctAnswer: String(maxVal),
+    hints: ['הַמִּסְפָּר שֶׁמַּגִּיעַ הֲכִי מְאֻחָר בַּסְּפִירָה הוּא הֲכִי גָּדוֹל!', `הַמִּסְפָּר הַגָּדוֹל בְּיוֹתֵר כָּאן הוּא ${maxVal}.`],
+    explanationSteps: [`כָּל הַכָּבוֹד! ${maxVal} הוּא הַמִּסְפָּר הֲכִי גָּדוֹל!`],
+  };
+}
+
+function genKinderAdd0(): Question {
+  const obj = pick(KINDER_OBJECTS);
+  const a = randInt(1, 5);
+  const b = randInt(1, 10 - a);
+  const ans = a + b;
+  return {
+    id: uid('mkadd'),
+    topicId: 'math-add-0',
+    subject: 'math',
+    grade: 0,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    promptHe: `כַּמָּה ${obj.plural} יֵשׁ בְּיַחַד? (${a} + ${b})`,
+    audioHe: `כמה ${obj.spokenPlural} יש ביחד? ${a} ועוד ${b}. ספרי את כולם ביחד!`,
+    diagram: { type: 'kinder-count', data: { emoji: obj.emoji, leftCount: a, rightCount: b, op: '+' } },
+    options: makeNumericOptions(ans, [-2, -1, 1, 2]),
+    correctAnswer: String(ans),
+    hints: [
+      `בַּקְּבוּצָה הָרִאשׁוֹנָה יֵשׁ ${a}, וּבַשְּׁנִיָּה יֵשׁ ${b} — סִפְרִי אֶת כֻּלָּם יַחַד!`,
+      `${a} וְעוֹד ${b} שָׁוֶה ${ans}.`,
+    ],
+    explanationSteps: [`מְצֻיָּן! ${a} + ${b} = ${ans} ${obj.plural} ${obj.emoji}!`],
+  };
+}
+
+function genKinderSub0(): Question {
+  const obj = pick(KINDER_OBJECTS);
+  const total = randInt(4, 10);
+  const take = randInt(1, total - 1);
+  const ans = total - take;
+  return {
+    id: uid('mksub'),
+    topicId: 'math-sub-0',
+    subject: 'math',
+    grade: 1,
+    strand: 'numbers',
+    kind: 'multiple-choice',
+    promptHe: `הָיוּ ${total} ${obj.plural}, נָתַנּוּ ${take}. כַּמָּה נִשְׁאֲרוּ? (${total} − ${take})`,
+    audioHe: `היו ${total} ${obj.spokenPlural}, ונתנו ${take}. כמה ${obj.spokenPlural} נשארו? ספרי רק את מה שנשאר צבעוני!`,
+    diagram: { type: 'kinder-count', data: { emoji: obj.emoji, leftCount: total, crossedOut: take, op: '-' } },
+    options: makeNumericOptions(ans, [-2, -1, 1, 2]),
+    correctAnswer: String(ans),
+    hints: [
+      `סִפְרִי רַק אֶת הַ-${obj.plural} שֶׁלֹּא מֻצְלָלִים!`,
+      `${total} פָּחוֹת ${take} שָׁוֶה ${ans}.`,
+    ],
+    explanationSteps: [`כָּל הַכָּבוֹד! ${total} − ${take} = ${ans} ${obj.plural} נִשְׁאֲרוּ!`],
+  };
+}
+
+function genKinderShapes0(): Question {
+  const shapes = [
+    { id: 'circle', name: 'עִגּוּל', spoken: 'עיגול', color: '#E8735A', hint: 'לַצּוּרָה הַזּוֹ אֵין אַף פִּנָּה — הִיא עֲגֻלָּה כְּמוֹ שֶׁמֶשׁ!' },
+    { id: 'triangle', name: 'מְשֻׁלָּשׁ', spoken: 'משולש', color: '#2F9B82', hint: 'סִפְרִי אֶת הַפִּנּוֹת: 1, 2, 3 — שָׁלוֹשׁ פִּנּוֹת!' },
+    { id: 'square', name: 'רִבּוּעַ', spoken: 'ריבוע', color: '#2B78A8', hint: 'יֵשׁ לוֹ 4 צְלָעוֹת שָׁווֹת בְּדִיּוּק!' },
+    { id: 'rectangle', name: 'מַלְבֵּן', spoken: 'מלבן', color: '#E09B18', hint: 'הוּא אָרֹךְ כְּמוֹ דֶּלֶת אוֹ סֵפֶר עִם 4 פִּנּוֹת!' },
+    { id: 'star', name: 'כּוֹכָב', spoken: 'כוכב', color: '#D4A024', hint: 'הוּא נוֹצֵץ בַּשָּׁמַיִם בַּלַּיְלָה!' },
+    { id: 'diamond', name: 'מְעֻיָּן', spoken: 'מעוין', color: '#A34E9B', hint: 'הוּא נִרְאֶה כְּמוֹ עֲפִיפוֹן אוֹ יַהֲלוֹם!' },
+  ];
+  const target = pick(shapes);
+  const others = shuffle(shapes.filter((s) => s.id !== target.id)).slice(0, 3);
+  return {
+    id: uid('mksh'),
+    topicId: 'math-shapes-0',
+    subject: 'math',
+    grade: 0,
+    strand: 'geometry',
+    kind: 'multiple-choice',
+    promptHe: 'אֵיזוֹ צוּרָה מוֹפִיעָה בַּתְּמוּנָה?',
+    audioHe: 'הסתכלי על הצורה הצבעונית שלפנייך! איך קוראים לצורה הזאת?',
+    diagram: { type: 'kinder-shapes', data: { shape: target.id, color: target.color } },
+    options: shuffle([target.name, ...others.map((o) => o.name)]),
+    correctAnswer: target.name,
+    hints: [target.hint, `קוֹרְאִים לַצּוּרָה הַזּוֹ: ${target.name}!`],
+    explanationSteps: [`כָּל הַכָּבוֹד! זוֹ צוּרַת ${target.name}!`],
+  };
+}
+
 /** Generate a math question for a given grade & strand (used by Adaptive Diagnostic) */
 export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Question {
   const map: Record<string, Partial<Record<GradeLevel, string>>> = {
     numbers: {
+      0: 'math-count-0',
+      1: 'math-add-0',
       2: 'math-add-sub-2',
       3: 'math-mul-div-3',
       4: 'math-order-ops-4',
@@ -1750,6 +1940,8 @@ export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Qu
       7: 'math-enrich-7',
     },
     fractions: {
+      0: 'math-compare-0',
+      1: 'math-sub-0',
       2: 'math-add-sub-2',
       3: 'math-frac-intro-4',
       4: 'math-frac-intro-4',
@@ -1758,6 +1950,8 @@ export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Qu
       7: 'math-ratio-6',
     },
     geometry: {
+      0: 'math-shapes-0',
+      1: 'math-shapes-0',
       2: 'geo-shapes-3',
       3: 'geo-shapes-3',
       4: 'geo-rect-area-4',
@@ -1766,6 +1960,8 @@ export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Qu
       7: 'geo-solids-6',
     },
     reasoning: {
+      0: 'math-add-0',
+      1: 'math-sub-0',
       2: 'math-add-sub-2',
       3: 'math-mul-div-3',
       4: 'math-word-4',

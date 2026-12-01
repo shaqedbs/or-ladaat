@@ -10,7 +10,7 @@ export function gradeLabel(grade: GradeLevel | number): string {
   const rounded = Math.max(0, Math.min(7, Math.round(grade)));
   const map: Record<number, string> = {
     0: 'גן חובה',
-    1: "כיתה א' (העשרה)",
+    1: "כיתה א'",
     2: "כיתה ב'",
     3: "כיתה ג'",
     4: "כיתה ד'",
@@ -47,7 +47,10 @@ export function subjectLabel(subject: Subject): string {
 }
 
 export function getChildSubjects(child: ChildProfile): Subject[] {
-  if (child.id === 'tehila' || child.grade === 0) return ['hebrew'];
+  if (child.id === 'tehila') {
+    return child.grade >= 1 ? ['hebrew', 'math', 'english'] : ['hebrew', 'math'];
+  }
+  if (child.grade === 0) return ['hebrew', 'math'];
   return ['math', 'english'];
 }
 

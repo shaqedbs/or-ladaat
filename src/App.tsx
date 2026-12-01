@@ -6,7 +6,11 @@ import { PracticeArena, type ArenaMode } from './components/PracticeArena';
 import { ProfilePicker } from './components/ProfilePicker';
 import { QuickGames } from './components/QuickGames';
 import { WorldAndShop } from './components/WorldAndShop';
-import { generateQuestionForTopic, recordDiagnosticAnswer } from './engine/diagnostic';
+import {
+  buildDailyChallengeQuestions,
+  generateQuestionForTopic,
+  recordDiagnosticAnswer,
+} from './engine/diagnostic';
 import type {
   AppState,
   ChildId,
@@ -17,8 +21,8 @@ import type {
   Subject,
   SyncStatus,
 } from './types';
-import { todayIso } from './utils/hebrew';
-import { playSound, stopSpeaking } from './utils/sound';
+import { getChildSubjects, todayIso } from './utils/hebrew';
+import { configureSpeechSettings, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
 type Screen =
@@ -73,6 +77,21 @@ export const App: React.FC = () => {
     const theme = activeChildId ? state.profiles[activeChildId].themeId : 'space-explorer';
     document.documentElement.setAttribute('data-theme', theme);
   }, [activeChildId, state.profiles]);
+
+  // Apply configurable English & Hebrew speech rates & voices globally
+  useEffect(() => {
+    configureSpeechSettings({
+      englishRate: state.settings.englishSpeechRate ?? 0.74,
+      hebrewRate: state.settings.hebrewSpeechRate ?? 0.78,
+      englishVoiceName: state.settings.englishVoiceName ?? '',
+      hebrewVoiceName: state.settings.hebrewVoiceName ?? '',
+    });
+  }, [
+    state.settings.englishSpeechRate,
+    state.settings.hebrewSpeechRate,
+    state.settings.englishVoiceName,
+    state.settings.hebrewVoiceName,
+  ]);
 
   // Capture PWA install prompt
   useEffect(() => {
@@ -262,8 +281,10 @@ export const App: React.FC = () => {
     topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
   }) => {
     if (!activeChildId) return;
-    const coinsEarned = Math.max(10, summary.correct * 5 + 10);
+    const baseCoins = Math.max(10, summary.correct * 5 + 10);
+    const coinsEarned = summary.modeType === 'daily-challenge' ? baseCoins * 2 : baseCoins;
     const xpEarned = Math.max(15, summary.correct * 10 + summary.total * 3);
+    const petXpGain = Math.max(8, summary.correct * 3 + 5);
     const today = todayIso();
 
     updateState((prev) => {
@@ -319,6 +340,15 @@ export const App: React.FC = () => {
         };
       }
 
+      const nextPet = child.pet
+        ? {
+            ...child.pet,
+            xp: child.pet.xp + petXpGain,
+            happiness: Math.min(100, child.pet.happiness + 6),
+          }
+        : undefined;
+      if (nextPet && nextPet.xp >= 40) badges.add('badge-pet-evolve');
+
       const nextChild: ChildProfile = {
         ...child,
         coins: child.coins + coinsEarned,
@@ -329,6 +359,9 @@ export const App: React.FC = () => {
         todayDateIso: today,
         todayExercises: nextTodayEx,
         todayMinutes: nextTodayMin,
+        pet: nextPet,
+        dailyChallengeDoneDate:
+          summary.modeType === 'daily-challenge' ? today : child.dailyChallengeDoneDate || null,
         badges: Array.from(badges),
         mastery: nextMastery,
         sessions: [
@@ -342,7 +375,14 @@ export const App: React.FC = () => {
                 ? 'diagnostic'
                 : summary.modeType === 'mock-exam'
                   ? 'mock-exam'
-                  : 'exam-practice') as 'topic' | 'diagnostic' | 'mock-exam' | 'exam-practice',
+                  : summary.modeType === 'daily-challenge'
+                    ? 'daily-challenge'
+                    : 'exam-practice') as
+              | 'topic'
+              | 'diagnostic'
+              | 'mock-exam'
+              | 'exam-practice'
+              | 'daily-challenge',
             topicId: summary.topicId,
             examId: summary.examId,
             correct: summary.correct,
@@ -614,10 +654,15 @@ export const App: React.FC = () => {
     );
   }
 
+  const childAllowedSubjects = getChildSubjects(activeChild);
+  const resolvedSubject: Subject = childAllowedSubjects.includes(activeSubject)
+    ? activeSubject
+    : childAllowedSubjects[0];
+
   return (
     <ChildHub
       child={activeChild}
-      subject={activeChild.grade === 0 ? 'hebrew' : activeSubject}
+      subject={resolvedSubject}
       exams={allExams}
       soundEnabled={state.settings.soundEnabled}
       englishAccent={state.settings.englishAccent}
@@ -631,7 +676,7 @@ export const App: React.FC = () => {
       onOpenParent={() => setScreen({ name: 'parent', returnTo: 'hub' })}
       onOpenWorldShop={() => setScreen({ name: 'world' })}
       onStartDiagnostic={() => {
-        const sub: Subject = activeChild.grade === 0 ? 'hebrew' : activeSubject;
+        const sub: Subject = resolvedSubject;
         if (activeChild.diagnostics[sub]?.status === 'completed') {
           updateActiveChild((c) => ({
             ...c,
@@ -658,24 +703,76 @@ export const App: React.FC = () => {
           mode: { type: 'diagnostic', subject: sub },
         });
       }}
-      onStartJourneyTopic={(topicId) => {
-        const sub: Subject = activeChild.grade === 0 ? 'hebrew' : activeSubject;
+      onStartDailyChallenge={() => {
+        const sub: Subject = resolvedSubject;
+        const qs = buildDailyChallengeQuestions(activeChild, sub, 5);
         setScreen({
           name: 'arena',
           returnTo: 'hub',
-          mode: { type: 'topic', subject: sub, topicId, isJourney: true, count: sub === 'hebrew' ? 5 : 7 },
+          mode: {
+            type: 'daily-challenge',
+            subject: sub,
+            title: '⚡ אתגר היום (×2 מטבעות!)',
+            questions: qs,
+          },
+        });
+      }}
+      onStartJourneyTopic={(topicId) => {
+        const sub: Subject = resolvedSubject;
+        setScreen({
+          name: 'arena',
+          returnTo: 'hub',
+          mode: {
+            type: 'topic',
+            subject: sub,
+            topicId,
+            isJourney: true,
+            count: sub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
+          },
         });
       }}
       onStartFreeTopic={(topicId) => {
-        const sub: Subject = activeChild.grade === 0 ? 'hebrew' : activeSubject;
+        const sub: Subject = resolvedSubject;
         setScreen({
           name: 'arena',
           returnTo: 'hub',
-          mode: { type: 'topic', subject: sub, topicId, count: sub === 'hebrew' ? 5 : 7 },
+          mode: {
+            type: 'topic',
+            subject: sub,
+            topicId,
+            count: sub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
+          },
         });
       }}
       onOpenExamPrep={() => setScreen({ name: 'exam' })}
       onOpenQuickGames={(initialTab) => setScreen({ name: 'games', initialTab })}
+      onSolveDailyRiddle={(coins) => {
+        const today = todayIso();
+        updateActiveChild((c) => {
+          const streak = updateStreak(c);
+          const badges = c.badges.includes('badge-daily-riddle')
+            ? c.badges
+            : [...c.badges, 'badge-daily-riddle'];
+          return {
+            ...c,
+            coins: c.coins + coins,
+            totalCoinsEarned: c.totalCoinsEarned + coins,
+            xp: c.xp + 20,
+            streakDays: streak.streakDays,
+            lastActiveDateIso: streak.lastActiveDateIso,
+            dailyRiddleDoneDate: today,
+            badges,
+            updatedAt: Date.now(),
+          };
+        });
+      }}
+      onDismissParentNote={(noteId) => {
+        updateActiveChild((c) => ({
+          ...c,
+          parentNotes: (c.parentNotes || []).map((n) => (n.id === noteId ? { ...n, seen: true } : n)),
+          updatedAt: Date.now(),
+        }));
+      }}
     />
   );
 };

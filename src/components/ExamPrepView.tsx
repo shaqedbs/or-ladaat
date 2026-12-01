@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -6,17 +6,28 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Home,
+  ListChecks,
   Plus,
   RefreshCw,
   Sparkles,
   Target,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import { getTopicById, getTopicsBySubject } from '../data/curriculum';
-import { buildMockExamQuestions, createExamPlan, matchTopicsFromSyllabus } from '../engine/examPrep';
+import {
+  buildCustomVocabDrillQuestions,
+  buildMockExamQuestions,
+  createExamPlan,
+  matchTopicsFromSyllabus,
+  parseTeacherVocabList,
+} from '../engine/examPrep';
 import { analyzeExamSyllabusWithAI } from '../engine/gemini';
 import type { ChildProfile, CurriculumTopic, ExamPlan, Question, Subject } from '../types';
 import { daysUntil, formatHebrewDate, g, gradeLabel, subjectLabel } from '../utils/hebrew';
+import { formatHebrewCalendarDate } from '../utils/hebrewCalendar';
+import { speakEnglish } from '../utils/sound';
+import { HebrewDateInput } from './HebrewDateInput';
 import { SummaryModal } from './SummaryModal';
 
 interface ExamPrepViewProps {
@@ -64,26 +75,45 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   const [title, setTitle] = useState('');
   const [examDate, setExamDate] = useState(defaultFutureDateIso(5));
   const [syllabus, setSyllabus] = useState('');
+  const [customVocabRaw, setCustomVocabRaw] = useState('');
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [aiStatus, setAiStatus] = useState('');
+  const [formWarn, setFormWarn] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiCustomQs, setAiCustomQs] = useState<Question[]>([]);
   const [summaryTopic, setSummaryTopic] = useState<CurriculumTopic | null>(null);
+  const [flashIdx, setFlashIdx] = useState(0);
+  const [showFlashcards, setShowFlashcards] = useState(false);
 
-  const allTopics = getTopicsBySubject(subject);
+  const allTopics = useMemo(
+    () =>
+      getTopicsBySubject(subject).filter((t) =>
+        subject === 'math' && child.grade > 1 ? t.grade >= 2 : true
+      ),
+    [subject, child.grade]
+  );
+
+  const parsedVocab = useMemo(
+    () => (subject === 'english' ? parseTeacherVocabList(customVocabRaw) : []),
+    [subject, customVocabRaw]
+  );
+
   const activeExam = myExams.find((e) => e.id === selectedExamId) || myExams[0] || null;
 
   const toggleTopic = (tid: string) => {
+    setFormWarn('');
     setSelectedTopics((prev) => (prev.includes(tid) ? prev.filter((x) => x !== tid) : [...prev, tid]));
   };
 
   const handleSmartMatch = () => {
+    setFormWarn('');
     const matched = matchTopicsFromSyllabus(subject, syllabus, child.grade);
     if (matched.length > 0) {
-      setSelectedTopics((prev) => Array.from(new Set([...prev, ...matched])));
-      setAiStatus(`זיהינו אוטומטית ${matched.length} נושאים מתאימים מתוכנית הלימודים!`);
+      setSelectedTopics(matched);
+      const names = matched.map((id) => getTopicById(id)?.title).filter(Boolean).join(' · ');
+      setAiStatus(`✅ זוהו בדיוק ${matched.length} נושאים מתאימים: ${names}. בדקו ואשרו למטה (אפשר להוסיף או להסיר בלחיצה)!`);
     } else {
-      setAiStatus('לא זיהינו מילות מפתח מדויקות — אפשר פשוט לסמן את הנושאים מהרשימה למטה.');
+      setAiStatus('לא זוהה שם נושא מדויק בטקסט — סמנו למטה בדיוק את הנושאים שבמבחן (או הדביקו רשימת מילים מהמורה באנגלית).');
     }
   };
 
@@ -99,7 +129,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         syllabusText: syllabus,
       });
       if (res.matchedTopicIds.length > 0) {
-        setSelectedTopics((prev) => Array.from(new Set([...prev, ...res.matchedTopicIds])));
+        setSelectedTopics(res.matchedTopicIds);
       }
       setAiCustomQs(res.customQuestions);
       setAiStatus(`✨ מעולה! ${res.studyTipHe} (נוצרו גם ${res.customQuestions.length} שאלות מותאמות במיוחד לחומר שלך!)`);
@@ -116,13 +146,11 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
       selectedTopics.length > 0
         ? selectedTopics
         : matchTopicsFromSyllabus(subject, syllabus, child.grade);
-    const finalTopics =
-      autoTopics.length > 0
-        ? autoTopics
-        : allTopics
-            .filter((t) => t.grade === child.grade)
-            .slice(0, 3)
-            .map((t) => t.id);
+
+    if (autoTopics.length === 0 && parsedVocab.length === 0 && aiCustomQs.length === 0) {
+      setFormWarn('כדי שהמבחן יתרגל בדיוק את החומר הנכון (בלי נושאים לא קשורים), סמנו לפחות נושא אחד מהרשימה למטה או הדביקו מילים מהמורה!');
+      return;
+    }
 
     const plan = createExamPlan({
       childId: child.id,
@@ -130,7 +158,8 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
       title: title || `מבחן ב${subjectLabel(subject)}`,
       examDateIso: examDate,
       syllabusText: syllabus,
-      topicIds: finalTopics,
+      topicIds: autoTopics,
+      customVocabWords: parsedVocab,
       createdBy: 'child',
       customAiQuestions: aiCustomQs,
     });
@@ -139,10 +168,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
     setCreating(false);
     setTitle('');
     setSyllabus('');
+    setCustomVocabRaw('');
     setSelectedTopics([]);
     setAiCustomQs([]);
     setAiStatus('');
+    setFormWarn('');
   };
+
+  const activeCustomWords = activeExam?.customVocabWords || [];
 
   return (
     <div className="subpage-wrap">
@@ -159,11 +192,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
           <Target size={22} />
           <h1>מתכוננים למבחן — {subjectLabel(subject)}</h1>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => setCreating((v) => !v)}
-        >
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating((v) => !v)}>
           <Plus size={16} /> {creating ? 'הצג מבחנים קיימים' : 'מבחן חדש'}
         </button>
       </header>
@@ -179,7 +208,10 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                   key={ex.id}
                   type="button"
                   className={`exam-tab-pill ${activeExam?.id === ex.id ? 'active' : ''}`}
-                  onClick={() => setSelectedExamId(ex.id)}
+                  onClick={() => {
+                    setSelectedExamId(ex.id);
+                    setShowFlashcards(false);
+                  }}
                 >
                   <span>{ex.title}</span>
                   <small>{left > 0 ? `עוד ${left} ימים` : left === 0 ? 'היום!' : 'עבר'}</small>
@@ -200,7 +232,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
               )}
             </h2>
             <p className="muted-note">
-              כתבו מה החומר למבחן (או סמנו מהרשימה) ובחרו את תאריך המבחן — והאפליקציה תבנה לכם תוכנית יומית, דפי סיכום ומבחן דמה!
+              כתבו מה החומר למבחן, בחרו תאריך (עברי או לועזי) ואשרו את הנושאים — האפליקציה תתרגל <strong>רק</strong> את החומר שבחרתם!
             </p>
 
             <div className="form-grid-2">
@@ -209,33 +241,24 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                 <input
                   type="text"
                   className="text-input"
-                  placeholder={subject === 'math' ? 'למשל: מבחן בשברים וזוויות' : 'למשל: מבחן Past Simple ואנסין'}
+                  placeholder={subject === 'math' ? 'למשל: מבחן בשברים וזוויות' : 'למשל: מבחן מילים ו-Past Simple'}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </label>
 
-              <label className="field-label">
-                תאריך המבחן
-                <input
-                  type="date"
-                  className="text-input"
-                  value={examDate}
-                  onChange={(e) => setExamDate(e.target.value)}
-                  required
-                />
-              </label>
+              <HebrewDateInput valueIso={examDate} onChangeIso={setExamDate} label="תאריך המבחן (עברי / לועזי)" />
             </div>
 
             <label className="field-label">
-              מה החומר למבחן? (אפשר לכתוב בחופשיות או להעתיק מדף המבחן של המורה)
+              מה החומר למבחן? (כתבו בחופשיות — האפליקציה תזהה בדיוק את הנושאים ותציג לכם לאישור)
               <textarea
                 className="text-area"
                 rows={3}
                 placeholder={
                   subject === 'math'
-                    ? 'למשל: חיבור וחיסור שברים, סדר פעולות חשבון, שטח והיקף של מלבן...'
-                    : 'למשל: אוצר מילים כיתה ו, Past Simple, הבנת הנקרא...'
+                    ? 'למשל: חיבור וחיסור שברים, סדר פעולות חשבון, שטח משולש...'
+                    : 'למשל: Past Simple, השוואת תארים, הבנת הנקרא...'
                 }
                 value={syllabus}
                 onChange={(e) => setSyllabus(e.target.value)}
@@ -244,7 +267,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
 
             <div className="syllabus-match-actions">
               <button type="button" className="btn btn-soft btn-sm" onClick={handleSmartMatch} disabled={!syllabus.trim()}>
-                🔍 התאם נושאים אוטומטית מהטקסט
+                🔍 זהה נושאים מדויקים מהטקסט
               </button>
               {geminiApiKey && (
                 <button
@@ -260,8 +283,51 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
 
             {aiStatus && <div className="info-banner">{aiStatus}</div>}
 
+            {/* TEACHER ENGLISH WORD LIST INPUT */}
+            {subject === 'english' && (
+              <div className="teacher-vocab-box">
+                <label className="field-label">
+                  <span>📝 מחברת מילים מהמורה למבחן באנגלית (אופציונלי — נתרגל ונכתיב <strong>רק</strong> את המילים האלה!)</span>
+                  <textarea
+                    className="text-area"
+                    rows={4}
+                    dir="auto"
+                    placeholder={'הדביקו שורה לכל מילה, למשל:\nlibrary - ספרייה\nimportant - חשוב\nremember - לזכור\nאו פשוט רשימת מילים באנגלית מופרדת בפסיקים: apple, morning, family'}
+                    value={customVocabRaw}
+                    onChange={(e) => {
+                      setCustomVocabRaw(e.target.value);
+                      setFormWarn('');
+                    }}
+                  />
+                </label>
+                {parsedVocab.length > 0 && (
+                  <div className="parsed-vocab-preview">
+                    <strong>✅ נקלטו {parsedVocab.length} מילות מבחן מהמורה:</strong>
+                    <div className="chip-row">
+                      {parsedVocab.slice(0, 14).map((w) => (
+                        <span key={w.en} className="vocab-preview-chip">
+                          <span dir="ltr">{w.en}</span>
+                          {w.he ? ` — ${w.he}` : ''}
+                        </span>
+                      ))}
+                      {parsedVocab.length > 14 && <span className="vocab-preview-chip">+{parsedVocab.length - 14} נוספות</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="topic-picker-section">
-              <h3>סמנו את הנושאים שבמבחן ({selectedTopics.length} נבחרו):</h3>
+              <div className="topic-picker-head">
+                <h3>
+                  <ListChecks size={18} /> אשרו בדיוק אילו נושאים יהיו במבחן ({selectedTopics.length} נבחרו):
+                </h3>
+                {selectedTopics.length > 0 && (
+                  <button type="button" className="btn btn-soft btn-sm" onClick={() => setSelectedTopics([])}>
+                    נקה בחירה
+                  </button>
+                )}
+              </div>
               <div className="topic-chips-grid">
                 {allTopics.map((t) => {
                   const active = selectedTopics.includes(t.id);
@@ -283,6 +349,8 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
               </div>
             </div>
 
+            {formWarn && <div className="inline-warn">{formWarn}</div>}
+
             <div className="form-submit-row">
               <button type="submit" className="btn btn-primary btn-lg">
                 🎯 בנה לי תוכנית הכנה למבחן!
@@ -303,7 +371,8 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
               <div className="exam-hero-top">
                 <div>
                   <div className="hero-badge">
-                    <Calendar size={15} /> תאריך מבחן: {formatHebrewDate(activeExam.examDateIso)} ·{' '}
+                    <Calendar size={15} /> {activeExam.examDateHebrew || formatHebrewCalendarDate(activeExam.examDateIso)} (
+                    {formatHebrewDate(activeExam.examDateIso)}) ·{' '}
                     {daysUntil(activeExam.examDateIso) > 0
                       ? `עוד ${daysUntil(activeExam.examDateIso)} ימים`
                       : daysUntil(activeExam.examDateIso) === 0
@@ -335,40 +404,129 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                 >
                   <ClipboardCheck size={19} /> בצע מבחן דמה מלא (12 שאלות)
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-outline-light"
-                  onClick={() => onStartExamPractice(activeExam, activeExam.topicIds)}
-                >
-                  תרגול מרוכז על כל הנושאים
-                </button>
+                {activeExam.topicIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-light"
+                    onClick={() => onStartExamPractice(activeExam, activeExam.topicIds)}
+                  >
+                    תרגול מרוכז על הנושאים שנבחרו
+                  </button>
+                )}
               </div>
             </section>
 
-            {/* Key Summary Sheets Row */}
-            <section className="card-panel">
-              <h3>
-                <BookOpen size={18} /> דפי סיכום וכללי מפתח לחזרה לפני התרגול
-              </h3>
-              <div className="summary-pills-row">
-                {activeExam.topicIds.map((tid) => {
-                  const topic = getTopicById(tid);
-                  if (!topic) return null;
-                  return (
+            {/* TEACHER VOCABULARY DRILL & AUDIO FLASHCARDS */}
+            {activeCustomWords.length > 0 && (
+              <section className="card-panel teacher-vocab-active-card">
+                <div className="section-intro-row">
+                  <div>
+                    <h3>📝 מילות המבחן מהמורה ({activeCustomWords.length} מילים)</h3>
+                    <p className="muted-note">כרטיסיות הקראה איטית + תרגול והכתבה קולית רק על המילים שלכם!</p>
+                  </div>
+                  <div className="hero-actions">
                     <button
-                      key={tid}
                       type="button"
-                      className="summary-sheet-pill"
-                      onClick={() => setSummaryTopic(topic)}
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        onStartMockExam(
+                          activeExam,
+                          buildCustomVocabDrillQuestions(activeCustomWords, child.grade, Math.min(12, Math.max(6, activeCustomWords.length)))
+                        )
+                      }
                     >
-                      <span>{topic.icon}</span>
-                      <span>{topic.title}</span>
-                      <span className="pill-open-tag">פתח סיכום</span>
+                      ✍️ תרגול והכתבה על המילים שלי
                     </button>
-                  );
-                })}
-              </div>
-            </section>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => {
+                        setFlashIdx(0);
+                        setShowFlashcards((v) => !v);
+                      }}
+                    >
+                      {showFlashcards ? 'סגור כרטיסיות' : '🃏 כרטיסיות האזנה'}
+                    </button>
+                  </div>
+                </div>
+
+                {showFlashcards ? (
+                  <div className="vocab-flashcard-stage">
+                    <div className="flashcard-en" dir="ltr">
+                      {activeCustomWords[flashIdx % activeCustomWords.length].en}
+                    </div>
+                    {activeCustomWords[flashIdx % activeCustomWords.length].he && (
+                      <div className="flashcard-he">{activeCustomWords[flashIdx % activeCustomWords.length].he}</div>
+                    )}
+                    <div className="audio-controls-row">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => speakEnglish(activeCustomWords[flashIdx % activeCustomWords.length].en, englishAccent, false)}
+                      >
+                        <Volume2 size={16} /> השמע
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        onClick={() => speakEnglish(activeCustomWords[flashIdx % activeCustomWords.length].en, englishAccent, true)}
+                      >
+                        🐢 לאט מאוד
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setFlashIdx((i) => (i + 1) % activeCustomWords.length)}
+                      >
+                        מילה הבאה ← ({(flashIdx % activeCustomWords.length) + 1}/{activeCustomWords.length})
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="chip-row">
+                    {activeCustomWords.map((w) => (
+                      <button
+                        key={w.en}
+                        type="button"
+                        className="vocab-preview-chip clickable"
+                        onClick={() => speakEnglish(w.en, englishAccent, true)}
+                        title="לחצו לשמיעה איטית"
+                      >
+                        🔊 <strong dir="ltr">{w.en}</strong>
+                        {w.he ? ` — ${w.he}` : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Key Summary Sheets Row */}
+            {activeExam.topicIds.length > 0 && (
+              <section className="card-panel">
+                <h3>
+                  <BookOpen size={18} /> דפי סיכום וכללי מפתח לחזרה לפני התרגול
+                </h3>
+                <div className="summary-pills-row">
+                  {activeExam.topicIds.map((tid) => {
+                    const topic = getTopicById(tid);
+                    if (!topic) return null;
+                    return (
+                      <button
+                        key={tid}
+                        type="button"
+                        className="summary-sheet-pill"
+                        onClick={() => setSummaryTopic(topic)}
+                      >
+                        <span>{topic.icon}</span>
+                        <span>{topic.title}</span>
+                        <span className="pill-open-tag">פתח סיכום</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Day-by-Day Study Schedule */}
             <section className="card-panel">
@@ -379,13 +537,17 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                     <div className="day-badge">יום {day.dayIndex}</div>
                     <div className="day-info">
                       <strong>
-                        {day.title} ({formatHebrewDate(day.dateIso)})
+                        {day.title} ({formatHebrewCalendarDate(day.dateIso)} · {formatHebrewDate(day.dateIso)})
                       </strong>
                       <div className="day-topics-list">
-                        {day.topicIds
-                          .map((id) => getTopicById(id)?.title)
-                          .filter(Boolean)
-                          .join(' · ')}
+                        {day.topicIds.length > 0
+                          ? day.topicIds
+                              .map((id) => getTopicById(id)?.title)
+                              .filter(Boolean)
+                              .join(' · ')
+                          : activeCustomWords.length > 0
+                            ? `תרגול ${activeCustomWords.length} מילות המבחן מהמורה`
+                            : 'חזרה ממוקדת'}
                       </div>
                     </div>
                     <div className="day-action">
@@ -393,7 +555,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                         <span className="done-chip">
                           <CheckCircle2 size={16} /> הושלם!
                         </span>
-                      ) : day.activityType === 'mock-exam' ? (
+                      ) : day.activityType === 'mock-exam' || day.topicIds.length === 0 ? (
                         <button
                           type="button"
                           className="btn btn-accent btn-sm"
