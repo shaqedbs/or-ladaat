@@ -46,9 +46,12 @@ import {
   configureSpeechSettings,
   getAvailableVoices,
   getSpeechPlatformLabel,
+  getTtsDiagnostics,
   listenEnglishSpeech,
+  openDeviceTtsSettings,
   speakEnglish,
   speakHebrew,
+  type TtsDiagnosticStatus,
 } from '../utils/sound';
 import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
 import { HebrewDateInput } from './HebrewDateInput';
@@ -124,6 +127,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   // Available device voices
   const [enVoices, setEnVoices] = useState<{ name: string; lang: string }[]>([]);
   const [heVoices, setHeVoices] = useState<{ name: string; lang: string }[]>([]);
+  const [ttsDiag, setTtsDiag] = useState<TtsDiagnosticStatus | null>(null);
 
   useEffect(() => {
     return () => {
@@ -132,16 +136,27 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
     const refreshVoices = () => {
       setEnVoices(getAvailableVoices('en'));
       setHeVoices(getAvailableVoices('he'));
     };
     refreshVoices();
+    void getTtsDiagnostics().then((diag) => {
+      if (!active) return;
+      setTtsDiag(diag);
+      refreshVoices();
+    });
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
-      return () => window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+      return () => {
+        active = false;
+        window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+      };
     }
-    return undefined;
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Settings / Sync state
@@ -1304,6 +1319,30 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               <h2>
                 <Volume2 size={20} /> מהירות הקראה, בדיקת מיקרופון וקוד PIN
               </h2>
+              {ttsDiag && (
+                <div className="info-banner" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span>
+                    🔊 <strong>מנוע הקראה פעיל:</strong> {ttsDiag.engineLabel}
+                    {typeof ttsDiag.mediaVolumePct === 'number'
+                      ? ttsDiag.mediaMuted
+                        ? ' · ⚠️ עוצמת המדיה במכשיר על 0% — הגבירו את ווליום המדיה!'
+                        : ` · עוצמת מדיה: ${ttsDiag.mediaVolumePct}%`
+                      : ''}
+                    {ttsDiag.platform === 'android-native' && !ttsDiag.hebrewSupported
+                      ? ' · (משתמש בגיבוי קול עברי מקוון אוטומטי)'
+                      : ''}
+                  </span>
+                  {ttsDiag.canOpenDeviceSettings && (
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-xs"
+                      onClick={() => void openDeviceTtsSettings()}
+                    >
+                      ⚙️ הגדרות קול במכשיר
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="form-grid-2">
                 <div className="speech-tune-box">
                   <label className="field-label">

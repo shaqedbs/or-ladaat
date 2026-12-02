@@ -5,6 +5,8 @@
  * 3. Web Browser (Chrome / Edge / Firefox): Native Web Speech API + live `getUserMedia` level meter (with Whisper fallback on browsers without Web Speech)
  */
 
+import { getNativeSpeechPlugin, type OrLaDaatSpeechPluginInterface } from './nativeSpeechBridge';
+
 export interface SpeechListenResult {
   transcript: string;
   alternatives?: string[];
@@ -44,20 +46,6 @@ interface ElectronDesktopBridge {
   }>;
 }
 
-interface CapacitorSpeechPlugin {
-  isAvailable: () => Promise<{ available: boolean }>;
-  startListening: (opts: { lang: string; prompt?: string }) => Promise<{
-    transcript: string;
-    alternatives?: string[];
-    confidence?: number;
-  }>;
-  stopListening: () => Promise<void>;
-  addListener?: (
-    event: string,
-    cb: (data: Record<string, unknown>) => void
-  ) => Promise<{ remove: () => void }> | { remove: () => void };
-}
-
 interface WebSpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
@@ -79,20 +67,8 @@ function getElectronBridge(): ElectronDesktopBridge | null {
   return b?.isElectron ? b : null;
 }
 
-function getAndroidSpeechPlugin(): CapacitorSpeechPlugin | null {
-  if (typeof window === 'undefined') return null;
-  const cap = (
-    window as unknown as {
-      Capacitor?: {
-        isNativePlatform?: () => boolean;
-        Plugins?: { OrLaDaatSpeech?: CapacitorSpeechPlugin };
-      };
-    }
-  ).Capacitor;
-  if (cap?.isNativePlatform?.() && cap.Plugins?.OrLaDaatSpeech) {
-    return cap.Plugins.OrLaDaatSpeech;
-  }
-  return null;
+function getAndroidSpeechPlugin(): OrLaDaatSpeechPluginInterface | null {
+  return getNativeSpeechPlugin();
 }
 
 function getWebSpeechCtor(): (new () => WebSpeechRecognitionLike) | null {

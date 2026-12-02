@@ -1,18 +1,40 @@
 /**
  * Pleasant synthesized Web Audio sound effects (zero external mp3 failures!)
- * + Precision English & Hebrew Speech Synthesis with:
- *   - Slower child-friendly defaults + configurable rates & device voices
+ * + 3-Layer Precision English & Hebrew Speech Synthesis:
+ *   1. Android APK (Capacitor): Native Android `TextToSpeech` (USAGE_MEDIA / STREAM_MUSIC,
+ *      Google/Samsung engine auto-selection, he/iw voice matching) + automatic native
+ *      MediaPlayer MP3 fallback when a tablet lacks offline Hebrew/English voice packs!
+ *   2. Windows Desktop (Electron) & Modern Browsers: Web Speech API (`window.speechSynthesis`)
+ *      with paused-queue recovery (`resume()`) + voice selection.
+ *   3. Web Fallback: Automatic `<audio>` MP3 speech fallback if a browser/WebView lacks
+ *      `speechSynthesis` or fails silently!
  *   - Real timed pause on English fill-in-the-blank slots ("_____") so TTS NEVER spoils the answer!
- *   - Live reactive isSpeaking subscription + instant stopSpeaking() cancellation
+ *   - Live reactive isSpeaking subscription + instant stopSpeaking() cancellation everywhere!
  *   - Hebrew nikud/phonetic pronunciation fixes (for Tehila!)
- * + Web Speech Recognition for optional microphone speaking practice
  */
+
+import { getNativeSpeechPlugin } from './nativeSpeechBridge';
 
 export interface SpeechRuntimeConfig {
   englishRate: number;
   hebrewRate: number;
   englishVoiceName: string;
   hebrewVoiceName: string;
+}
+
+export interface TtsDiagnosticStatus {
+  platform: 'android-native' | 'web-speech' | 'cloud-fallback';
+  ready: boolean;
+  engineLabel: string;
+  hebrewSupported: boolean;
+  englishSupported: boolean;
+  mediaVolumePct?: number;
+  mediaMuted?: boolean;
+  canOpenDeviceSettings: boolean;
+}
+
+function getNativeTtsPlugin() {
+  return getNativeSpeechPlugin();
 }
 
 let speechConfig: SpeechRuntimeConfig = {
@@ -26,11 +48,25 @@ let speechSessionId = 0;
 let speakingNow = false;
 const speakingListeners = new Set<(speaking: boolean) => void>();
 const pendingSpeechTimers: number[] = [];
+let activeWebFallbackAudio: HTMLAudioElement | null = null;
+let cachedNativeVoices: { name: string; lang: string }[] = [];
 
 function clearPendingSpeechTimers(): void {
   while (pendingSpeechTimers.length > 0) {
     const id = pendingSpeechTimers.pop();
     if (id !== undefined) window.clearTimeout(id);
+  }
+}
+
+function stopWebFallbackAudio(): void {
+  if (activeWebFallbackAudio) {
+    try {
+      activeWebFallbackAudio.pause();
+      activeWebFallbackAudio.src = '';
+    } catch {
+      // ignore
+    }
+    activeWebFallbackAudio = null;
   }
 }
 
@@ -63,7 +99,15 @@ export function configureSpeechSettings(partial: Partial<SpeechRuntimeConfig>): 
 }
 
 export function getAvailableVoices(langPrefix: 'en' | 'he'): { name: string; lang: string }[] {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  if (typeof window === 'undefined') return [];
+  const native = getNativeTtsPlugin();
+  if (native && cachedNativeVoices.length > 0) {
+    return cachedNativeVoices.filter((v) => {
+      const l = v.lang.toLowerCase();
+      return langPrefix === 'he' ? l.startsWith('he') || l.startsWith('iw') : l.startsWith('en');
+    });
+  }
+  if (!('speechSynthesis' in window)) return [];
   try {
     const voices = window.speechSynthesis.getVoices();
     return voices
@@ -74,6 +118,67 @@ export function getAvailableVoices(langPrefix: 'en' | 'he'): { name: string; lan
       .map((v) => ({ name: v.name, lang: v.lang }));
   } catch {
     return [];
+  }
+}
+
+export async function getTtsDiagnostics(): Promise<TtsDiagnosticStatus> {
+  const native = getNativeTtsPlugin();
+  if (native?.getTtsStatus) {
+    try {
+      const st = await native.getTtsStatus();
+      if (Array.isArray(st.voices)) {
+        cachedNativeVoices = st.voices.map((v) => ({ name: v.name, lang: v.lang }));
+      }
+      const engineName = st.engine?.includes('google')
+        ? 'Android TTS (Google)'
+        : st.engine?.includes('samsung')
+          ? 'Android TTS (Samsung)'
+          : st.engine
+            ? `Android TTS (${st.engine})`
+            : 'גיבוי קול ענן (Android Media)';
+      return {
+        platform: 'android-native',
+        ready: st.ready,
+        engineLabel: engineName,
+        hebrewSupported: st.hebrewSupported,
+        englishSupported: st.englishSupported,
+        mediaVolumePct: st.mediaVolumePct,
+        mediaMuted: st.mediaMuted,
+        canOpenDeviceSettings: true,
+      };
+    } catch {
+      return {
+        platform: 'android-native',
+        ready: true,
+        engineLabel: 'מנוע קול Android מובנה',
+        hebrewSupported: true,
+        englishSupported: true,
+        canOpenDeviceSettings: true,
+      };
+    }
+  }
+
+  const hasWebSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const heVoices = getAvailableVoices('he');
+  const enVoices = getAvailableVoices('en');
+  return {
+    platform: hasWebSpeech ? 'web-speech' : 'cloud-fallback',
+    ready: true,
+    engineLabel: hasWebSpeech ? 'מנוע הקראה של המכשיר / דפדפן' : 'מנוע הקראה מקוון (גיבוי)',
+    hebrewSupported: heVoices.length > 0 || hasWebSpeech,
+    englishSupported: enVoices.length > 0 || hasWebSpeech,
+    canOpenDeviceSettings: false,
+  };
+}
+
+export async function openDeviceTtsSettings(): Promise<boolean> {
+  const native = getNativeTtsPlugin();
+  if (!native?.openTtsSettings) return false;
+  try {
+    const res = await native.openTtsSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
   }
 }
 
@@ -170,13 +275,182 @@ export function playSound(
 export function stopSpeaking(): void {
   speechSessionId++;
   clearPendingSpeechTimers();
+  stopWebFallbackAudio();
   setSpeakingState(false);
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch {
-    // ignore
+
+  const native = getNativeTtsPlugin();
+  if (native?.stopSpeaking) {
+    native.stopSpeaking().catch(() => {});
   }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function splitForFallbackAudio(text: string): string[] {
+  const trimmed = text.trim();
+  if (trimmed.length <= 170) return [trimmed];
+  const words = trimmed.split(/\s+/);
+  const chunks: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (cur.length + w.length + 1 > 170 && cur.length > 0) {
+      chunks.push(cur.trim());
+      cur = w;
+    } else {
+      cur = cur ? `${cur} ${w}` : w;
+    }
+  }
+  if (cur.trim()) chunks.push(cur.trim());
+  return chunks;
+}
+
+/** Play crisp MP3 TTS via HTMLAudioElement as automatic fallback on silent WebViews/browsers */
+function playWebCloudTtsFallback(
+  text: string,
+  lang: string,
+  rate: number,
+  mySession: number
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || mySession !== speechSessionId) {
+      resolve(false);
+      return;
+    }
+    const tl = lang.toLowerCase().startsWith('he') || lang.toLowerCase().startsWith('iw')
+      ? 'he'
+      : lang.toLowerCase() === 'en-gb'
+        ? 'en-GB'
+        : 'en';
+    const chunks = splitForFallbackAudio(text);
+
+    const runChunk = (i: number) => {
+      if (mySession !== speechSessionId) {
+        resolve(false);
+        return;
+      }
+      if (i >= chunks.length) {
+        resolve(true);
+        return;
+      }
+      const audio = new Audio();
+      // no-referrer avoids Google TTS rejecting localhost/custom origins
+      (audio as unknown as { referrerPolicy?: string }).referrerPolicy = 'no-referrer';
+      audio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunks[i])}`;
+      audio.volume = 1.0;
+      try {
+        audio.playbackRate = Math.max(0.65, Math.min(1.2, rate + 0.12));
+      } catch {
+        // ignore
+      }
+      activeWebFallbackAudio = audio;
+      audio.onended = () => {
+        if (activeWebFallbackAudio === audio) activeWebFallbackAudio = null;
+        runChunk(i + 1);
+      };
+      audio.onerror = () => {
+        if (activeWebFallbackAudio === audio) activeWebFallbackAudio = null;
+        resolve(false);
+      };
+      audio.play().catch(() => {
+        if (activeWebFallbackAudio === audio) activeWebFallbackAudio = null;
+        resolve(false);
+      });
+    };
+
+    runChunk(0);
+  });
+}
+
+/** Speak a single utterance via Web Speech API with Chrome resume fix + silent-failure auto-fallback */
+function speakSingleWebUtterance(
+  text: string,
+  lang: string,
+  rate: number,
+  pitch: number,
+  chosenVoice: SpeechSynthesisVoice | undefined,
+  mySession: number
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (mySession !== speechSessionId) {
+      resolve(false);
+      return;
+    }
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      void playWebCloudTtsFallback(text, lang, rate, mySession).then(resolve);
+      return;
+    }
+
+    let settled = false;
+    let started = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+
+    const triggerFallback = () => {
+      if (settled || mySession !== speechSessionId) return;
+      settled = true;
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+      void playWebCloudTtsFallback(text, lang, rate, mySession).then(resolve);
+    };
+
+    try {
+      // Fix Chrome/Android paused speechSynthesis queue bug
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang;
+      utter.rate = rate;
+      utter.pitch = pitch;
+      utter.volume = 1.0;
+      if (chosenVoice) utter.voice = chosenVoice;
+
+      utter.onstart = () => {
+        started = true;
+      };
+      utter.onend = () => finish(true);
+      utter.onerror = (ev) => {
+        if (mySession !== speechSessionId) {
+          finish(false);
+          return;
+        }
+        // On cancelled/interrupted, don't fallback; on voice/synthesis error, auto-fallback!
+        if (ev.error === 'canceled' || ev.error === 'interrupted') {
+          finish(false);
+        } else {
+          triggerFallback();
+        }
+      };
+
+      window.speechSynthesis.speak(utter);
+
+      // Watchdog: if WebView/tablet silently ignores speechSynthesis.speak() without firing onstart,
+      // automatically switch to audible MP3 fallback!
+      const tid = window.setTimeout(() => {
+        if (!started && !settled && mySession === speechSessionId) {
+          // Only trigger fallback if speechSynthesis isn't actively speaking
+          if (!window.speechSynthesis.speaking) {
+            triggerFallback();
+          }
+        }
+      }, 1500);
+      pendingSpeechTimers.push(tid);
+    } catch {
+      triggerFallback();
+    }
+  });
 }
 
 interface SpeechStep {
@@ -189,12 +463,13 @@ interface SpeechStep {
  * Child-friendly English pronunciation:
  * - Normal speed defaults to 0.74, slow turtle mode uses ~0.46
  * - Whenever text contains a fill-in-the-blank ("___" / "_____"), it SKIPS the missing word
- *   and inserts a clear ~750ms–950ms timed pause (+ subtle soft cue) so the child hears the exact gap
+ *   and inserts a clear ~850ms–1100ms timed pause so the child hears the exact gap
  *   WITHOUT ever spoiling the missing answer!
+ * - Uses Native Android TextToSpeech (USAGE_MEDIA/STREAM_MUSIC) on Android APK tablets & phones!
  * - Tracks live speaking state so "⏹️ עצור הקראה" works instantly everywhere!
  */
 export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', slow = false): boolean {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  if (typeof window === 'undefined') return false;
   try {
     const clean = text
       .replace(/\p{Extended_Pictographic}/gu, '')
@@ -208,7 +483,7 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
     const mySession = speechSessionId;
 
     const baseRate = speechConfig.englishRate || 0.74;
-    const rate = slow ? Math.max(0.36, Math.min(0.48, baseRate * 0.6)) : baseRate;
+    const rate = slow ? Math.max(0.38, Math.min(0.52, baseRate * 0.62)) : baseRate;
     const blankPauseMs = slow ? 1100 : 850;
 
     // Build sequential speech + blank-pause steps
@@ -244,46 +519,70 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
 
     if (steps.length === 0) return false;
 
-    const voices = window.speechSynthesis.getVoices();
+    setSpeakingState(true);
+    const native = getNativeTtsPlugin();
+
+    // 1. NATIVE ANDROID APK PATH (bypasses silent Android WebView speechSynthesis!)
+    if (native?.speakText) {
+      void (async () => {
+        try {
+          for (const step of steps) {
+            if (mySession !== speechSessionId) return;
+            if (step.type === 'blank-pause') {
+              await new Promise<void>((res) => {
+                const tid = window.setTimeout(res, step.pauseMs || blankPauseMs);
+                pendingSpeechTimers.push(tid);
+              });
+              continue;
+            }
+            const res = await native.speakText!({
+              text: step.text || '',
+              lang: accent,
+              rate,
+              pitch: 1.0,
+              voiceName: speechConfig.englishVoiceName || '',
+            });
+            if (res?.stopped || mySession !== speechSessionId) return;
+          }
+        } finally {
+          if (mySession === speechSessionId) setSpeakingState(false);
+        }
+      })();
+      return true;
+    }
+
+    // 2. WEB / WINDOWS ELECTRON PATH (with automatic silent-failure MP3 fallback)
+    const voices = 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
     const chosenVoice =
       (speechConfig.englishVoiceName
         ? voices.find((v) => v.name === speechConfig.englishVoiceName)
         : undefined) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase()) && /google|natural|aria|jenny|samantha|daniel/i.test(v.name)) ||
+      voices.find(
+        (v) =>
+          v.lang.toLowerCase().startsWith(accent.toLowerCase()) &&
+          /google|natural|aria|jenny|samantha|daniel/i.test(v.name)
+      ) ||
       voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase())) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('en'));
 
-    setSpeakingState(true);
-
-    const runStep = (idx: number) => {
-      if (mySession !== speechSessionId) return;
-      if (idx >= steps.length) {
-        setSpeakingState(false);
-        return;
+    void (async () => {
+      try {
+        for (const step of steps) {
+          if (mySession !== speechSessionId) return;
+          if (step.type === 'blank-pause') {
+            await new Promise<void>((res) => {
+              const tid = window.setTimeout(res, step.pauseMs || blankPauseMs);
+              pendingSpeechTimers.push(tid);
+            });
+            continue;
+          }
+          await speakSingleWebUtterance(step.text || '', accent, rate, 1.0, chosenVoice, mySession);
+        }
+      } finally {
+        if (mySession === speechSessionId) setSpeakingState(false);
       }
-      const step = steps[idx];
-      if (step.type === 'blank-pause') {
-        const tid = window.setTimeout(() => runStep(idx + 1), step.pauseMs || blankPauseMs);
-        pendingSpeechTimers.push(tid);
-        return;
-      }
-      const utter = new SpeechSynthesisUtterance(step.text || '');
-      utter.lang = accent;
-      utter.rate = rate;
-      utter.pitch = 1.0;
-      if (chosenVoice) utter.voice = chosenVoice;
-      utter.onend = () => {
-        if (mySession !== speechSessionId) return;
-        runStep(idx + 1);
-      };
-      utter.onerror = () => {
-        if (mySession !== speechSessionId) return;
-        setSpeakingState(false);
-      };
-      window.speechSynthesis.speak(utter);
-    };
+    })();
 
-    runStep(0);
     return true;
   } catch {
     setSpeakingState(false);
@@ -378,38 +677,54 @@ export function prepareHebrewForTTS(raw: string): string {
   return clean.replace(/\s+/g, ' ').trim();
 }
 
-/** Speak clear, accurate, child-paced Hebrew audio (with reactive speaking state for instant stop!) */
+/** Speak clear, accurate, child-paced Hebrew audio (Android Native TTS + MediaPlayer fallback + Web Speech!) */
 export function speakHebrew(text: string, slow = false): boolean {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  if (typeof window === 'undefined') return false;
   try {
     const clean = prepareHebrewForTTS(text);
     if (!clean) return false;
     stopSpeaking();
     const mySession = speechSessionId;
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.lang = 'he-IL';
     const baseRate = speechConfig.hebrewRate || 0.78;
-    utter.rate = slow ? Math.max(0.45, Math.min(0.58, baseRate * 0.7)) : baseRate;
-    utter.pitch = 1.03;
+    const rate = slow ? Math.max(0.45, Math.min(0.6, baseRate * 0.7)) : baseRate;
 
-    const voices = window.speechSynthesis.getVoices();
+    setSpeakingState(true);
+    const native = getNativeTtsPlugin();
+
+    // 1. NATIVE ANDROID APK PATH (bypasses silent Android WebView speechSynthesis!)
+    if (native?.speakText) {
+      void native
+        .speakText({
+          text: clean,
+          lang: 'he-IL',
+          rate,
+          pitch: 1.03,
+          voiceName: speechConfig.hebrewVoiceName || '',
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (mySession === speechSessionId) setSpeakingState(false);
+        });
+      return true;
+    }
+
+    // 2. WEB / WINDOWS ELECTRON PATH (with automatic silent-failure MP3 fallback)
+    const voices = 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
     const preferred =
       (speechConfig.hebrewVoiceName
         ? voices.find((v) => v.name === speechConfig.hebrewVoiceName)
         : undefined) ||
-      voices.find((v) => (v.lang.toLowerCase().startsWith('he') || v.lang.toLowerCase().startsWith('iw')) && /google|hila|avri|carmit|natural/i.test(v.name)) ||
+      voices.find(
+        (v) =>
+          (v.lang.toLowerCase().startsWith('he') || v.lang.toLowerCase().startsWith('iw')) &&
+          /google|hila|avri|carmit|natural/i.test(v.name)
+      ) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('he')) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('iw'));
-    if (preferred) utter.voice = preferred;
 
-    setSpeakingState(true);
-    utter.onend = () => {
+    void speakSingleWebUtterance(clean, 'he-IL', rate, 1.03, preferred, mySession).finally(() => {
       if (mySession === speechSessionId) setSpeakingState(false);
-    };
-    utter.onerror = () => {
-      if (mySession === speechSessionId) setSpeakingState(false);
-    };
-    window.speechSynthesis.speak(utter);
+    });
     return true;
   } catch {
     setSpeakingState(false);

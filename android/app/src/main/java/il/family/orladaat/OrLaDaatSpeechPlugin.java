@@ -2,12 +2,24 @@ package il.family.orladaat;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
 import androidx.activity.result.ActivityResult;
 
@@ -22,7 +34,22 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @CapacitorPlugin(
     name = "OrLaDaatSpeech",
@@ -31,8 +58,719 @@ import java.util.ArrayList;
     }
 )
 public class OrLaDaatSpeechPlugin extends Plugin {
+    private static final String GOOGLE_TTS_PACKAGE = "com.google.android.tts";
+
+    // Speech Recognition (STT)
     private SpeechRecognizer recognizer;
-    private PluginCall activeCall;
+    private PluginCall activeListenCall;
+
+    // Native Text-To-Speech (TTS) + MediaPlayer Fallback
+    private final Object ttsLock = new Object();
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private volatile boolean ttsInitAttempted = false;
+    private volatile String activeTtsEngine = "";
+    private CountDownLatch ttsInitLatch = new CountDownLatch(1);
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService ttsExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger speakGeneration = new AtomicInteger(0);
+
+    private volatile PluginCall activeSpeakCall;
+    private volatile String activeUtteranceId;
+    private volatile boolean activeUtteranceStarted = false;
+    private volatile boolean activeFallbackStarted = false;
+    private Runnable activeStartWatchdog;
+    private Runnable activeDoneWatchdog;
+
+    private final Object playerLock = new Object();
+    private MediaPlayer fallbackPlayer;
+
+    private AudioFocusRequest audioFocusRequest;
+
+    @Override
+    public void load() {
+        super.load();
+        initTtsEngine(true);
+    }
+
+    // =========================================================================
+    // NATIVE ANDROID TEXT-TO-SPEECH (TTS) — FIXES SILENT WEBVIEW ON TABLETS!
+    // =========================================================================
+
+    private boolean isPackageInstalled(String packageName) {
+        try {
+            getContext().getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void initTtsEngine(boolean preferGoogle) {
+        synchronized (ttsLock) {
+            if (tts != null) {
+                try {
+                    tts.stop();
+                    tts.shutdown();
+                } catch (Exception ignored) {}
+                tts = null;
+            }
+            ttsReady = false;
+            ttsInitAttempted = true;
+            ttsInitLatch = new CountDownLatch(1);
+        }
+
+        final Context appCtx = getContext().getApplicationContext();
+        final boolean tryGoogle = preferGoogle && isPackageInstalled(GOOGLE_TTS_PACKAGE);
+
+        TextToSpeech.OnInitListener listener = status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                synchronized (ttsLock) {
+                    if (tts != null) {
+                        configureTtsAudioRouting(tts);
+                        attachTtsListener(tts);
+                        String engine = tryGoogle ? GOOGLE_TTS_PACKAGE : tts.getDefaultEngine();
+                        activeTtsEngine = engine != null ? engine : "system";
+                        ttsReady = true;
+                    }
+                    ttsInitLatch.countDown();
+                }
+            } else if (tryGoogle) {
+                // Google TTS failed to bind — automatically retry with tablet's default engine!
+                initTtsEngine(false);
+            } else {
+                synchronized (ttsLock) {
+                    ttsReady = false;
+                    activeTtsEngine = "";
+                    ttsInitLatch.countDown();
+                }
+            }
+        };
+
+        try {
+            TextToSpeech created = tryGoogle
+                ? new TextToSpeech(appCtx, listener, GOOGLE_TTS_PACKAGE)
+                : new TextToSpeech(appCtx, listener);
+            synchronized (ttsLock) {
+                tts = created;
+            }
+        } catch (Exception ex) {
+            if (tryGoogle) {
+                initTtsEngine(false);
+            } else {
+                synchronized (ttsLock) {
+                    ttsReady = false;
+                    ttsInitLatch.countDown();
+                }
+            }
+        }
+    }
+
+    private void configureTtsAudioRouting(TextToSpeech engine) {
+        try {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+            engine.setAudioAttributes(attrs);
+        } catch (Exception ignored) {}
+    }
+
+    private void attachTtsListener(TextToSpeech engine) {
+        engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override
+            public void onStart(String utteranceId) {
+                if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                    activeUtteranceStarted = true;
+                    cancelWatchdogs();
+                }
+            }
+
+            @Override
+            public void onDone(String utteranceId) {
+                if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                    resolveSpeakCall(utteranceId, true, false, false, null);
+                }
+            }
+
+            @Override
+            public void onError(String utteranceId) {
+                handleTtsError(utteranceId, -1);
+            }
+
+            @Override
+            public void onError(String utteranceId, int errorCode) {
+                handleTtsError(utteranceId, errorCode);
+            }
+
+            @Override
+            public void onStop(String utteranceId, boolean interrupted) {
+                if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                    resolveSpeakCall(utteranceId, false, true, false, null);
+                }
+            }
+        });
+    }
+
+    private void handleTtsError(String utteranceId, int errorCode) {
+        PluginCall pending;
+        synchronized (ttsLock) {
+            if (utteranceId == null || !utteranceId.equals(activeUtteranceId)) return;
+            if (activeFallbackStarted) return;
+            activeFallbackStarted = true;
+            pending = activeSpeakCall;
+        }
+        if (pending == null) return;
+        String text = pending.getString("text", "");
+        String lang = pending.getString("lang", "he-IL");
+        float rate = pending.getFloat("rate", 0.8f);
+        int gen = speakGeneration.get();
+        cancelWatchdogs();
+        ttsExecutor.execute(() -> playOnlineTtsFallback(pending, utteranceId, gen, text, lang, rate));
+    }
+
+    private void cancelWatchdogs() {
+        mainHandler.post(() -> {
+            if (activeStartWatchdog != null) {
+                mainHandler.removeCallbacks(activeStartWatchdog);
+                activeStartWatchdog = null;
+            }
+            if (activeDoneWatchdog != null) {
+                mainHandler.removeCallbacks(activeDoneWatchdog);
+                activeDoneWatchdog = null;
+            }
+        });
+    }
+
+    private void requestMediaAudioFocus() {
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build();
+                am.requestAudioFocus(audioFocusRequest);
+            } else {
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void abandonMediaAudioFocus() {
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (audioFocusRequest != null) {
+                    am.abandonAudioFocusRequest(audioFocusRequest);
+                    audioFocusRequest = null;
+                }
+            } else {
+                am.abandonAudioFocus(null);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void resolveSpeakCall(String utteranceId, boolean ok, boolean stopped, boolean usedFallback, String errorMsg) {
+        cancelWatchdogs();
+        PluginCall callToResolve = null;
+        synchronized (ttsLock) {
+            if (utteranceId == null || utteranceId.equals(activeUtteranceId)) {
+                callToResolve = activeSpeakCall;
+                activeSpeakCall = null;
+                activeUtteranceId = null;
+                activeUtteranceStarted = false;
+                activeFallbackStarted = false;
+            }
+        }
+        abandonMediaAudioFocus();
+        if (callToResolve != null) {
+            JSObject ret = new JSObject();
+            ret.put("ok", ok);
+            ret.put("stopped", stopped);
+            ret.put("usedFallback", usedFallback);
+            ret.put("engine", usedFallback ? "cloud-mp3-fallback" : activeTtsEngine);
+            if (errorMsg != null) ret.put("error", errorMsg);
+            callToResolve.resolve(ret);
+        }
+    }
+
+    private void stopFallbackPlayer() {
+        synchronized (playerLock) {
+            if (fallbackPlayer != null) {
+                try {
+                    if (fallbackPlayer.isPlaying()) fallbackPlayer.stop();
+                } catch (Exception ignored) {}
+                try {
+                    fallbackPlayer.reset();
+                    fallbackPlayer.release();
+                } catch (Exception ignored) {}
+                fallbackPlayer = null;
+            }
+        }
+    }
+
+    private void stopActiveSpeechInternal() {
+        speakGeneration.incrementAndGet();
+        cancelWatchdogs();
+        synchronized (ttsLock) {
+            if (tts != null) {
+                try {
+                    tts.stop();
+                } catch (Exception ignored) {}
+            }
+        }
+        stopFallbackPlayer();
+        resolveSpeakCall(null, false, true, false, null);
+    }
+
+    private boolean isHebrewLang(String lang) {
+        if (lang == null) return false;
+        String l = lang.toLowerCase(Locale.ROOT);
+        return l.startsWith("he") || l.startsWith("iw");
+    }
+
+    private boolean isLocaleSupportedOnEngine(TextToSpeech engine, boolean hebrew, String langTag) {
+        if (engine == null) return false;
+        try {
+            if (hebrew) {
+                int r1 = engine.isLanguageAvailable(new Locale("he", "IL"));
+                int r2 = engine.isLanguageAvailable(new Locale("iw", "IL"));
+                int r3 = engine.isLanguageAvailable(new Locale("he"));
+                if (r1 >= TextToSpeech.LANG_AVAILABLE || r2 >= TextToSpeech.LANG_AVAILABLE || r3 >= TextToSpeech.LANG_AVAILABLE) {
+                    return true;
+                }
+            } else {
+                Locale loc = "en-GB".equalsIgnoreCase(langTag) ? Locale.UK : Locale.US;
+                int r1 = engine.isLanguageAvailable(loc);
+                int r2 = engine.isLanguageAvailable(Locale.ENGLISH);
+                if (r1 >= TextToSpeech.LANG_AVAILABLE || r2 >= TextToSpeech.LANG_AVAILABLE) {
+                    return true;
+                }
+            }
+            Set<Voice> voices = engine.getVoices();
+            if (voices != null) {
+                for (Voice v : voices) {
+                    if (v == null || v.getLocale() == null) continue;
+                    String vl = v.getLocale().getLanguage().toLowerCase(Locale.ROOT);
+                    if (hebrew ? (vl.equals("he") || vl.equals("iw")) : vl.equals("en")) {
+                        Set<String> feats = v.getFeatures();
+                        boolean notInstalled = feats != null && feats.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
+                        if (!notInstalled) return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private boolean selectBestVoiceForLang(TextToSpeech engine, String langTag, String preferredVoiceName) {
+        boolean hebrew = isHebrewLang(langTag);
+        Locale targetLocale = hebrew
+            ? new Locale("he", "IL")
+            : ("en-GB".equalsIgnoreCase(langTag) ? Locale.UK : Locale.US);
+
+        try {
+            Set<Voice> voices = engine.getVoices();
+            if (voices != null && !voices.isEmpty()) {
+                Voice exactPreferred = null;
+                Voice bestLocal = null;
+                Voice bestCountryLocal = null;
+                Voice bestAny = null;
+
+                for (Voice v : voices) {
+                    if (v == null || v.getLocale() == null) continue;
+                    Set<String> feats = v.getFeatures();
+                    if (feats != null && feats.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                        continue;
+                    }
+                    String vl = v.getLocale().getLanguage().toLowerCase(Locale.ROOT);
+                    boolean langMatches = hebrew ? (vl.equals("he") || vl.equals("iw")) : vl.equals("en");
+                    if (!langMatches) continue;
+
+                    if (preferredVoiceName != null && !preferredVoiceName.isEmpty() && preferredVoiceName.equals(v.getName())) {
+                        exactPreferred = v;
+                        break;
+                    }
+                    boolean isLocal = !v.isNetworkConnectionRequired();
+                    boolean countryMatches = targetLocale.getCountry().equalsIgnoreCase(v.getLocale().getCountry());
+                    if (isLocal && countryMatches && (bestCountryLocal == null || v.getQuality() > bestCountryLocal.getQuality())) {
+                        bestCountryLocal = v;
+                    } else if (isLocal && (bestLocal == null || v.getQuality() > bestLocal.getQuality())) {
+                        bestLocal = v;
+                    } else if (bestAny == null || v.getQuality() > bestAny.getQuality()) {
+                        bestAny = v;
+                    }
+                }
+
+                Voice chosen = exactPreferred != null ? exactPreferred
+                    : (bestCountryLocal != null ? bestCountryLocal
+                    : (bestLocal != null ? bestLocal : bestAny));
+
+                if (chosen != null) {
+                    int setRes = engine.setVoice(chosen);
+                    if (setRes == TextToSpeech.SUCCESS) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // Fallback to setLanguage
+        try {
+            if (hebrew) {
+                int r1 = engine.setLanguage(new Locale("he", "IL"));
+                if (r1 >= TextToSpeech.LANG_AVAILABLE) return true;
+                int r2 = engine.setLanguage(new Locale("iw", "IL"));
+                if (r2 >= TextToSpeech.LANG_AVAILABLE) return true;
+                int r3 = engine.setLanguage(new Locale("he"));
+                return r3 >= TextToSpeech.LANG_AVAILABLE;
+            } else {
+                int r1 = engine.setLanguage(targetLocale);
+                if (r1 >= TextToSpeech.LANG_AVAILABLE) return true;
+                int r2 = engine.setLanguage(Locale.ENGLISH);
+                return r2 >= TextToSpeech.LANG_AVAILABLE;
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void speakText(PluginCall call) {
+        final String text = call.getString("text", "").trim();
+        final String lang = call.getString("lang", "he-IL");
+        final float rate = Math.max(0.35f, Math.min(1.4f, call.getFloat("rate", 0.78f)));
+        final float pitch = Math.max(0.7f, Math.min(1.3f, call.getFloat("pitch", 1.0f)));
+        final String voiceName = call.getString("voiceName", "");
+
+        if (text.isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            call.resolve(ret);
+            return;
+        }
+
+        stopActiveSpeechInternal();
+        final int myGen = speakGeneration.incrementAndGet();
+        final String myUtteranceId = "orladaat-" + UUID.randomUUID().toString();
+
+        synchronized (ttsLock) {
+            activeSpeakCall = call;
+            activeUtteranceId = myUtteranceId;
+            activeUtteranceStarted = false;
+            activeFallbackStarted = false;
+        }
+
+        ttsExecutor.execute(() -> {
+            if (myGen != speakGeneration.get()) return;
+
+            if (!ttsInitAttempted) {
+                initTtsEngine(true);
+            }
+            if (!ttsReady) {
+                try {
+                    ttsInitLatch.await(2500, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ignored) {}
+            }
+            if (myGen != speakGeneration.get()) return;
+
+            requestMediaAudioFocus();
+
+            boolean nativeStarted = false;
+            synchronized (ttsLock) {
+                if (ttsReady && tts != null) {
+                    boolean langReady = selectBestVoiceForLang(tts, lang, voiceName);
+                    if (langReady) {
+                        configureTtsAudioRouting(tts);
+                        tts.setSpeechRate(rate);
+                        tts.setPitch(pitch);
+                        Bundle params = new Bundle();
+                        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+                        int res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, myUtteranceId);
+                        if (res == TextToSpeech.SUCCESS) {
+                            nativeStarted = true;
+                        }
+                    }
+                }
+            }
+
+            if (nativeStarted) {
+                // Safety watchdog: if a broken tablet TTS service never starts speaking within 1.8s,
+                // automatically switch to our native MediaPlayer MP3 fallback!
+                final Runnable startGuard = () -> {
+                    synchronized (ttsLock) {
+                        if (myGen != speakGeneration.get() || activeUtteranceStarted || activeFallbackStarted) return;
+                        activeFallbackStarted = true;
+                        if (tts != null) {
+                            try { tts.stop(); } catch (Exception ignored) {}
+                        }
+                    }
+                    ttsExecutor.execute(() -> playOnlineTtsFallback(call, myUtteranceId, myGen, text, lang, rate));
+                };
+                activeStartWatchdog = startGuard;
+                mainHandler.postDelayed(startGuard, 1800);
+
+                // Generous completion guard so a missing onDone never locks speaking state forever
+                long maxMs = Math.max(12000L, text.length() * 200L);
+                final Runnable doneGuard = () -> {
+                    if (myGen == speakGeneration.get() && myUtteranceId.equals(activeUtteranceId)) {
+                        resolveSpeakCall(myUtteranceId, true, false, false, null);
+                    }
+                };
+                activeDoneWatchdog = doneGuard;
+                mainHandler.postDelayed(doneGuard, maxMs);
+            } else {
+                // Native TTS unavailable or missing language pack -> play directly via MediaPlayer MP3 fallback!
+                playOnlineTtsFallback(call, myUtteranceId, myGen, text, lang, rate);
+            }
+        });
+    }
+
+    private List<String> splitForCloudTts(String text) {
+        List<String> chunks = new ArrayList<>();
+        String trimmed = text.trim();
+        if (trimmed.length() <= 170) {
+            chunks.add(trimmed);
+            return chunks;
+        }
+        String[] words = trimmed.split("\\s+");
+        StringBuilder cur = new StringBuilder();
+        for (String w : words) {
+            if (cur.length() + w.length() + 1 > 170 && cur.length() > 0) {
+                chunks.add(cur.toString().trim());
+                cur.setLength(0);
+            }
+            if (cur.length() > 0) cur.append(' ');
+            cur.append(w);
+        }
+        if (cur.length() > 0) chunks.add(cur.toString().trim());
+        return chunks;
+    }
+
+    private void playOnlineTtsFallback(PluginCall call, String utteranceId, int myGen, String text, String lang, float rate) {
+        if (myGen != speakGeneration.get()) return;
+        cancelWatchdogs();
+
+        String tl = isHebrewLang(lang) ? "he" : ("en-GB".equalsIgnoreCase(lang) ? "en-GB" : "en");
+        List<String> chunks = splitForCloudTts(text);
+        File cacheFile = new File(getContext().getCacheDir(), "orladaat_tts_fallback.mp3");
+
+        try {
+            for (String chunk : chunks) {
+                if (myGen != speakGeneration.get()) return;
+                String encoded = URLEncoder.encode(chunk, "UTF-8");
+                String urlStr = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + tl + "&q=" + encoded;
+
+                HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36");
+                conn.setRequestProperty("Accept", "audio/mpeg,*/*");
+
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    conn.disconnect();
+                    resolveSpeakCall(utteranceId, false, false, true, "HTTP " + code);
+                    return;
+                }
+
+                try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(cacheFile)) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        if (myGen != speakGeneration.get()) {
+                            conn.disconnect();
+                            return;
+                        }
+                        out.write(buf, 0, n);
+                    }
+                } finally {
+                    conn.disconnect();
+                }
+
+                if (myGen != speakGeneration.get()) return;
+
+                CountDownLatch doneLatch = new CountDownLatch(1);
+                final boolean[] playOk = { false };
+
+                MediaPlayer mp = new MediaPlayer();
+                mp.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                );
+                mp.setDataSource(cacheFile.getAbsolutePath());
+                mp.setVolume(1.0f, 1.0f);
+                mp.setOnCompletionListener(m -> {
+                    playOk[0] = true;
+                    doneLatch.countDown();
+                });
+                mp.setOnErrorListener((m, what, extra) -> {
+                    playOk[0] = false;
+                    doneLatch.countDown();
+                    return true;
+                });
+                mp.prepare();
+
+                // Apply child-friendly playback speed on Android 6+ (API 23+)
+                try {
+                    float clampedSpeed = Math.max(0.65f, Math.min(1.25f, rate + 0.12f));
+                    PlaybackParams pp = mp.getPlaybackParams();
+                    pp.setSpeed(clampedSpeed);
+                    mp.setPlaybackParams(pp);
+                } catch (Exception ignored) {}
+
+                synchronized (playerLock) {
+                    if (myGen != speakGeneration.get()) {
+                        mp.release();
+                        return;
+                    }
+                    stopFallbackPlayer();
+                    fallbackPlayer = mp;
+                }
+                mp.start();
+                doneLatch.await(20, TimeUnit.SECONDS);
+                stopFallbackPlayer();
+
+                if (!playOk[0] && myGen == speakGeneration.get()) {
+                    resolveSpeakCall(utteranceId, false, false, true, "MediaPlayer playback failed");
+                    return;
+                }
+            }
+
+            if (myGen == speakGeneration.get()) {
+                resolveSpeakCall(utteranceId, true, false, true, null);
+            }
+        } catch (Exception ex) {
+            stopFallbackPlayer();
+            if (myGen == speakGeneration.get()) {
+                resolveSpeakCall(utteranceId, false, false, true, ex.getMessage());
+            }
+        }
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        stopActiveSpeechInternal();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getTtsStatus(PluginCall call) {
+        ttsExecutor.execute(() -> {
+            if (!ttsInitAttempted) {
+                initTtsEngine(true);
+            }
+            if (!ttsReady) {
+                try {
+                    ttsInitLatch.await(1500, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ignored) {}
+            }
+
+            boolean heOk = false;
+            boolean enOk = false;
+            int heCount = 0;
+            int enCount = 0;
+            JSArray voicesArr = new JSArray();
+
+            synchronized (ttsLock) {
+                if (ttsReady && tts != null) {
+                    heOk = isLocaleSupportedOnEngine(tts, true, "he-IL");
+                    enOk = isLocaleSupportedOnEngine(tts, false, "en-US");
+                    try {
+                        Set<Voice> voices = tts.getVoices();
+                        if (voices != null) {
+                            for (Voice v : voices) {
+                                if (v == null || v.getLocale() == null) continue;
+                                Set<String> feats = v.getFeatures();
+                                if (feats != null && feats.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                                String vl = v.getLocale().getLanguage().toLowerCase(Locale.ROOT);
+                                if (vl.equals("he") || vl.equals("iw")) {
+                                    heCount++;
+                                    JSObject vo = new JSObject();
+                                    vo.put("name", v.getName());
+                                    vo.put("lang", v.getLocale().toLanguageTag());
+                                    vo.put("local", !v.isNetworkConnectionRequired());
+                                    voicesArr.put(vo);
+                                } else if (vl.equals("en")) {
+                                    enCount++;
+                                    if (enCount <= 12) {
+                                        JSObject vo = new JSObject();
+                                        vo.put("name", v.getName());
+                                        vo.put("lang", v.getLocale().toLanguageTag());
+                                        vo.put("local", !v.isNetworkConnectionRequired());
+                                        voicesArr.put(vo);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            int volumePct = 100;
+            boolean muted = false;
+            try {
+                AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                    volumePct = Math.round((cur * 100f) / max);
+                    muted = cur == 0;
+                }
+            } catch (Exception ignored) {}
+
+            JSObject ret = new JSObject();
+            ret.put("ready", ttsReady);
+            ret.put("engine", activeTtsEngine);
+            ret.put("hebrewSupported", heOk);
+            ret.put("englishSupported", enOk);
+            ret.put("hebrewVoiceCount", heCount);
+            ret.put("englishVoiceCount", enCount);
+            ret.put("mediaVolumePct", volumePct);
+            ret.put("mediaMuted", muted);
+            ret.put("voices", voicesArr);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void openTtsSettings(PluginCall call) {
+        try {
+            Intent intent = new Intent("com.android.settings.TTS_SETTINGS");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("opened", true);
+            call.resolve(ret);
+        } catch (Exception ex) {
+            try {
+                Intent installIntent = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+                installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(installIntent);
+                JSObject ret = new JSObject();
+                ret.put("opened", true);
+                call.resolve(ret);
+            } catch (Exception ex2) {
+                call.reject("לא ניתן לפתוח את הגדרות הקול אוטומטית — היכנסו להגדרות המכשיר ← נגישות / שפה ← טקסט לדיבור.");
+            }
+        }
+    }
+
+    // =========================================================================
+    // NATIVE ANDROID SPEECH RECOGNITION (MICROPHONE STT)
+    // =========================================================================
 
     @PluginMethod
     public void isAvailable(PluginCall call) {
@@ -67,6 +805,9 @@ public class OrLaDaatSpeechPlugin extends Plugin {
     }
 
     private void beginListeningInternal(PluginCall call) {
+        // Stop any active TTS readout before turning on the microphone!
+        stopActiveSpeechInternal();
+
         final String lang = call.getString("lang", "en-US");
         final String prompt = call.getString("prompt", "Speak in English");
         final boolean forceIntent = Boolean.TRUE.equals(call.getBoolean("useDialog", false));
@@ -74,7 +815,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         if (!forceIntent && SpeechRecognizer.isRecognitionAvailable(getContext())) {
             getActivity().runOnUiThread(() -> {
                 cleanupRecognizer();
-                activeCall = call;
+                activeListenCall = call;
 
                 try {
                     recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
@@ -95,7 +836,6 @@ public class OrLaDaatSpeechPlugin extends Plugin {
 
                         @Override
                         public void onRmsChanged(float rmsdB) {
-                            // Normalize Android RMS dB (-2..12) to 0..1
                             float level = Math.max(0f, Math.min(1f, (rmsdB + 2f) / 12f));
                             JSObject ev = new JSObject();
                             ev.put("level", level);
@@ -114,12 +854,11 @@ public class OrLaDaatSpeechPlugin extends Plugin {
 
                         @Override
                         public void onError(int error) {
-                            PluginCall pending = activeCall;
-                            activeCall = null;
+                            PluginCall pending = activeListenCall;
+                            activeListenCall = null;
                             cleanupRecognizer();
                             if (pending == null) return;
 
-                            // On certain ROMs (Samsung/Xiaomi), background client error works smoothly via system dialog fallback!
                             if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                                 launchDialogFallback(pending, lang, prompt);
                                 return;
@@ -140,8 +879,8 @@ public class OrLaDaatSpeechPlugin extends Plugin {
 
                         @Override
                         public void onResults(Bundle results) {
-                            PluginCall pending = activeCall;
-                            activeCall = null;
+                            PluginCall pending = activeListenCall;
+                            activeListenCall = null;
                             cleanupRecognizer();
                             if (pending == null) return;
 
@@ -186,7 +925,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                     Intent intent = buildRecognizerIntent(lang, prompt);
                     recognizer.startListening(intent);
                 } catch (Exception ex) {
-                    activeCall = null;
+                    activeListenCall = null;
                     cleanupRecognizer();
                     launchDialogFallback(call, lang, prompt);
                 }
@@ -260,6 +999,16 @@ public class OrLaDaatSpeechPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        stopActiveSpeechInternal();
+        synchronized (ttsLock) {
+            if (tts != null) {
+                try {
+                    tts.shutdown();
+                } catch (Exception ignored) {}
+                tts = null;
+            }
+        }
+        ttsExecutor.shutdownNow();
         if (getActivity() != null) {
             getActivity().runOnUiThread(this::cleanupRecognizer);
         }

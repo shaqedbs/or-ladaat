@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v6';
+const CACHE_NAME = 'or-ladaat-v7';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -61,7 +61,8 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('supabase.co') ||
     url.hostname.includes('generativelanguage.googleapis.com') ||
     url.hostname.includes('huggingface.co') ||
-    url.hostname.includes('cdn.jsdelivr.net')
+    url.hostname.includes('cdn.jsdelivr.net') ||
+    url.hostname.includes('translate.google.com')
   ) {
     return;
   }
