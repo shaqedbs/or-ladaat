@@ -2,6 +2,7 @@ import React from 'react';
 import { BookOpen, Lightbulb, Volume2, X } from 'lucide-react';
 import type { CurriculumTopic } from '../types';
 import { speakEnglish, stopSpeaking } from '../utils/sound';
+import { BidiMathText } from './BidiMathText';
 import { StopSpeechButton } from './StopSpeechControl';
 
 interface SummaryModalProps {
@@ -21,6 +22,8 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     stopSpeaking();
     onClose();
   };
+
+  const isMathLike = topic.subject === 'math' || topic.subject === 'geometry';
 
   return (
     <div className="modal-backdrop" onClick={handleClose}>
@@ -47,10 +50,18 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
           {topic.summary.rules.map((rule, idx) => (
             <div key={idx} className="summary-rule-card">
               <h3>{rule.heading}</h3>
-              <p>{rule.body}</p>
+              <p>
+                {isMathLike ? <BidiMathText text={rule.body} separateEquations={false} /> : rule.body}
+              </p>
               {rule.example && (
-                <div className="summary-example" dir={rule.exampleDir || 'rtl'}>
-                  <span>{rule.example}</span>
+                <div className="summary-example" dir={rule.exampleDir || (isMathLike ? 'rtl' : 'rtl')}>
+                  <span>
+                    {isMathLike ? (
+                      <BidiMathText text={rule.example} separateEquations />
+                    ) : (
+                      rule.example
+                    )}
+                  </span>
                   {topic.subject === 'english' && (
                     <button
                       type="button"
@@ -71,7 +82,7 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
           <Lightbulb size={20} />
           <span>
             <strong>טיפ זהב: </strong>
-            {topic.summary.tip}
+            {isMathLike ? <BidiMathText text={topic.summary.tip} separateEquations={false} /> : topic.summary.tip}
           </span>
         </div>
 

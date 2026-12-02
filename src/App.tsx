@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChildHub } from './components/ChildHub';
 import { ExamPrepView } from './components/ExamPrepView';
+import { FloatingFeedbackReportControl } from './components/FeedbackReportModal';
 import { ParentZone } from './components/ParentZone';
 import { PracticeArena, type ArenaMode } from './components/PracticeArena';
 import { ProfilePicker } from './components/ProfilePicker';
 import { QuickGames } from './components/QuickGames';
 import { FloatingStopSpeechBar } from './components/StopSpeechControl';
 import { WorldAndShop } from './components/WorldAndShop';
+import { getTopicById } from './data/curriculum';
 import {
   buildDailyChallengeQuestions,
   DIAGNOSTIC_VERSION,
@@ -21,12 +23,17 @@ import type {
   ExamQuestionReviewItem,
   MockExamResult,
   Question,
+  QuestionReportSnapshot,
+  ScreenReportContext,
   Subject,
   SyncStatus,
+  UserFeedbackReport,
 } from './types';
-import { getChildSubjects, todayIso } from './utils/hebrew';
+import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
+
+const APP_VERSION = '2.4.0';
 
 type Screen =
   | { name: 'welcome' }
@@ -62,6 +69,7 @@ export const App: React.FC = () => {
   const [activeChildId, setActiveChildId] = useState<ChildId | null>(null);
   const [activeSubject, setActiveSubject] = useState<Subject>('math');
   const [screen, setScreen] = useState<Screen>({ name: 'welcome' });
+  const [activeQuestionSnap, setActiveQuestionSnap] = useState<QuestionReportSnapshot | undefined>(undefined);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     state.settings.sync.provider === 'none' ? 'unconfigured' : 'idle'
@@ -194,9 +202,20 @@ export const App: React.FC = () => {
 
   const goHomeSwitchChild = useCallback(() => {
     stopSpeaking();
+    setActiveQuestionSnap(undefined);
     setActiveChildId(null);
     setScreen({ name: 'welcome' });
   }, []);
+
+  const handleSubmitFeedbackReport = useCallback(
+    (report: UserFeedbackReport) => {
+      updateState((prev) => ({
+        ...prev,
+        feedbackReports: [report, ...(prev.feedbackReports || [])].slice(0, 120),
+      }));
+    },
+    [updateState]
+  );
 
   const toggleSound = () => {
     updateState((prev) => ({
@@ -251,7 +270,7 @@ export const App: React.FC = () => {
       if (outcome === 'dont-know') badges.add('badge-brave-ask');
       if (nextDiag.status === 'completed') {
         badges.add(
-          subject === 'math'
+          subject === 'math' || subject === 'geometry'
             ? 'badge-diag-math'
             : subject === 'english'
               ? 'badge-diag-eng'
@@ -326,7 +345,7 @@ export const App: React.FC = () => {
 
         if (stars === 3) {
           badges.add(
-            summary.subject === 'math'
+            summary.subject === 'math' || summary.subject === 'geometry'
               ? 'badge-math-star'
               : summary.subject === 'english'
                 ? 'badge-eng-star'
@@ -449,6 +468,70 @@ export const App: React.FC = () => {
     });
   };
 
+  // Universal Screen Report Context auto-captured for EVERY screen!
+  const reportContext: ScreenReportContext = useMemo(() => {
+    const base = {
+      childId: activeChild?.id,
+      childName: activeChild?.name,
+      childGrade: activeChild?.grade,
+    };
+    if (screen.name === 'welcome' || !activeChild) {
+      return { ...base, screenId: 'welcome', screenLabel: 'מסך פתיחה (בחירת ילד)' };
+    }
+    if (screen.name === 'parent') {
+      return { ...base, screenId: 'parent', screenLabel: 'אזור הורים' };
+    }
+    if (screen.name === 'world') {
+      return { ...base, screenId: 'world', screenLabel: 'העולם האישי והחנות' };
+    }
+    if (screen.name === 'games') {
+      return {
+        ...base,
+        screenId: `games:${activeSubject}`,
+        screenLabel: `משחקוני חיזוק — ${subjectLabel(activeSubject)}`,
+        subject: activeSubject,
+      };
+    }
+    if (screen.name === 'exam') {
+      return {
+        ...base,
+        screenId: `exam:${activeSubject}`,
+        screenLabel: `הכנה למבחנים — ${subjectLabel(activeSubject)}`,
+        subject: activeSubject,
+      };
+    }
+    if (screen.name === 'arena') {
+      const m = screen.mode;
+      const tid = activeQuestionSnap?.topicId || ('topicId' in m ? m.topicId : undefined);
+      const tObj = tid ? getTopicById(tid) : undefined;
+      const modeName =
+        m.type === 'diagnostic'
+          ? 'מבחן מיפוי'
+          : m.type === 'mock-exam'
+            ? `מבחן מוערך (${m.title})`
+            : m.type === 'daily-challenge'
+              ? 'אתגר היום'
+              : m.type === 'exam-practice'
+                ? `תרגול למבחן (${m.title})`
+                : `תרגול נושא (${tObj?.title || ''})`;
+      return {
+        ...base,
+        screenId: `arena:${m.type}:${m.subject}`,
+        screenLabel: `${modeName} — ${subjectLabel(m.subject)}`,
+        subject: m.subject,
+        topicId: tid,
+        topicTitle: tObj?.title,
+        questionSnapshot: activeQuestionSnap,
+      };
+    }
+    return {
+      ...base,
+      screenId: `hub:${activeSubject}`,
+      screenLabel: `מסך הבית — ${subjectLabel(activeSubject)}`,
+      subject: activeSubject,
+    };
+  }, [screen, activeChild, activeSubject, activeQuestionSnap]);
+
   // ---------- SCREEN ROUTER ----------
   const renderScreen = () => {
   if (screen.name === 'parent') {
@@ -500,9 +583,11 @@ export const App: React.FC = () => {
         onDiagnosticAnswer={handleDiagnosticAnswer}
         onRecordTracedLetter={recordTracedLetter}
         onSessionComplete={handleSessionComplete}
+        onActiveQuestionChange={setActiveQuestionSnap}
         onRetryMissed={(missed) => {
+          const seen = new Set<string>();
           const fresh = missed.map((q) =>
-            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill)
+            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen)
           );
           setScreen({
             name: 'arena',
@@ -516,7 +601,10 @@ export const App: React.FC = () => {
             },
           });
         }}
-        onExit={() => setScreen(screen.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' })}
+        onExit={() => {
+          setActiveQuestionSnap(undefined);
+          setScreen(screen.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' });
+        }}
         onSwitchChild={goHomeSwitchChild}
       />
     );
@@ -546,9 +634,10 @@ export const App: React.FC = () => {
         }
         onStartExamPractice={(exam, topicIds, dayIndex) => {
           const qs: Question[] = [];
+          const seen = new Set<string>();
           const list = topicIds.length ? topicIds : exam.topicIds;
           for (let i = 0; i < 8; i++) {
-            qs.push(generateQuestionForTopic(list[i % list.length], activeChild.grade));
+            qs.push(generateQuestionForTopic(list[i % list.length], activeChild.grade, undefined, seen));
           }
           setScreen({
             name: 'arena',
@@ -577,8 +666,9 @@ export const App: React.FC = () => {
           });
         }}
         onRetryMissed={(exam, missed) => {
+          const seen = new Set<string>();
           const fresh = missed.map((q) =>
-            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill)
+            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen)
           );
           setScreen({
             name: 'arena',
@@ -752,29 +842,31 @@ export const App: React.FC = () => {
         });
       }}
       onStartJourneyTopic={(topicId) => {
-        const sub: Subject = resolvedSubject;
+        const topicSub = getTopicById(topicId)?.subject || resolvedSubject;
+        setActiveSubject(topicSub);
         setScreen({
           name: 'arena',
           returnTo: 'hub',
           mode: {
             type: 'topic',
-            subject: sub,
+            subject: topicSub,
             topicId,
             isJourney: true,
-            count: sub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
+            count: topicSub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
           },
         });
       }}
       onStartFreeTopic={(topicId) => {
-        const sub: Subject = resolvedSubject;
+        const topicSub = getTopicById(topicId)?.subject || resolvedSubject;
+        setActiveSubject(topicSub);
         setScreen({
           name: 'arena',
           returnTo: 'hub',
           mode: {
             type: 'topic',
-            subject: sub,
+            subject: topicSub,
             topicId,
-            count: sub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
+            count: topicSub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
           },
         });
       }}
@@ -815,6 +907,11 @@ export const App: React.FC = () => {
     <>
       {renderScreen()}
       <FloatingStopSpeechBar />
+      <FloatingFeedbackReportControl
+        context={reportContext}
+        appVersion={APP_VERSION}
+        onSubmitReport={handleSubmitFeedbackReport}
+      />
     </>
   );
 };

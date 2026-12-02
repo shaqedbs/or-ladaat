@@ -37,6 +37,15 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
+      - name: Restore permanent Android signing keystore (matches Google Drive APK for seamless in-place updates!)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored permanent Android keystore successfully."
+          fi
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk OrLaDaat-Android.apk
       - uses: actions/upload-artifact@v4
@@ -51,27 +60,29 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create or update GitHub Release v2.3.1
+      - name: Create or update GitHub Release v2.4.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s\n' \
-            'גרסה 2.3.1 של **אור לדעת** (אליאב, הודיה ותהילה)!' \
+            'גרסה 2.4.0 של **אור לדעת** — שדרוג "המורה הכי טוב שיש"!' \
             '' \
-            '- 🔊 **תיקון מלא של השמע וההקראה הקולית בטאבלטים ובמכשירי Android (גם בעברית וגם באנגלית!)**:' \
-            '  - הוספנו מנוע הקראה מקורי של Android (`TextToSpeech` ישירות מתוך האפליקציה עם ניתוב לערוץ המדיה `USAGE_MEDIA` / `STREAM_MUSIC` בווליום מלא והצהרת `TTS_SERVICE` לאנדרואיד 11–15), שעוקף לחלוטין את באג ה-WebView השקט בטאבלטים.' \
-            '  - **גיבוי קולי אוטומטי מובנה (`MediaPlayer`)**: גם בטאבלטים שבהם אין חבילת קול עברית מותקנת מראש, האפליקציה משמיעה הקראה ברורה וחזקה אוטומטית.' \
-            '  - חיווי מצב מנוע ההקראה ועוצמת המדיה בתוך אזור ההורים + כפתור גישה מהירה להגדרות הקול בטאבלט.' \
-            '- ✨ כולל את כל שדרוגי v2.3.0: התאמה מלאה לכל ילד לפי גיל ומגדר, 3 עיגולי צבע בערכות הצבעים, מבחן מיפוי מקיף ללא מחיקת מטבעות, לוח מבחנים ישראלי-עברי עם ציון ומשוב מפורט, ומיקרופון עובד במחשב ובנייד!' \
+            '- 🎓 **מצב למידה חדשה ומדריך אינטראקטיבי לכל נושא**: שיעור פרטי מודרך שלב-אחר-שלב (היכרות + כללים אינטראקטיביים + דוגמה פתורה עם המורה + בדיקת הבנה ומעבר מיידי לתרגול) — גם לחומר שטרם נלמד בכיתה, שיעור שפוספס או התקדמות לחומר הבא!' \
+            '- 🤔 **כפתור "לא הבנתי — הסבר לי בדרך אחרת!" + רמזים חכמים שלא מגלים את התשובה**: מסביר כל שאלה ב-3 דרכים שונות (שלבים, דוגמה מהחיים, וסוד קצר ופשוט) + הקראה קולית + רמזים מכוונים שלא חושפים את הפתרון.' \
+            '- 📐 **הפרדה מלאה בין חשבון לגאומטריה**: 3 מקצועות נפרדים לאליאב והודיה (**🔢 חשבון**, **📐 גאומטריה**, **🔤 אנגלית**) — כולל אבחון, מסע אישי, מבחנים ומיני-משחק ייעודי לגאומטריה!' \
+            '- ↔️ **תיקון מלא של כיוון כתיבת התרגילים (עברית מימין לשמאל, מתמטיקה משמאל לימין)**: כל תרגיל ומשוואה מבודדים אוטומטית משמאל לימין ובשורה נפרדת וברורה.' \
+            '- 🎲 **מנגנון חכם נגד חזרות על תרגילים**: שומר היסטוריית תרגילים ומחליף מספרים, דמויות וניסוחים כך שאותו תרגיל בדיוק לא חוזר על עצמו!' \
+            '- 🛠️ **כפתור "דווח תקלה / הצעה" מכל מסך באפליקציה → ישר להורים**: שומר אוטומטית את המסך המדויק, הנושא והשאלה שהילד ראה, מסתנכרן לענן ומופיע בטאב ייעודי באזור ההורים עם כפתור העתקה מוכן לתיקון!' \
+            '- 📦 **תיקון קבוע של עדכון ה-APK (GitHub + Google Drive)**: מפתח חתימה אחיד וקבוע לשתי הפלטפורמות + מזהה שדרוג קבוע ל-Windows — מהגרסה הזו והלאה כל עדכון מותקן בצורה חלקה בלי למחוק את הקיים!' \
             > release-notes.md
-          if gh release view v2.3.1 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v2.3.1 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          if gh release view v2.4.0 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v2.4.0 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
           else
-            gh release create v2.3.1 \
+            gh release create v2.4.0 \
               -R "${{ github.repository }}" \
               --target main \
               artifacts/or-ladaat-windows-exe/*.exe \
               artifacts/or-ladaat-android-apk/*.apk \
-              --title "אור לדעת v2.3.1 — תיקון מלא להקראה הקולית בטאבלטים ומכשירי Android (מנוע TTS מקורי + גיבוי שמע אוטומטי!)" \
+              --title "אור לדעת v2.4.0 — מצב למידה חדשה, הסבר בדרך אחרת, הפרדת חשבון/גאומטריה, כיוון תרגילים, ללא חזרות ודיווח תקלות להורים!" \
               --notes-file release-notes.md
           fi

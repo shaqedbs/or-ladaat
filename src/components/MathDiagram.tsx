@@ -289,10 +289,18 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
 
   if (type === 'circle') {
     const r = Number(data.radius || 5);
+    const d = Number(data.diameter || r * 2);
+    const showDiameter = Boolean(data.showDiameter);
     const shade = Boolean(data.shadeArea);
     return (
       <div className="diagram-wrap" dir="ltr">
-        <svg viewBox="0 0 200 170" width="200" height="170" role="img" aria-label={`מעגל ברדיוס ${r}`}>
+        <svg
+          viewBox="0 0 200 170"
+          width="200"
+          height="170"
+          role="img"
+          aria-label={showDiameter ? `מעגל בקוטר ${d}` : `מעגל ברדיוס ${r}`}
+        >
           <circle
             cx="100"
             cy="85"
@@ -301,11 +309,23 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
             stroke="var(--primary)"
             strokeWidth={3}
           />
-          <line x1="100" y1="85" x2="164" y2="85" stroke="var(--accent)" strokeWidth={2.6} />
-          <circle cx="100" cy="85" r="4" fill="var(--primary)" />
-          <text x="132" y="76" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--accent)">
-            r = {r}
-          </text>
+          {showDiameter ? (
+            <>
+              <line x1="36" y1="85" x2="164" y2="85" stroke="var(--accent)" strokeWidth={2.8} />
+              <circle cx="100" cy="85" r="4" fill="var(--primary)" />
+              <text x="100" y="73" textAnchor="middle" fontSize="15" fontWeight="800" fill="var(--accent)">
+                d = {d}
+              </text>
+            </>
+          ) : (
+            <>
+              <line x1="100" y1="85" x2="164" y2="85" stroke="var(--accent)" strokeWidth={2.6} />
+              <circle cx="100" cy="85" r="4" fill="var(--primary)" />
+              <text x="132" y="76" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--accent)">
+                r = {r}
+              </text>
+            </>
+          )}
         </svg>
       </div>
     );

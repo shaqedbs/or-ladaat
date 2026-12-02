@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import {
   ArrowRight,
   BarChart3,
+  Bug,
+  CheckCircle2,
   Cloud,
   Copy,
   Download,
@@ -26,7 +28,18 @@ import {
 } from 'lucide-react';
 import { getTopicsBySubject } from '../data/curriculum';
 import { createExamPlan, matchTopicsFromSyllabus, parseTeacherVocabList } from '../engine/examPrep';
-import type { AppState, ChildId, CloudProvider, ExamPlan, GradeLevel, Subject, SyncStatus } from '../types';
+import type {
+  AppState,
+  ChildId,
+  CloudProvider,
+  ExamPlan,
+  FeedbackCategory,
+  FeedbackStatus,
+  GradeLevel,
+  Subject,
+  SyncStatus,
+  UserFeedbackReport,
+} from '../types';
 import {
   formatHebrewDate,
   g,
@@ -54,6 +67,7 @@ import {
   type TtsDiagnosticStatus,
 } from '../utils/sound';
 import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
+import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
 
@@ -67,7 +81,7 @@ interface ParentZoneProps {
   onSwitchChild: () => void;
 }
 
-type ParentTab = 'reports' | 'exams' | 'goals' | 'sync' | 'ai';
+type ParentTab = 'reports' | 'feedback' | 'exams' | 'goals' | 'sync' | 'ai';
 
 export const ParentZone: React.FC<ParentZoneProps> = ({
   state,
@@ -279,6 +293,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
             diagnostics: resetDiagnostic
               ? {
                   math: createInitialDiagnostic('math', nextGrade),
+                  geometry: createInitialDiagnostic('geometry', nextGrade),
                   english: createInitialDiagnostic('english', nextGrade),
                   hebrew: createInitialDiagnostic('hebrew', nextGrade),
                 }
@@ -544,6 +559,57 @@ alter table or_ladaat_sync enable row level security;
 create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (true);`;
 
   const childSubjects = getChildSubjects(child);
+  const feedbackReports = [...(state.feedbackReports || [])].sort((a, b) => b.createdAt - a.createdAt);
+  const unreadReportsCount = feedbackReports.filter((r) => r.status === 'new').length;
+
+  const categoryMeta: Record<FeedbackCategory, { emoji: string; label: string }> = {
+    bug: { emoji: '🐞', label: 'תקלה / משהו לא עובד' },
+    'question-unclear': { emoji: '❓', label: 'שאלה / תשובה לא ברורה' },
+    'audio-mic': { emoji: '🔊', label: 'קול / מיקרופון' },
+    idea: { emoji: '💡', label: 'הצעה לשיפור' },
+  };
+
+  const formatSingleReportForFix = (r: UserFeedbackReport): string => {
+    const cat = categoryMeta[r.category] || { emoji: '📝', label: r.category };
+    const lines = [
+      `=== דיווח מאפליקציית אור לדעת (v${r.appVersion}) ===`,
+      `סוג: ${cat.emoji} ${cat.label}`,
+      `ילד/ה: ${r.childName}${typeof r.childGrade === 'number' ? ` (${gradeLabel(r.childGrade)})` : ''}`,
+      `מסך מדויק: ${r.screenLabel} [${r.screenId}]`,
+      r.subject ? `מקצוע: ${subjectLabel(r.subject)}${r.topicTitle ? ` | נושא: ${r.topicTitle} (${r.topicId || ''})` : ''}` : '',
+      `מכשיר: ${r.platform}${r.viewport ? ` (${r.viewport})` : ''}`,
+      `תאריך: ${new Date(r.createdAt).toLocaleString('he-IL')}`,
+      `תיאור מהילד/ה: ${r.message}`,
+    ].filter(Boolean);
+
+    if (r.questionSnapshot) {
+      lines.push(
+        `--- השאלה שהייתה על המסך ---`,
+        `מזהה שאלה: ${r.questionSnapshot.questionId} | נושא: ${r.questionSnapshot.topicId} (כיתה ${r.questionSnapshot.grade})`,
+        `שאלה: ${r.questionSnapshot.promptHe}`,
+        r.questionSnapshot.stimulus ? `תרגיל/טקסט: ${r.questionSnapshot.stimulus}` : '',
+        r.questionSnapshot.options?.length ? `אפשרויות: ${r.questionSnapshot.options.join(' | ')}` : '',
+        `תשובה נכונה במערכת: ${r.questionSnapshot.correctAnswer}`
+      );
+    }
+    return lines.filter(Boolean).join('\n');
+  };
+
+  const setReportStatus = (reportId: string, status: FeedbackStatus) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      feedbackReports: (prev.feedbackReports || []).map((r) =>
+        r.id === reportId ? { ...r, status, updatedAt: Date.now() } : r
+      ),
+    }));
+  };
+
+  const deleteReport = (reportId: string) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      feedbackReports: (prev.feedbackReports || []).filter((r) => r.id !== reportId),
+    }));
+  };
 
   return (
     <div className="subpage-wrap">
@@ -570,6 +636,10 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
           <button type="button" className={`seg-btn ${tab === 'reports' ? 'active' : ''}`} onClick={() => setTab('reports')}>
             <BarChart3 size={16} /> דוחות ומיפוי
           </button>
+          <button type="button" className={`seg-btn ${tab === 'feedback' ? 'active' : ''}`} onClick={() => setTab('feedback')}>
+            <Bug size={16} /> דיווחי ילדים
+            {unreadReportsCount > 0 && <span className="unread-badge-dot">{unreadReportsCount}</span>}
+          </button>
           <button type="button" className={`seg-btn ${tab === 'exams' ? 'active' : ''}`} onClick={() => setTab('exams')}>
             <Target size={16} /> הגדרת מבחנים
           </button>
@@ -583,6 +653,165 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
             <Sparkles size={16} /> בינה מלאכותית (אופציונלי)
           </button>
         </div>
+
+        {/* TAB: CHILD FEEDBACK / BUG & SUGGESTION INBOX */}
+        {tab === 'feedback' && (
+          <div className="games-stack">
+            <section className="card-panel">
+              <div className="section-intro-row">
+                <div>
+                  <h2>📩 דיווחים, שגיאות והצעות מהילדים ({feedbackReports.length})</h2>
+                  <p className="muted-note">
+                    כל דיווח שהילדים שולחים מכל מסך באפליקציה נשמר כאן ומסתנכרן אוטומטית דרך הענן — כולל המסך המדויק והשאלה שהייתה מולם!
+                    בלחיצה אחת אפשר להעתיק דוח מסודר ולשלוח אליי לתיקון מיידי.
+                  </p>
+                </div>
+                {feedbackReports.some((r) => r.status !== 'resolved') && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      const openList = feedbackReports.filter((r) => r.status !== 'resolved');
+                      const bundle = openList.map(formatSingleReportForFix).join('\n\n');
+                      copyText(bundle, `${openList.length} דיווחים פתוחים`);
+                    }}
+                  >
+                    <Copy size={15} /> העתק את כל הדיווחים הפתוחים לתיקון
+                  </button>
+                )}
+              </div>
+              {copiedMsg && <div className="info-banner" style={{ marginTop: 10 }}>{copiedMsg}</div>}
+            </section>
+
+            {feedbackReports.length === 0 ? (
+              <section className="card-panel" style={{ textAlign: 'center', padding: '28px 18px' }}>
+                <div style={{ fontSize: '2.3rem', marginBottom: 8 }}>📭</div>
+                <h3>עדיין אין דיווחים מהילדים</h3>
+                <p className="muted-note">
+                  בכל מסך באפליקציה מופיע כפתור קטן &ldquo;🛠️ דווח שגיאה / הצעה&rdquo;. ברגע שאחד הילדים ילחץ וישלח הודעה, היא תופיע כאן מיד עם כל הפרטים!
+                </p>
+              </section>
+            ) : (
+              <div className="parent-reports-list">
+                {feedbackReports.map((rep) => {
+                  const cat = categoryMeta[rep.category] || { emoji: '📝', label: rep.category };
+                  return (
+                    <article key={rep.id} className={`card-panel parent-report-card status-${rep.status}`}>
+                      <div className="parent-report-head">
+                        <div className="chip-row">
+                          <span className="report-cat-pill">
+                            {cat.emoji} {cat.label}
+                          </span>
+                          <span className={`report-status-pill st-${rep.status}`}>
+                            {rep.status === 'new' ? '🆕 חדש' : rep.status === 'reviewed' ? '👀 נבדק' : '✅ טופל'}
+                          </span>
+                          <span className="grade-pill">
+                            {rep.childName}
+                            {typeof rep.childGrade === 'number' ? ` (${gradeLabel(rep.childGrade)})` : ''}
+                          </span>
+                        </div>
+                        <small className="muted-note">
+                          {new Date(rep.createdAt).toLocaleString('he-IL', {
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </small>
+                      </div>
+
+                      <div className="parent-report-meta">
+                        <span>
+                          📍 מסך: <strong>{rep.screenLabel}</strong>
+                        </span>
+                        {rep.subject && (
+                          <span>
+                            📘 מקצוע: <strong>{subjectLabel(rep.subject)}</strong>
+                            {rep.topicTitle ? ` — ${rep.topicTitle}` : ''}
+                          </span>
+                        )}
+                        <span>
+                          📱 {rep.platform} · v{rep.appVersion}
+                          {rep.viewport ? ` (${rep.viewport})` : ''}
+                        </span>
+                      </div>
+
+                      <div className="parent-report-msg">&ldquo;{rep.message}&rdquo;</div>
+
+                      {rep.questionSnapshot && (
+                        <div className="parent-report-qsnap">
+                          <div className="qsnap-title">📌 השאלה המדויקת שהייתה על המסך באותו רגע:</div>
+                          <div className="qsnap-prompt">
+                            <BidiMathText text={rep.questionSnapshot.promptHe} separateEquations={false} />
+                          </div>
+                          {rep.questionSnapshot.stimulus && (
+                            <div className="qsnap-stim" dir="auto">
+                              <BidiMathText text={rep.questionSnapshot.stimulus} />
+                            </div>
+                          )}
+                          {rep.questionSnapshot.options && rep.questionSnapshot.options.length > 0 && (
+                            <div className="qsnap-opts">
+                              אפשרויות: {rep.questionSnapshot.options.join(' · ')}
+                            </div>
+                          )}
+                          <div className="qsnap-ans">
+                            תשובה נכונה במערכת: <strong dir="auto">{rep.questionSnapshot.correctAnswer}</strong>{' '}
+                            <span className="muted-note">({rep.questionSnapshot.topicId})</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="parent-report-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => copyText(formatSingleReportForFix(rep), 'דוח השגיאה המפורט')}
+                        >
+                          <Copy size={15} /> העתק דוח מוכן לתיקון
+                        </button>
+                        {rep.status === 'new' && (
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            onClick={() => setReportStatus(rep.id, 'reviewed')}
+                          >
+                            👀 סמן כנבדק
+                          </button>
+                        )}
+                        {rep.status !== 'resolved' ? (
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            onClick={() => setReportStatus(rep.id, 'resolved')}
+                          >
+                            <CheckCircle2 size={15} /> סמן כטופל
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            onClick={() => setReportStatus(rep.id, 'new')}
+                          >
+                            פתח מחדש
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-pill"
+                          onClick={() => deleteReport(rep.id)}
+                          title="מחק דיווח"
+                          aria-label="מחק דיווח"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* TAB 1: REPORTS */}
         {tab === 'reports' && (
@@ -727,10 +956,19 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                 <div key={`${item.question.id}-${idx}`} className="exam-review-item">
                                   <div className="exam-review-q">
                                     <span className="exam-review-num">שאלה {idx + 1}</span>
-                                    <strong>{resolveGenderedHebrew(item.question.promptHe, child)}</strong>
+                                    <strong>
+                                      <BidiMathText
+                                        text={resolveGenderedHebrew(item.question.promptHe, child)}
+                                        separateEquations={false}
+                                      />
+                                    </strong>
                                     {item.question.stimulus && (
-                                      <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
-                                        {resolveGenderedHebrew(item.question.stimulus, child)}
+                                      <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
+                                        {item.question.stimulusDir === 'rtl' ? (
+                                          <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, child)} />
+                                        ) : (
+                                          item.question.stimulus
+                                        )}
                                       </div>
                                     )}
                                   </div>
@@ -748,7 +986,9 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                     <strong>💡 הדרך הנכונה לפתרון:</strong>
                                     <ol>
                                       {(item.question.explanationSteps || []).map((st, sIdx) => (
-                                        <li key={sIdx}>{resolveGenderedHebrew(st, child)}</li>
+                                        <li key={sIdx}>
+                                          <BidiMathText text={resolveGenderedHebrew(st, child)} />
+                                        </li>
                                       ))}
                                     </ol>
                                   </div>
@@ -851,7 +1091,8 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                           setExamTopics([]);
                         }}
                       >
-                        <option value="math">חשבון וגאומטריה</option>
+                        <option value="math">חשבון</option>
+                        <option value="geometry">גאומטריה</option>
                         <option value="english">אנגלית</option>
                         <option value="hebrew">קריאה וכתיבה (תהילה)</option>
                       </select>
@@ -914,7 +1155,13 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 <textarea
                   className="text-area"
                   rows={2}
-                  placeholder="למשל: חיבור שברים, שטח משולש, אחוזים..."
+                  placeholder={
+                    examSub === 'geometry'
+                      ? 'למשל: זוויות, שטח משולש, היקף מלבן, נפח תיבה...'
+                      : examSub === 'english'
+                        ? 'למשל: Past Simple, אוצר מילים, הבנת הנקרא...'
+                        : 'למשל: חיבור שברים, סדר פעולות, אחוזים...'
+                  }
                   value={examSyllabus}
                   onChange={(e) => setExamSyllabus(e.target.value)}
                 />
@@ -1057,10 +1304,19 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                               <div key={`${item.question.id}-${idx}`} className="exam-review-item">
                                 <div className="exam-review-q">
                                   <span className="exam-review-num">שאלה {idx + 1}</span>
-                                  <strong>{resolveGenderedHebrew(item.question.promptHe, targetProf)}</strong>
+                                  <strong>
+                                    <BidiMathText
+                                      text={resolveGenderedHebrew(item.question.promptHe, targetProf)}
+                                      separateEquations={false}
+                                    />
+                                  </strong>
                                   {item.question.stimulus && (
-                                    <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
-                                      {resolveGenderedHebrew(item.question.stimulus, targetProf)}
+                                    <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
+                                      {item.question.stimulusDir === 'rtl' ? (
+                                        <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, targetProf)} />
+                                      ) : (
+                                        item.question.stimulus
+                                      )}
                                     </div>
                                   )}
                                 </div>
@@ -1078,7 +1334,9 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                   <strong>💡 הדרך הנכונה לפתרון:</strong>
                                   <ol>
                                     {(item.question.explanationSteps || []).map((st, sIdx) => (
-                                      <li key={sIdx}>{resolveGenderedHebrew(st, targetProf)}</li>
+                                      <li key={sIdx}>
+                                        <BidiMathText text={resolveGenderedHebrew(st, targetProf)} />
+                                      </li>
                                     ))}
                                   </ol>
                                 </div>

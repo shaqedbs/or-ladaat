@@ -83,15 +83,24 @@ export function gradeEstimateDescription(estGrade: number, childGrade: GradeLeve
 
 export function subjectLabel(subject: Subject): string {
   if (subject === 'hebrew') return 'קריאה וכתיבה';
-  return subject === 'math' ? 'חשבון וגאומטריה' : 'אנגלית';
+  if (subject === 'geometry') return 'גאומטריה';
+  if (subject === 'math') return 'חשבון';
+  return 'אנגלית';
+}
+
+export function subjectEmoji(subject: Subject): string {
+  if (subject === 'hebrew') return '📖';
+  if (subject === 'geometry') return '📐';
+  if (subject === 'math') return '🔢';
+  return '🔤';
 }
 
 export function getChildSubjects(child: ChildProfile): Subject[] {
   if (child.id === 'tehila') {
-    return child.grade >= 1 ? ['hebrew', 'math', 'english'] : ['hebrew', 'math'];
+    return child.grade >= 1 ? ['hebrew', 'math', 'geometry', 'english'] : ['hebrew', 'math'];
   }
   if (child.grade === 0) return ['hebrew', 'math'];
-  return ['math', 'english'];
+  return ['math', 'geometry', 'english'];
 }
 
 export function todayIso(): string {

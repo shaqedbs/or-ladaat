@@ -28,6 +28,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
 }) => {
   const quote = getDailyQuote();
   const children: ChildId[] = ['eliav', 'hodaya', 'tehila'];
+  const unreadReportsCount = (state.feedbackReports || []).filter((r) => r.status === 'new').length;
 
   const renderSyncBadge = () => {
     if (syncStatus === 'syncing') {
@@ -94,6 +95,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={onOpenParent}>
             <Lock size={15} /> אזור הורים
+            {unreadReportsCount > 0 && <span className="unread-badge-dot">{unreadReportsCount}</span>}
           </button>
         </div>
       </header>
@@ -113,6 +115,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
               (e) => e.childId === id && daysUntil(e.examDateIso) >= 0
             );
             const mathDone = child.diagnostics.math?.status === 'completed';
+            const geoDone = child.diagnostics.geometry?.status === 'completed';
             const engDone = child.diagnostics.english?.status === 'completed';
             const hebDone = child.diagnostics.hebrew?.status === 'completed';
 
@@ -155,10 +158,13 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                   ) : (
                     <>
                       <span className={`mini-status ${mathDone ? 'done' : ''}`}>
-                        📐 חשבון {mathDone ? '✓ מותאם' : '· היכרות'}
+                        🔢 חשבון {mathDone ? '✓' : '· היכרות'}
+                      </span>
+                      <span className={`mini-status ${geoDone ? 'done' : ''}`}>
+                        📐 גאומטריה {geoDone ? '✓' : '· היכרות'}
                       </span>
                       <span className={`mini-status ${engDone ? 'done' : ''}`}>
-                        🔤 אנגלית {engDone ? '✓ מותאם' : '· היכרות'}
+                        🔤 אנגלית {engDone ? '✓' : '· היכרות'}
                       </span>
                     </>
                   )}

@@ -10,6 +10,7 @@ import type {
   PracticeSessionLog,
   Subject,
   TopicMastery,
+  UserFeedbackReport,
 } from '../types';
 import { todayIso } from './hebrew';
 
@@ -111,11 +112,12 @@ function createInitialProfile(
     badges: ['badge-welcome'],
     diagnostics: {
       math: createInitialDiagnostic('math', grade),
+      geometry: createInitialDiagnostic('geometry', grade),
       english: createInitialDiagnostic('english', grade),
       hebrew: createInitialDiagnostic('hebrew', grade),
     },
     mastery: {},
-    journeyStageIndex: { math: 0, english: 0, hebrew: 0 },
+    journeyStageIndex: { math: 0, geometry: 0, english: 0, hebrew: 0 },
     multiplicationStats: {},
     tracedLetters: [],
     sessions: [],
@@ -128,13 +130,14 @@ export function createInitialAppState(): AppState {
   const now = new Date();
   const defaultSchoolYearStart = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
   return {
-    version: 4,
+    version: 5,
     profiles: {
       eliav: createInitialProfile('eliav', 'אליאב', 6, 'male'),
       hodaya: createInitialProfile('hodaya', 'הודיה', 4, 'female'),
       tehila: createInitialProfile('tehila', 'תהילה', 0, 'female'),
     },
     exams: {},
+    feedbackReports: [],
     settings: {
       parentPin: '1234',
       soundEnabled: true,
@@ -304,12 +307,14 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
     tracedLetters: Array.isArray(raw.tracedLetters) ? raw.tracedLetters : [],
     diagnostics: {
       math: sanitizeDiagnostic(rawDiag.math, 'math', grade),
+      geometry: sanitizeDiagnostic(rawDiag.geometry, 'geometry', grade),
       english: sanitizeDiagnostic(rawDiag.english, 'english', grade),
       hebrew: sanitizeDiagnostic(rawDiag.hebrew, 'hebrew', grade),
     },
     mastery: raw.mastery && typeof raw.mastery === 'object' ? { ...raw.mastery } : {},
     journeyStageIndex: {
       math: raw.journeyStageIndex?.math || 0,
+      geometry: raw.journeyStageIndex?.geometry || 0,
       english: raw.journeyStageIndex?.english || 0,
       hebrew: raw.journeyStageIndex?.hebrew || 0,
     },
@@ -320,11 +325,59 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
   };
 }
 
+function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): UserFeedbackReport | null {
+  if (!raw || typeof raw !== 'object' || !raw.id || !raw.message) return null;
+  return {
+    id: String(raw.id),
+    childId: raw.childId || 'guest',
+    childName: raw.childName || 'אורח',
+    childGrade: typeof raw.childGrade === 'number' ? (raw.childGrade as GradeLevel) : undefined,
+    screenId: raw.screenId || 'unknown',
+    screenLabel: raw.screenLabel || 'מסך לא ידוע',
+    subject: raw.subject,
+    topicId: raw.topicId,
+    topicTitle: raw.topicTitle,
+    questionSnapshot: raw.questionSnapshot,
+    category:
+      raw.category === 'question-unclear' || raw.category === 'audio-mic' || raw.category === 'idea'
+        ? raw.category
+        : 'bug',
+    message: String(raw.message),
+    appVersion: raw.appVersion || '2.4.0',
+    platform: raw.platform || 'Web',
+    viewport: raw.viewport || '',
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+    status: raw.status === 'reviewed' || raw.status === 'resolved' ? raw.status : 'new',
+  };
+}
+
+function mergeFeedbackReports(
+  localArr: UserFeedbackReport[] | undefined,
+  remoteArr: UserFeedbackReport[] | undefined
+): UserFeedbackReport[] {
+  const map = new Map<string, UserFeedbackReport>();
+  for (const r of localArr || []) {
+    const clean = sanitizeFeedbackReport(r);
+    if (clean) map.set(clean.id, clean);
+  }
+  for (const r of remoteArr || []) {
+    const clean = sanitizeFeedbackReport(r);
+    if (!clean) continue;
+    const prev = map.get(clean.id);
+    if (!prev || (clean.updatedAt || 0) >= (prev.updatedAt || 0)) {
+      map.set(clean.id, clean);
+    }
+  }
+  return Array.from(map.values())
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 120);
+}
+
 /**
  * Conflict-free deep merge between local and remote states!
- * 100% backward-compatible with v1 cloud data (that only had eliav & hodaya) —
- * seamlessly preserves all existing cloud progress & sync settings while adding Tehila
- * and safely restoring any empty arrays/objects stripped by Firebase RTDB!
+ * 100% backward-compatible with earlier cloud data — seamlessly adds geometry & feedbackReports
+ * while preserving all existing cloud progress & sync settings!
  */
 export function mergeAppStates(local: AppState, remote: AppState): AppState {
   const defaults = createInitialAppState();
@@ -340,7 +393,12 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
       const clean = sanitizeExamPlan(ex);
       if (clean) cleanLocalExams[id] = clean;
     }
-    return { ...local, profiles: safeLocalProfiles, exams: cleanLocalExams };
+    return {
+      ...local,
+      profiles: safeLocalProfiles,
+      exams: cleanLocalExams,
+      feedbackReports: mergeFeedbackReports(local.feedbackReports, []),
+    };
   }
 
   const mergedProfiles: Record<ChildId, ChildProfile> = {
@@ -381,9 +439,10 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
   };
 
   return {
-    version: Math.max(3, local.version || 1, remote.version || 1),
+    version: Math.max(5, local.version || 1, remote.version || 1),
     profiles: mergedProfiles,
     exams: mergedExams,
+    feedbackReports: mergeFeedbackReports(local.feedbackReports, remote.feedbackReports),
     settings: mergedSettings,
   };
 }
@@ -515,6 +574,7 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     ),
     reassessmentDismissedVer: {
       math: Math.max(local.reassessmentDismissedVer?.math || 0, remote.reassessmentDismissedVer?.math || 0),
+      geometry: Math.max(local.reassessmentDismissedVer?.geometry || 0, remote.reassessmentDismissedVer?.geometry || 0),
       english: Math.max(local.reassessmentDismissedVer?.english || 0, remote.reassessmentDismissedVer?.english || 0),
       hebrew: Math.max(local.reassessmentDismissedVer?.hebrew || 0, remote.reassessmentDismissedVer?.hebrew || 0),
     },
@@ -534,12 +594,14 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     tracedLetters: Array.from(new Set([...(local.tracedLetters || []), ...(remote.tracedLetters || [])])),
     diagnostics: {
       math: mergeDiag('math'),
+      geometry: mergeDiag('geometry'),
       english: mergeDiag('english'),
       hebrew: mergeDiag('hebrew'),
     },
     mastery,
     journeyStageIndex: {
       math: Math.max(local.journeyStageIndex?.math || 0, remote.journeyStageIndex?.math || 0),
+      geometry: Math.max(local.journeyStageIndex?.geometry || 0, remote.journeyStageIndex?.geometry || 0),
       english: Math.max(local.journeyStageIndex?.english || 0, remote.journeyStageIndex?.english || 0),
       hebrew: Math.max(local.journeyStageIndex?.hebrew || 0, remote.journeyStageIndex?.hebrew || 0),
     },

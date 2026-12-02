@@ -1,6 +1,6 @@
 {
   "name": "or-ladaat",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "אור לדעת — אפליקציית למידה מותאמת אישית לאליאב, הודיה ותהילה",
   "private": true,
   "type": "module",
@@ -37,6 +37,7 @@
       "icon": "build-resources/icon.ico"
     },
     "nsis": {
+      "guid": "8c3e7f42-9a14-4d6b-b721-5f9c02e4a119",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

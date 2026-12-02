@@ -27,6 +27,7 @@ import type { ChildProfile, CurriculumTopic, ExamPlan, Question, Subject } from 
 import { daysUntil, formatHebrewDate, g, gradeLabel, resolveGenderedHebrew, subjectLabel } from '../utils/hebrew';
 import { formatHebrewCalendarDate, getDefaultSchoolYearStartYear, getNextValidExamDateIso } from '../utils/hebrewCalendar';
 import { speakEnglish } from '../utils/sound';
+import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
 import { SummaryModal } from './SummaryModal';
@@ -293,7 +294,13 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                   <input
                     type="text"
                     className="text-input"
-                    placeholder={subject === 'math' ? 'למשל: מבחן בשברים וזוויות' : 'למשל: מבחן מילים ו-Past Simple'}
+                    placeholder={
+                      subject === 'math'
+                        ? 'למשל: מבחן בשברים, סדר פעולות ואחוזים'
+                        : subject === 'geometry'
+                          ? 'למשל: מבחן בזוויות, משולשים ושטחים'
+                          : 'למשל: מבחן מילים ו-Past Simple'
+                    }
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                   />
@@ -344,8 +351,10 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                 rows={3}
                 placeholder={
                   subject === 'math'
-                    ? 'למשל: חיבור וחיסור שברים, סדר פעולות חשבון, שטח משולש...'
-                    : 'למשל: Past Simple, השוואת תארים, הבנת הנקרא...'
+                    ? 'למשל: חיבור וחיסור שברים, סדר פעולות חשבון, אחוזים...'
+                    : subject === 'geometry'
+                      ? 'למשל: זוויות, שטח משולש, היקף מלבן, נפח תיבה...'
+                      : 'למשל: Past Simple, השוואת תארים, הבנת הנקרא...'
                 }
                 value={syllabus}
                 onChange={(e) => setSyllabus(e.target.value)}
@@ -731,10 +740,19 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                               <div key={`${item.question.id}-${idx}`} className="exam-review-item">
                                 <div className="exam-review-q">
                                   <span className="exam-review-num">טעות {idx + 1}</span>
-                                  <strong>{resolveGenderedHebrew(item.question.promptHe, child)}</strong>
+                                  <strong>
+                                    <BidiMathText
+                                      text={resolveGenderedHebrew(item.question.promptHe, child)}
+                                      separateEquations={false}
+                                    />
+                                  </strong>
                                   {item.question.stimulus && (
-                                    <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
-                                      {resolveGenderedHebrew(item.question.stimulus, child)}
+                                    <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
+                                      {item.question.stimulusDir === 'rtl' ? (
+                                        <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, child)} />
+                                      ) : (
+                                        item.question.stimulus
+                                      )}
                                     </div>
                                   )}
                                 </div>
@@ -752,7 +770,9 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                                   <strong>💡 הדרך הנכונה לפתרון:</strong>
                                   <ol>
                                     {(item.question.explanationSteps || []).map((st, sIdx) => (
-                                      <li key={sIdx}>{resolveGenderedHebrew(st, child)}</li>
+                                      <li key={sIdx}>
+                                        <BidiMathText text={resolveGenderedHebrew(st, child)} />
+                                      </li>
                                     ))}
                                   </ol>
                                 </div>

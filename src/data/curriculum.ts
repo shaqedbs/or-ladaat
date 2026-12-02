@@ -451,7 +451,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   // --- STRAND 3: geometry (גאומטריה ומדידות) ---
   {
     id: 'geo-shapes-3',
-    subject: 'math',
+    subject: 'geometry',
     grade: 3,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -480,7 +480,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-angles-4',
-    subject: 'math',
+    subject: 'geometry',
     grade: 4,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -506,7 +506,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-rect-area-4',
-    subject: 'math',
+    subject: 'geometry',
     grade: 4,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -533,7 +533,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-triangles-5',
-    subject: 'math',
+    subject: 'geometry',
     grade: 5,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -564,7 +564,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-quads-5',
-    subject: 'math',
+    subject: 'geometry',
     grade: 5,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -594,7 +594,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-units-5',
-    subject: 'math',
+    subject: 'geometry',
     grade: 5,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -623,7 +623,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-circle-6',
-    subject: 'math',
+    subject: 'geometry',
     grade: 6,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',
@@ -654,7 +654,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   },
   {
     id: 'geo-solids-6',
-    subject: 'math',
+    subject: 'geometry',
     grade: 6,
     strand: 'geometry',
     strandLabel: 'גאומטריה ומדידות',

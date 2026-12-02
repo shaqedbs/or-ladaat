@@ -343,7 +343,13 @@ export function createExamPlan(params: {
   const now = Date.now();
   const examKind = params.examKind || 'school';
   const subLabel =
-    params.subject === 'math' ? 'חשבון וגאומטריה' : params.subject === 'hebrew' ? 'קריאה וכתיבה' : 'אנגלית';
+    params.subject === 'math'
+      ? 'חשבון'
+      : params.subject === 'geometry'
+        ? 'גאומטריה'
+        : params.subject === 'hebrew'
+          ? 'קריאה וכתיבה'
+          : 'אנגלית';
   return {
     id: `exam_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     childId: params.childId,
@@ -411,6 +417,7 @@ export function buildMockExamQuestions(
 
   const questions: Question[] = [];
   const seenPrompts = new Set<string>();
+  const sessionSeen = new Set<string>();
 
   const pushUnique = (q: Question): boolean => {
     const key = `${q.promptHe}|${q.stimulus || ''}|${q.correctAnswer}`;
@@ -453,7 +460,7 @@ export function buildMockExamQuestions(
       if (!pushUnique(q) && guard > count * 3) questions.push(q);
     } else if (weightedTopics.length > 0) {
       const tid = weightedTopics[i % weightedTopics.length];
-      const q = generateQuestionForTopic(tid, effectiveGrade);
+      const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen);
       if (!pushUnique(q) && guard > count * 3) questions.push(q);
     } else {
       break;

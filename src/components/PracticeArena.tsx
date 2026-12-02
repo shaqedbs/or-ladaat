@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
   Check,
+  GraduationCap,
   HelpCircle,
   Home,
   Lightbulb,
@@ -20,7 +21,9 @@ import {
   getNextDiagnosticQuestion,
 } from '../engine/diagnostic';
 import { getExtraAiExplanation } from '../engine/gemini';
-import type { ChildProfile, Question, Subject } from '../types';
+import { getAlternativeExplanations, sanitizeHintNoSpoiler } from '../engine/teacherExplainer';
+import type { ChildProfile, Question, QuestionReportSnapshot, Subject } from '../types';
+import { getQuestionFingerprint } from '../utils/antiRepeat';
 import {
   g,
   getCorrectPraise,
@@ -41,6 +44,8 @@ import {
   speakHebrew,
   stopSpeaking,
 } from '../utils/sound';
+import { BidiMathText } from './BidiMathText';
+import { GuidedLessonModal } from './GuidedLessonModal';
 import { LetterTracingPad } from './LetterTracingPad';
 import { MathDiagram } from './MathDiagram';
 import { Scratchpad } from './Scratchpad';
@@ -126,6 +131,7 @@ interface PracticeArenaProps {
     topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
   }) => void;
   onRetryMissed?: (missed: Question[]) => void;
+  onActiveQuestionChange?: (snapshot: QuestionReportSnapshot | undefined) => void;
   onExit: () => void;
   onSwitchChild: () => void;
 }
@@ -141,18 +147,23 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   onRecordTracedLetter,
   onSessionComplete,
   onRetryMissed,
+  onActiveQuestionChange,
   onExit,
   onSwitchChild,
 }) => {
   const isDiagnostic = mode.type === 'diagnostic';
   const isMockExam = mode.type === 'mock-exam';
   const isHebrewKinder = mode.subject === 'hebrew' || child.grade === 0;
+  const isMathOrGeo = mode.subject === 'math' || mode.subject === 'geometry';
   const diagTotal = getDiagnosticTotalForSubject(mode.subject, child.grade);
   const targetTotal = isDiagnostic
     ? diagTotal
     : mode.type === 'topic'
       ? mode.count || (isHebrewKinder ? 5 : 7)
       : Math.max(1, mode.questions.length);
+
+  // Per-session fingerprint tracker so consecutive exercises NEVER repeat identically
+  const seenFingerprintsRef = useRef<Set<string>>(new Set());
 
   const [question, setQuestion] = useState<Question>(() => {
     if (mode.type === 'diagnostic') {
@@ -170,8 +181,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const [inputVal, setInputVal] = useState('');
   const [selectedTiles, setSelectedTiles] = useState<number[]>([]);
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
+  const [altExplainLevel, setAltExplainLevel] = useState<0 | 1 | 2>(0);
   const [showScratchpad, setShowScratchpad] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
+  const [showLesson, setShowLesson] = useState(false);
 
   // Feedback state
   const [phase, setPhase] = useState<'answering' | 'feedback' | 'reinforce' | 'finished'>('answering');
@@ -211,14 +224,40 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   >({});
   const [isReinforcementStep, setIsReinforcementStep] = useState(false);
 
+  // Register every displayed question's fingerprint outside render
+  useEffect(() => {
+    seenFingerprintsRef.current.add(getQuestionFingerprint(question));
+  }, [question]);
+
   // Track start time and cleanup mic & speech on unmount
   useEffect(() => {
     startedAtRef.current = Date.now();
     return () => {
       stopMicRef.current?.();
       stopSpeaking();
+      onActiveQuestionChange?.(undefined);
     };
-  }, []);
+  }, [onActiveQuestionChange]);
+
+  // Report current active question snapshot to App for universal Bug/Suggestion reporting
+  useEffect(() => {
+    if (!onActiveQuestionChange) return;
+    if (phase === 'finished') {
+      onActiveQuestionChange(undefined);
+      return;
+    }
+    onActiveQuestionChange({
+      questionId: question.id,
+      topicId: question.topicId,
+      subject: question.subject,
+      grade: question.grade,
+      promptHe: question.promptHe,
+      stimulus: question.stimulus,
+      options: question.options,
+      correctAnswer: question.correctAnswer,
+      kind: question.kind,
+    });
+  }, [question, phase, onActiveQuestionChange]);
 
   // Auto-play audio for listening-mc (English) AND for Tehila's Hebrew audio-guided prompts!
   useEffect(() => {
@@ -236,10 +275,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const resetForNextQuestion = (nextQ: Question) => {
     stopMicRef.current?.();
     stopSpeaking();
+    seenFingerprintsRef.current.add(getQuestionFingerprint(nextQ));
     setQuestion(nextQ);
     setInputVal('');
     setSelectedTiles([]);
     setHintLevel(0);
+    setAltExplainLevel(0);
     setPhase('answering');
     setOutcome(null);
     setFeedbackMsg('');
@@ -387,7 +428,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   };
 
   const handlePracticeSimilar = () => {
-    const similar = generateQuestionForTopic(question.topicId, child.grade, question.subSkill);
+    const similar = generateQuestionForTopic(
+      question.topicId,
+      child.grade,
+      question.subSkill,
+      seenFingerprintsRef.current
+    );
     setIsReinforcementStep(true);
     resetForNextQuestion(similar);
   };
@@ -425,10 +471,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     setStepIndex(nextIdx);
 
     if (mode.type === 'diagnostic') {
-      const nextQ = getNextDiagnosticQuestion(child.diagnostics[mode.subject], child);
+      const nextQ = getNextDiagnosticQuestion(child.diagnostics[mode.subject], child, seenFingerprintsRef.current);
       resetForNextQuestion(nextQ);
     } else if (mode.type === 'topic') {
-      const nextQ = generateQuestionForTopic(mode.topicId, child.grade);
+      const nextQ = generateQuestionForTopic(mode.topicId, child.grade, undefined, seenFingerprintsRef.current);
       resetForNextQuestion(nextQ);
     } else {
       resetForNextQuestion(mode.questions[nextIdx]);
@@ -442,7 +488,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       const text = await getExtraAiExplanation({ apiKey: geminiApiKey, child, question });
       setAiExplain(text);
     } catch {
-      setAiExplain('לא הצלחנו להתחבר ל-AI כרגע, אבל ההסבר המובנה למעלה כבר מראה את כל הדרך!');
+      setAiExplain('לא הצלחנו להתחבר ל-AI כרגע, אבל ההסברים הנוספים למעלה כבר מראים את כל הדרך!');
     } finally {
       setLoadingAi(false);
     }
@@ -451,6 +497,18 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const currentTopic = getTopicById(question.topicId);
   const progressPct = Math.min(100, Math.round((stepIndex / Math.max(1, targetTotal)) * 100));
   const safeEnglishAudio = getSafeEnglishAudio(question, phase);
+  const safeHint1 = useMemo(
+    () => sanitizeHintNoSpoiler(question.hints[0], question.correctAnswer, child),
+    [question.hints, question.correctAnswer, child]
+  );
+  const safeHint2 = useMemo(
+    () => sanitizeHintNoSpoiler(question.hints[1], question.correctAnswer, child),
+    [question.hints, question.correctAnswer, child]
+  );
+  const altExplanations = useMemo(
+    () => getAlternativeExplanations(question, currentTopic, child),
+    [question, currentTopic, child]
+  );
 
   // ---------- FINISHED CELEBRATION & DETAILED EXAM REPORT VIEW ----------
   if (phase === 'finished') {
@@ -560,10 +618,16 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <div key={`${item.question.id}-${idx}`} className="exam-review-item">
                     <div className="exam-review-q">
                       <span className="exam-review-num">שאלה {idx + 1}</span>
-                      <strong>{resolveGenderedHebrew(item.question.promptHe, child)}</strong>
+                      <strong>
+                        <BidiMathText text={resolveGenderedHebrew(item.question.promptHe, child)} separateEquations={false} />
+                      </strong>
                       {item.question.stimulus && (
-                        <div className="exam-review-stim" dir={item.question.stimulusDir || 'auto'}>
-                          {resolveGenderedHebrew(item.question.stimulus, child)}
+                        <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
+                          {item.question.stimulusDir === 'rtl' ? (
+                            <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, child)} />
+                          ) : (
+                            item.question.stimulus
+                          )}
                         </div>
                       )}
                     </div>
@@ -585,12 +649,18 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       <strong>💡 מה היה צריך לעשות ומה הדרך הנכונה לפתרון:</strong>
                       <ol>
                         {(item.question.explanationSteps || []).map((st, sIdx) => (
-                          <li key={sIdx}>{resolveGenderedHebrew(st, child)}</li>
+                          <li key={sIdx}>
+                            <BidiMathText text={resolveGenderedHebrew(st, child)} />
+                          </li>
                         ))}
                       </ol>
                       {item.question.hints?.[0] && (
                         <div className="exam-review-tip">
-                          ✨ טיפ לזכור לפעם הבאה: {resolveGenderedHebrew(item.question.hints[0], child)}
+                          ✨ טיפ לזכור לפעם הבאה:{' '}
+                          <BidiMathText
+                            text={sanitizeHintNoSpoiler(item.question.hints[0], item.question.correctAnswer, child)}
+                            separateEquations={false}
+                          />
                         </div>
                       )}
                     </div>
@@ -684,7 +754,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         </div>
 
         <div className="arena-tools">
-          {mode.subject === 'math' && (
+          {isMathOrGeo && !isHebrewKinder && (
             <button
               type="button"
               className={`btn btn-sm ${showScratchpad ? 'btn-primary' : 'btn-soft'}`}
@@ -694,9 +764,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </button>
           )}
           {!isDiagnostic && !isMockExam && currentTopic && (
-            <button type="button" className="btn btn-soft btn-sm" onClick={() => setShowSummary(true)}>
-              <BookOpen size={15} /> דף סיכום
-            </button>
+            <>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => setShowLesson(true)}>
+                <GraduationCap size={15} /> מדריך לנושא
+              </button>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => setShowSummary(true)}>
+                <BookOpen size={15} /> דף סיכום
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -825,18 +900,30 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </div>
           )}
 
-          {/* Prompt */}
+          {/* Prompt (Strict RTL Hebrew prose + LTR isolated math expressions!) */}
           <h2 className={`question-prompt ${isHebrewKinder ? 'kinder-prompt-sub' : ''}`}>
-            {resolveGenderedHebrew(question.promptHe, child)}
+            {isMathOrGeo && !isHebrewKinder ? (
+              <BidiMathText text={resolveGenderedHebrew(question.promptHe, child)} separateEquations={false} />
+            ) : (
+              resolveGenderedHebrew(question.promptHe, child)
+            )}
           </h2>
 
-          {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula) */}
+          {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula strictly LTR) */}
           {question.stimulus && (
             <div
               className={`question-stimulus ${isHebrewKinder ? 'kinder-stimulus' : ''}`}
               dir={question.stimulusDir || 'ltr'}
             >
-              {question.stimulusDir === 'rtl' ? resolveGenderedHebrew(question.stimulus, child) : question.stimulus}
+              {question.stimulusDir === 'rtl' ? (
+                isMathOrGeo ? (
+                  <BidiMathText text={resolveGenderedHebrew(question.stimulus, child)} />
+                ) : (
+                  resolveGenderedHebrew(question.stimulus, child)
+                )
+              ) : (
+                question.stimulus
+              )}
             </div>
           )}
 
@@ -1103,18 +1190,24 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 </div>
               )}
 
-              {/* Tiered Hints Box */}
+              {/* Tiered Non-Spoiling Hints Box */}
               {hintLevel > 0 && !isDiagnostic && !isMockExam && (
                 <div className="hint-card">
                   <div className="hint-header">
-                    <Lightbulb size={18} /> רמז {hintLevel}
+                    <Lightbulb size={18} /> רמז {hintLevel} (מכוון את החשיבה בלי לגלות את התשובה!)
                   </div>
-                  <p>{resolveGenderedHebrew(question.hints[0], child)}</p>
-                  {hintLevel === 2 && <p className="hint-second">{resolveGenderedHebrew(question.hints[1], child)}</p>}
+                  <p>
+                    <BidiMathText text={safeHint1} separateEquations={false} />
+                  </p>
+                  {hintLevel === 2 && (
+                    <p className="hint-second">
+                      <BidiMathText text={safeHint2} separateEquations={false} />
+                    </p>
+                  )}
                 </div>
               )}
 
-              {/* Empathetic Helper Row: Hint + "I Don't Know" */}
+              {/* Empathetic Helper Row: Hint + Guided Lesson + "I Don't Know" */}
               <div className="helper-row">
                 {!isDiagnostic && !isMockExam && hintLevel < 2 && (
                   <button
@@ -1125,11 +1218,21 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       const nextLevel = hintLevel < 2 ? ((hintLevel + 1) as 1 | 2) : 2;
                       setHintLevel(nextLevel);
                       if (isHebrewKinder && soundEnabled) {
-                        speakHebrew(resolveGenderedHebrew(question.hints[nextLevel - 1], child));
+                        speakHebrew(nextLevel === 1 ? safeHint1 : safeHint2);
                       }
                     }}
                   >
                     <Lightbulb size={16} /> {hintLevel === 0 ? 'אֶפְשָׁר רֶמֶז? 💡' : 'עוֹד רֶמֶז קָטָן'}
+                  </button>
+                )}
+
+                {!isDiagnostic && !isMockExam && !isHebrewKinder && currentTopic && (
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => setShowLesson(true)}
+                  >
+                    <GraduationCap size={16} /> למד אותי את הנושא קודם
                   </button>
                 )}
 
@@ -1173,19 +1276,99 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
               {!isDiagnostic && (
                 <div className="explanation-steps">
-                  <div className="exp-title">דרך הפתרון שלב אחר שלב:</div>
+                  <div className="exp-title-row">
+                    <span className="exp-title">דרך הפתרון שלב אחר שלב:</span>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-xs"
+                      onClick={() =>
+                        speakHebrew(
+                          question.explanationSteps.map((s) => resolveGenderedHebrew(s, child)).join('. '),
+                          false
+                        )
+                      }
+                    >
+                      <Volume2 size={14} /> הקרא הסבר
+                    </button>
+                  </div>
                   <ol>
                     {question.explanationSteps.map((st, idx) => (
-                      <li key={idx}>{resolveGenderedHebrew(st, child)}</li>
+                      <li key={idx}>
+                        <BidiMathText text={resolveGenderedHebrew(st, child)} />
+                      </li>
                     ))}
                   </ol>
+                </div>
+              )}
+
+              {/* PROGRESSIVE "I STILL DIDN'T UNDERSTAND" ALTERNATIVE EXPLANATIONS */}
+              {!isDiagnostic && altExplainLevel > 0 && (
+                <div className="alt-explain-stack">
+                  {altExplanations.slice(0, altExplainLevel).map((alt) => (
+                    <div key={alt.id} className="alt-explain-card">
+                      <div className="alt-explain-top">
+                        <span className="alt-explain-badge">{alt.badge}</span>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-xs"
+                          onClick={() => speakHebrew(`${alt.title}. ${alt.body}`, false)}
+                        >
+                          <Volume2 size={13} /> הקרא
+                        </button>
+                      </div>
+                      <h4>{alt.title}</h4>
+                      {alt.body.split('\n').map((line, lineIdx) => (
+                        <p key={lineIdx}>
+                          <BidiMathText text={line} separateEquations />
+                        </p>
+                      ))}
+                      {alt.miniExample && (
+                        <div className="alt-mini-example">
+                          <span className="alt-mini-label">{alt.miniExampleLabel || 'דוגמה פשוטה:'}</span>
+                          <BidiMathText text={alt.miniExample} separateEquations />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* "I didn't understand — explain another way!" prominent empathetic button */}
+              {!isDiagnostic && !isHebrewKinder && (
+                <div className="still-unclear-bar">
+                  {altExplainLevel < altExplanations.length && (
+                    <button
+                      type="button"
+                      className="btn btn-still-unclear btn-sm"
+                      onClick={() => {
+                        playSound('hint', soundEnabled);
+                        setAltExplainLevel((lvl) => (lvl < 2 ? ((lvl + 1) as 1 | 2) : 2));
+                      }}
+                    >
+                      <HelpCircle size={16} />{' '}
+                      {altExplainLevel === 0
+                        ? '🤔 לא הבנתי — הסבר לי בדרך אחרת!'
+                        : '💡 עדיין לא ברור? הסבר הכי פשוט שיש!'}
+                    </button>
+                  )}
+                  {!isMockExam && currentTopic && (
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => setShowLesson(true)}
+                    >
+                      <GraduationCap size={16} /> פתח שיעור מלא בנושא הזה
+                    </button>
+                  )}
                 </div>
               )}
 
               {aiExplain && (
                 <div className="ai-explain-box">
                   <strong>✨ הסבר נוסף מותאם אישית:</strong>
-                  <p>{resolveGenderedHebrew(aiExplain, child)}</p>
+                  <p>
+                    <BidiMathText text={resolveGenderedHebrew(aiExplain, child)} />
+                  </p>
                 </div>
               )}
 
@@ -1238,6 +1421,23 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           topic={currentTopic}
           englishAccent={englishAccent}
           onClose={() => setShowSummary(false)}
+        />
+      )}
+
+      {showLesson && currentTopic && (
+        <GuidedLessonModal
+          child={child}
+          initialSubject={currentTopic.subject}
+          initialTopic={currentTopic}
+          englishAccent={englishAccent}
+          soundEnabled={soundEnabled}
+          onClose={() => setShowLesson(false)}
+          onStartTopicPractice={() => {
+            setShowLesson(false);
+            if (phase === 'feedback' && !isDiagnostic && !isMockExam) {
+              handlePracticeSimilar();
+            }
+          }}
         />
       )}
     </div>

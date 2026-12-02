@@ -1140,8 +1140,23 @@ function genRatio6(subSkill?: string): Question {
 // STRAND 3: GEOMETRY & MEASUREMENT (with SVG Diagrams!)
 // ---------------------------------------------------------------------------
 
+const STORY_NAMES = [
+  'איתי',
+  'תמר',
+  'נועם',
+  'יעל',
+  'אורי',
+  'שירה',
+  'יואב',
+  'מעיין',
+  'נדב',
+  'איילה',
+  'דביר',
+  'הילה',
+];
+
 function genGeoShapes3(subSkill?: string): Question {
-  const mode = subSkill || pick(['symmetry', 'polygon']);
+  const mode = subSkill || pick(['symmetry', 'polygon', 'lines']);
   if (mode === 'symmetry') {
     const shapes: { shape: string; label: string; axes: number }[] = [
       { shape: 'square', label: 'ריבוע', axes: 4 },
@@ -1150,64 +1165,109 @@ function genGeoShapes3(subSkill?: string): Question {
       { shape: 'isosceles-triangle', label: 'משולש שווה-שוקיים (שאינו שווה-צלעות)', axes: 1 },
     ];
     const item = pick(shapes);
+    const intros = [
+      `כמה צירי סימטריה שיקופית יש לצורה: ${item.label}?`,
+      `אם נקפל דף בצורת ${item.label} לשני חצאים זהים לגמרי, בכמה דרכים שונות אפשר לקפל אותו?`,
+    ];
     return {
       id: uid('g3sy'),
       topicId: 'geo-shapes-3',
-      subject: 'math',
+      subject: 'geometry',
       grade: 3,
       strand: 'geometry',
       kind: 'multiple-choice',
       subSkill: 'symmetry',
-      promptHe: `כמה צירי סימטריה שיקופית יש לצורה: ${item.label}?`,
+      promptHe: pick(intros),
       diagram: { type: 'symmetry', data: { shape: item.shape } },
       options: ['1', '2', '3', '4'],
       correctAnswer: String(item.axes),
       hints: [
-        'דמיינו שאנחנו מקפלים את הצורה לשני חצאים שמתלכדים בדיוק!',
-        'בדקו קיפול לאורך, לרוחב, וגם באלכסונים אם מתאים.',
+        'דמיינו שאנחנו מקפלים את הצורה לשני חצאים שמתלכדים בדיוק כמו מראה!',
+        'בדקו בראש קיפול לאורך, לרוחב וגם לאורך האלכסונים — רק קיפול שבו הפינות נופלות בדיוק זו על זו נספר!',
       ],
       explanationSteps: [`ל${item.label} יש בדיוק ${item.axes} צירי סימטריה שיקופית.`],
     };
   }
+  if (mode === 'lines') {
+    const lineQs = [
+      {
+        q: 'שני פסי רכבת ישרים ממשיכים קדימה ולא נפגשים לעולם. איך קוראים לישרים כאלה בגאומטריה?',
+        ans: 'ישרים מקבילים',
+        opts: ['ישרים מקבילים', 'ישרים מאונכים', 'ישרים נחתכים', 'זווית חדה'],
+        h1: 'המרחק בין הפסים נשאר תמיד שווה והם לעולם לא מתנגשים.',
+        h2: 'חפשו מילה שמתארת שני קווים שהולכים "במקביל" זה לזה.',
+        exp: 'ישרים שאינם נפגשים לעולם ושומרים על מרחק קבוע נקראים ישרים מקבילים.',
+      },
+      {
+        q: 'פינה של דף מחברת נוצרת משני ישרים שנפגשים בזווית של 90°. איך קוראים לישרים כאלה?',
+        ans: 'ישרים מאונכים',
+        opts: ['ישרים מאונכים', 'ישרים מקבילים', 'זווית שטוחה', 'אלכסונים'],
+        h1: 'הם נפגשים ויוצרים בדיוק זווית ישרה (90°).',
+        h2: 'שני קווים שנפגשים כמו האות + או פינת מלבן נקראים ישרים...',
+        exp: 'שני ישרים שנפגשים ויוצרים זווית ישרה של 90° נקראים ישרים מאונכים.',
+      },
+    ];
+    const lq = pick(lineQs);
+    return {
+      id: uid('g3ln'),
+      topicId: 'geo-shapes-3',
+      subject: 'geometry',
+      grade: 3,
+      strand: 'geometry',
+      kind: 'multiple-choice',
+      subSkill: 'lines',
+      promptHe: lq.q,
+      options: shuffle(lq.opts),
+      correctAnswer: lq.ans,
+      hints: [lq.h1, lq.h2],
+      explanationSteps: [lq.exp],
+    };
+  }
   const polys = [
-    { name: 'מחומש', sides: 5 },
-    { name: 'משושה', sides: 6 },
-    { name: 'מתומן', sides: 8 },
+    { name: 'מחומש', sides: 5, otherExample: 'למשל: במרובע יש 4 צלעות כי המילה "ארבע" מסתתרת בשם!' },
+    { name: 'משושה', sides: 6, otherExample: 'למשל: במשולש יש 3 צלעות כי המילה "שלוש" מסתתרת בשם!' },
+    { name: 'משובע', sides: 7, otherExample: 'למשל: במחומש יש 5 צלעות כי המילה "חמש" מסתתרת בשם!' },
+    { name: 'מתומן', sides: 8, otherExample: 'למשל: במשושה יש 6 צלעות (והתמרור "עצור" הוא מתומן!).' },
   ];
   const p = pick(polys);
+  const childName = pick(STORY_NAMES);
+  const prompts = [
+    `כמה צלעות יש למצולע שנקרא "${p.name}"?`,
+    `${childName} צייר במחברת הגאומטריה "${p.name}". כמה צלעות יש לצורה הזו?`,
+  ];
   return {
     id: uid('g3pl'),
     topicId: 'geo-shapes-3',
-    subject: 'math',
+    subject: 'geometry',
     grade: 3,
     strand: 'geometry',
     kind: 'multiple-choice',
     subSkill: 'polygon',
-    promptHe: `כמה צלעות יש למצולע שנקרא "${p.name}"?`,
-    options: ['4', '5', '6', '8'],
+    promptHe: pick(prompts),
+    options: shuffle(['5', '6', '7', '8']),
     correctAnswer: String(p.sides),
     hints: [
-      'הקשיבו לשם בעברית — השם מרמז על המספר!',
-      `מחומש = 5, משושה = 6, מתומן = 8.`,
+      'הקשיבו לשם של המצולע בעברית — שם המספר מסתתר בתוך המילה!',
+      p.otherExample,
     ],
     explanationSteps: [`ל${p.name} יש ${p.sides} צלעות ו-${p.sides} קודקודים.`],
   };
 }
 
 function genGeoAngles4(subSkill?: string): Question {
-  const mode = subSkill || pick(['classify', 'supplement']);
+  const mode = subSkill || pick(['classify', 'supplement', 'right-split']);
   if (mode === 'classify') {
     const cases = [
-      { deg: pick([35, 45, 60, 75]), kind: 'זווית חדה' },
+      { deg: pick([25, 35, 45, 55, 65, 75, 80]), kind: 'זווית חדה' },
       { deg: 90, kind: 'זווית ישרה' },
-      { deg: pick([110, 125, 140, 155]), kind: 'זווית קהה' },
+      { deg: pick([100, 110, 120, 135, 145, 160]), kind: 'זווית קהה' },
       { deg: 180, kind: 'זווית שטוחה' },
     ];
     const c = pick(cases);
     return {
       id: uid('g4an'),
       topicId: 'geo-angles-4',
-      subject: 'math',
+      subject: 'geometry',
       grade: 4,
       strand: 'geometry',
       kind: 'multiple-choice',
@@ -1217,8 +1277,8 @@ function genGeoAngles4(subSkill?: string): Question {
       options: ['זווית חדה', 'זווית ישרה', 'זווית קהה', 'זווית שטוחה'],
       correctAnswer: c.kind,
       hints: [
-        'זווית ישרה היא בדיוק 90° (כמו פינה של מחברת).',
-        'קטנה מ-90° = חדה | גדולה מ-90° וקטנה מ-180° = קהה | 180° = שטוחה.',
+        'השוו את הזווית לפינה ישרה של מחברת (90°): האם היא קטנה ממנה, שווה לה, או גדולה ממנה?',
+        'פחות מ-90° = חדה | בדיוק 90° = ישרה | בין 90° ל-180° = קהה | בדיוק 180° = שטוחה.',
       ],
       explanationSteps: [
         `גודל הזווית הוא ${c.deg}°.`,
@@ -1226,12 +1286,36 @@ function genGeoAngles4(subSkill?: string): Question {
       ],
     };
   }
-  const a = pick([40, 55, 65, 70, 115, 130]);
+  if (mode === 'right-split') {
+    const a = pick([20, 25, 30, 35, 40, 50, 55, 65]);
+    const ans = 90 - a;
+    return {
+      id: uid('g4rs'),
+      topicId: 'geo-angles-4',
+      subject: 'geometry',
+      grade: 4,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'right-split',
+      promptHe: `זווית ישרה (90°) חולקה לשתי זוויות קטנות. אם זווית אחת היא ${a}°, מהו גודל הזווית השנייה במעלות?`,
+      diagram: { type: 'angle-protractor', data: { degrees: a } },
+      correctAnswer: String(ans),
+      hints: [
+        'זווית ישרה שלמה שווה תמיד ל-90°.',
+        `כדי למצוא את החלק שמשלים ל-90°, חשבו: 90 - ${a}.`,
+      ],
+      explanationSteps: [
+        `סכום שתי הזוויות שמרכיבות זווית ישרה הוא 90°.`,
+        `90° - ${a}° = ${ans}°.`,
+      ],
+    };
+  }
+  const a = pick([35, 40, 50, 55, 65, 70, 75, 110, 125, 135, 145]);
   const ans = 180 - a;
   return {
     id: uid('g4sp'),
     topicId: 'geo-angles-4',
-    subject: 'math',
+    subject: 'geometry',
     grade: 4,
     strand: 'geometry',
     kind: 'numeric-input',
@@ -1251,25 +1335,38 @@ function genGeoAngles4(subSkill?: string): Question {
 }
 
 function genGeoRectArea4(subSkill?: string): Question {
-  const mode = subSkill || pick(['area', 'perimeter']);
-  const w = randInt(4, 9);
-  const h = randInt(3, 7);
+  const mode = subSkill || pick(['area', 'perimeter', 'missing-side']);
+  const w = randInt(4, 11);
+  const h = randInt(3, 8);
+  const person = pick(STORY_NAMES);
+  const areaContexts = [
+    `משפחתו של ${person} בונה סוכה מלבנית שאורכה ${w} מטרים ורוחבה ${h} מטרים. מהו שטח רצפת הסוכה במ״ר?`,
+    `${person} מתכנן גינת פרחים מלבנית באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטח הגינה במ״ר?`,
+    `שטיח מלבני בחדר של ${person} הוא באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטח השטיח במ״ר?`,
+    `לוח המודעות המלבני בכיתה של ${person} הוא באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטחו במ״ר?`,
+  ];
+  const perimContexts = [
+    `רוצים לתלות שרשרת קישוטים סביב כל דפנות הסוכה המלבנית (${w} מ׳ על ${h} מ׳). מהו היקף הסוכה במטרים?`,
+    `${person} רוצה לשים גדר עץ מסביב לגינה המלבנית (${w} מ׳ אורך ו-${h} מ׳ רוחב). מהו אורך הגדר (ההיקף) במטרים?`,
+    `מגרש משחקים מלבני הוא באורך ${w} מטרים וברוחב ${h} מטרים. כמה מטרים עובר ${person} כשהוא מקיף אותו סיבוב אחד שלם?`,
+  ];
+
   if (mode === 'area') {
     const ans = w * h;
     return {
       id: uid('g4ar'),
       topicId: 'geo-rect-area-4',
-      subject: 'math',
+      subject: 'geometry',
       grade: 4,
       strand: 'geometry',
       kind: 'numeric-input',
       subSkill: 'area',
-      promptHe: `משפחה בונה סוכה מלבנית שאורכה ${w} מטרים ורוחבה ${h} מטרים. מהו שטח רצפת הסוכה במ״ר?`,
+      promptHe: pick(areaContexts),
       diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳' } },
       correctAnswer: String(ans),
       hints: [
-        'שטח מלבן = אורך × רוחב (כמה משבצות ריבועיות יש בפנים).',
-        `חשבו: ${w} × ${h}.`,
+        'שטח מלבן = אורך × רוחב (כמה משבצות ריבועיות ממלאות את הבפנים).',
+        `חשבו את המכפלה: ${w} × ${h}.`,
       ],
       explanationSteps: [
         `נוסחת שטח מלבן: אורך × רוחב.`,
@@ -1277,21 +1374,44 @@ function genGeoRectArea4(subSkill?: string): Question {
       ],
     };
   }
+  if (mode === 'missing-side') {
+    const area = w * h;
+    return {
+      id: uid('g4ms'),
+      topicId: 'geo-rect-area-4',
+      subject: 'geometry',
+      grade: 4,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'missing-side',
+      promptHe: `שטח של מלבן הוא ${area} מ״ר, ואורך אחת הצלעות שלו הוא ${w} מטרים. מהו אורך הצלע השנייה במטרים?`,
+      diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳' } },
+      correctAnswer: String(h),
+      hints: [
+        `אנחנו יודעים ש-אורך × רוחב = שטח (${area}).`,
+        `כדי למצוא את הצלע החסרה, חלקו את השטח בצלע הידועה: ${area} ÷ ${w}.`,
+      ],
+      explanationSteps: [
+        `שטח מלבן = אורך × רוחב, לכן הצלע החסרה = שטח ÷ הצלע הידועה.`,
+        `${area} ÷ ${w} = ${h} מטרים.`,
+      ],
+    };
+  }
   const ans = 2 * (w + h);
   return {
     id: uid('g4pr'),
     topicId: 'geo-rect-area-4',
-    subject: 'math',
+    subject: 'geometry',
     grade: 4,
     strand: 'geometry',
     kind: 'numeric-input',
     subSkill: 'perimeter',
-    promptHe: `רוצים לתלות שרשרת קישוטים סביב כל דפנות הסוכה המלבנית (${w} מ׳ על ${h} מ׳). מהו היקף הסוכה במטרים?`,
+    promptHe: pick(perimContexts),
     diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳', highlightPerimeter: true } },
     correctAnswer: String(ans),
     hints: [
       'היקף הוא סכום כל 4 הצלעות מסביב (לא רק 2 צלעות!).',
-      `חברו: ${w} + ${h} + ${w} + ${h}.`,
+      `חברו את ארבע הצלעות: ${w} + ${h} + ${w} + ${h}.`,
     ],
     explanationSteps: [
       `במלבן יש זוג צלעות באורך ${w} וזוג צלעות באורך ${h}.`,
@@ -1301,15 +1421,15 @@ function genGeoRectArea4(subSkill?: string): Question {
 }
 
 function genGeoTriangles5(subSkill?: string): Question {
-  const mode = subSkill || pick(['angles', 'area']);
+  const mode = subSkill || pick(['angles', 'area', 'isosceles-perim']);
   if (mode === 'angles') {
-    const a = pick([40, 45, 50, 55, 60, 70]);
-    const b = pick([45, 50, 60, 65, 75]);
+    const a = pick([35, 40, 45, 50, 55, 60, 65, 70]);
+    const b = pick([35, 45, 50, 55, 60, 65, 75]);
     const ans = 180 - a - b;
     return {
       id: uid('g5ta'),
       topicId: 'geo-triangles-5',
-      subject: 'math',
+      subject: 'geometry',
       grade: 5,
       strand: 'geometry',
       kind: 'numeric-input',
@@ -1319,7 +1439,7 @@ function genGeoTriangles5(subSkill?: string): Question {
       correctAnswer: String(ans),
       hints: [
         'סכום שלוש הזוויות בכל משולש הוא תמיד 180°!',
-        `חברו קודם ${a} + ${b} = ${a + b}, ואז חסרו מ-180.`,
+        `חברו קודם את שתי הזוויות הידועות (${a} + ${b} = ${a + b}), ואז חסרו מ-180.`,
       ],
       explanationSteps: [
         `סכום הזוויות במשולש = 180°.`,
@@ -1328,13 +1448,38 @@ function genGeoTriangles5(subSkill?: string): Question {
       ],
     };
   }
-  const base = pick([6, 8, 10, 12, 14]);
-  const height = randInt(4, 9);
+  if (mode === 'isosceles-perim') {
+    const leg = randInt(5, 13);
+    const base = randInt(4, Math.min(12, leg * 2 - 2));
+    const ans = leg * 2 + base;
+    return {
+      id: uid('g5tp'),
+      topicId: 'geo-triangles-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'isosceles-perim',
+      promptHe: `למשולש שווה-שוקיים יש שתי שוקיים שוות שאורך כל אחת מהן ${leg} ס״מ, ובסיס שאורכו ${base} ס״מ. מהו היקף המשולש בס״מ?`,
+      diagram: { type: 'triangle', data: { mode: 'area', base, height: leg } },
+      correctAnswer: String(ans),
+      hints: [
+        'במשולש שווה-שוקיים יש שתי צלעות באורך זהה ועוד צלע בסיס אחת.',
+        `חברו את שלוש הצלעות: ${leg} + ${leg} + ${base}.`,
+      ],
+      explanationSteps: [
+        `היקף משולש הוא סכום שלוש צלעותיו.`,
+        `${leg} + ${leg} + ${base} = ${ans} ס"מ.`,
+      ],
+    };
+  }
+  const base = pick([6, 8, 10, 12, 14, 16]);
+  const height = randInt(3, 10);
   const ans = (base * height) / 2;
   return {
     id: uid('g5tr'),
     topicId: 'geo-triangles-5',
-    subject: 'math',
+    subject: 'geometry',
     grade: 5,
     strand: 'geometry',
     kind: 'numeric-input',
@@ -1343,7 +1488,7 @@ function genGeoTriangles5(subSkill?: string): Question {
     diagram: { type: 'triangle', data: { mode: 'area', base, height } },
     correctAnswer: String(ans),
     hints: [
-      'נוסחת שטח משולש: (בסיס × גובה) חלקי 2.',
+      'נוסחת שטח משולש: (בסיס × גובה) חלקי 2 — כי משולש הוא בדיוק חצי ממלבן/מקבילית!',
       `חשבו קודם ${base} × ${height} = ${base * height}, ואל תשכחו לחלק ב-2!`,
     ],
     explanationSteps: [
@@ -1354,16 +1499,16 @@ function genGeoTriangles5(subSkill?: string): Question {
 }
 
 function genGeoQuads5(subSkill?: string): Question {
-  const mode = subSkill || pick(['parallelogram-area', 'properties']);
+  const mode = subSkill || pick(['parallelogram-area', 'properties', 'quad-angle', 'rhombus-perim']);
   if (mode === 'parallelogram-area') {
-    const base = randInt(6, 13);
-    const height = randInt(4, 8);
+    const base = randInt(5, 14);
+    const height = randInt(3, 9);
     const side = height + randInt(1, 3);
     const ans = base * height;
     return {
       id: uid('g5qa'),
       topicId: 'geo-quads-5',
-      subject: 'math',
+      subject: 'geometry',
       grade: 5,
       strand: 'geometry',
       kind: 'numeric-input',
@@ -1381,6 +1526,55 @@ function genGeoQuads5(subSkill?: string): Question {
       ],
     };
   }
+  if (mode === 'quad-angle') {
+    const a1 = pick([70, 80, 85, 90, 95, 100]);
+    const a2 = pick([75, 85, 90, 105, 110]);
+    const a3 = pick([65, 70, 80, 90, 95]);
+    const ans = 360 - a1 - a2 - a3;
+    return {
+      id: uid('g5qan'),
+      topicId: 'geo-quads-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'quad-angle',
+      promptHe: `במרובע שלוש מהזוויות הן ${a1}°, ${a2}° ו-${a3}°. מהו גודל הזווית הרביעית במעלות?`,
+      correctAnswer: String(ans),
+      hints: [
+        'סכום 4 הזוויות בכל מרובע הוא תמיד 360° (כמו שני משולשים)!',
+        `חברו קודם ${a1} + ${a2} + ${a3} = ${a1 + a2 + a3}, ואז חסרו מ-360.`,
+      ],
+      explanationSteps: [
+        `סכום הזוויות במרובע = 360°.`,
+        `סכום שלוש הזוויות הנתונות: ${a1} + ${a2} + ${a3} = ${a1 + a2 + a3}°.`,
+        `הזווית הרביעית: 360° - ${a1 + a2 + a3}° = ${ans}°.`,
+      ],
+    };
+  }
+  if (mode === 'rhombus-perim') {
+    const side = randInt(4, 15);
+    const ans = side * 4;
+    return {
+      id: uid('g5qr'),
+      topicId: 'geo-quads-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'rhombus-perim',
+      promptHe: `אורך צלע אחת של מעוין הוא ${side} ס״מ. מהו היקף המעוין בס״מ?`,
+      correctAnswer: String(ans),
+      hints: [
+        'זוכרים את התכונה המיוחדת של המעוין? כל 4 צלעותיו שוות זו לזו!',
+        `כפלו את אורך הצלע (${side}) ב-4.`,
+      ],
+      explanationSteps: [
+        `במעוין כל 4 הצלעות שוות באורכן (${side} ס"מ כל אחת).`,
+        `ההיקף: 4 × ${side} = ${ans} ס"מ.`,
+      ],
+    };
+  }
   const items = [
     {
       q: 'איזה מרובע מאופיין בכך שכל 4 צלעותיו שוות באורכן, אך זוויותיו אינן חייבות להיות ישרות?',
@@ -1394,12 +1588,30 @@ function genGeoQuads5(subSkill?: string): Question {
       opts: ['180°', '270°', '360°', '400°'],
       exp: 'כל מרובע מתחלק על ידי אלכסון ל-2 משולשים: 180° + 180° = 360°.',
     },
+    {
+      q: 'איזה מרובע הוא בעל זוג אחד בלבד של צלעות נגדיות מקבילות?',
+      ans: 'טרפז',
+      opts: ['טרפז', 'מקבילית', 'מלבן', 'מעוין'],
+      exp: 'בטרפז יש בדיוק זוג אחד של צלעות מקבילות (הבסיסים).',
+    },
+    {
+      q: 'איזה מרובע הוא גם מלבן וגם מעוין (כל הזוויות ישרות וכל הצלעות שוות)?',
+      ans: 'ריבוע',
+      opts: ['ריבוע', 'דלתון', 'טרפז', 'מקבילית כללית'],
+      exp: 'הריבוע מקיים גם את כל תכונות המלבן (4 זוויות ישרות) וגם את כל תכונות המעוין (4 צלעות שוות)!',
+    },
+    {
+      q: 'באיזה מרובע יש שני זוגות של צלעות סמוכות שוות (כמו עפיפון)?',
+      ans: 'דלתון',
+      opts: ['דלתון', 'טרפז', 'מלבן', 'משולש'],
+      exp: 'בדלתון שני זוגות של צלעות סמוכות שוות והאלכסונים מאונכים זה לזה.',
+    },
   ];
   const item = pick(items);
   return {
     id: uid('g5qp'),
     topicId: 'geo-quads-5',
-    subject: 'math',
+    subject: 'geometry',
     grade: 5,
     strand: 'geometry',
     kind: 'multiple-choice',
@@ -1407,73 +1619,136 @@ function genGeoQuads5(subSkill?: string): Question {
     promptHe: item.q,
     options: shuffle(item.opts),
     correctAnswer: item.ans,
-    hints: ['היזכרו בתכונות הצלעות והזוויות של משפחת המרובעים.', 'אפשר להציץ בדף הסיכום בכל עת!'],
+    hints: ['היזכרו בתכונות הצלעות והזוויות של משפחת המרובעים.', 'אפשר ללחוץ על "📖 מדריך לנושא" למעלה כדי להיזכר!'],
     explanationSteps: [item.exp],
   };
 }
 
 function genGeoUnits5(subSkill?: string): Question {
-  const cases = [
-    {
-      q: 'כמה סנטימטרים יש ב-3.5 מטרים?',
-      ans: '350',
-      opts: ['35', '350', '3,500', '305'],
-      h1: 'בכל 1 מטר יש 100 ס"מ.',
-      h2: 'כפלו 3.5 × 100!',
-      exp: '1 מטר = 100 ס"מ → 3.5 × 100 = 350 ס"מ.',
-    },
-    {
-      q: 'לטיול משפחתי לקחו 2.4 קילוגרם תפוחים. כמה גרמים זה?',
-      ans: '2,400',
-      opts: ['240', '2,400', '24,000', '204'],
-      h1: 'בכל 1 ק"ג יש 1,000 גרם.',
-      h2: 'כפלו 2.4 × 1,000!',
-      exp: '1 ק"ג = 1,000 גרם → 2.4 × 1,000 = 2,400 גרם.',
-    },
-    {
-      q: 'שיעור תורה ואנגלית נמשך יחד שעה ו-35 דקות. כמה דקות זה בסך הכול?',
-      ans: '95',
-      opts: ['75', '85', '95', '135'],
-      h1: 'בשעה אחת יש 60 דקות (לא 100!).',
-      h2: 'חברו 60 + 35.',
-      exp: '1 שעה = 60 דקות → 60 + 35 = 95 דקות.',
-    },
-    {
-      q: 'בבקבוק מיץ ענבים לקידוש יש 1,500 מ״ל. כמה ליטרים יש בבקבוק?',
-      ans: '1.5',
-      opts: ['0.15', '1.5', '15', '150'],
-      h1: 'בכל 1 ליטר יש 1,000 מ"ל.',
-      h2: 'חלקו 1,500 ב-1,000.',
-      exp: '1,500 ÷ 1,000 = 1.5 ליטר.',
-    },
-  ];
-  const c = pick(cases);
+  const mode = subSkill || pick(['m-to-cm', 'kg-to-g', 'hours-to-min', 'ml-to-l', 'km-to-m']);
+  const person = pick(STORY_NAMES);
+
+  if (mode === 'm-to-cm') {
+    const tenths = pick([15, 25, 35, 45, 55, 65, 22, 38, 42, 75]);
+    const meters = tenths / 10;
+    const cm = tenths * 10;
+    return {
+      id: uid('g5um'),
+      topicId: 'geo-units-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'm-to-cm',
+      promptHe: `${person} מדד חבל באורך ${meters} מטרים. כמה סנטימטרים אורך החבל?`,
+      correctAnswer: String(cm),
+      hints: ['בכל 1 מטר יש 100 ס"מ.', `כפלו ${meters} × 100!`],
+      explanationSteps: [`1 מטר = 100 ס"מ.`, `${meters} × 100 = ${cm} ס"מ.`],
+    };
+  }
+  if (mode === 'kg-to-g') {
+    const tenths = pick([12, 15, 18, 24, 25, 32, 35, 46, 55]);
+    const kg = tenths / 10;
+    const gVal = tenths * 100;
+    const fruit = pick(['תפוחים', 'ענבים', 'תפוזים', 'אגסים', 'בננות']);
+    return {
+      id: uid('g5uk'),
+      topicId: 'geo-units-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'kg-to-g',
+      promptHe: `לטיול המשפחתי של ${person} לקחו ${kg} קילוגרם ${fruit}. כמה גרמים זה?`,
+      correctAnswer: String(gVal),
+      hints: ['בכל 1 ק"ג יש 1,000 גרם.', `כפלו ${kg} × 1,000!`],
+      explanationSteps: [`1 ק"ג = 1,000 גרם.`, `${kg} × 1,000 = ${gVal} גרם.`],
+    };
+  }
+  if (mode === 'hours-to-min') {
+    const hrs = pick([1, 2, 3]);
+    const mins = pick([15, 20, 25, 30, 35, 40, 45]);
+    const ans = hrs * 60 + mins;
+    const hrsWord = hrs === 1 ? 'שעה' : hrs === 2 ? 'שעתיים' : '3 שעות';
+    return {
+      id: uid('g5ut'),
+      topicId: 'geo-units-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'hours-to-min',
+      promptHe: `פעילות בכיתה של ${person} נמשכה ${hrsWord} ו-${mins} דקות. כמה דקות זה בסך הכול?`,
+      correctAnswer: String(ans),
+      hints: ['בשעה אחת יש 60 דקות (לא 100!).', `חשבו קודם ${hrs} × 60 = ${hrs * 60}, ואז הוסיפו ${mins}.`],
+      explanationSteps: [`${hrsWord} = ${hrs} × 60 = ${hrs * 60} דקות.`, `${hrs * 60} + ${mins} = ${ans} דקות.`],
+    };
+  }
+  if (mode === 'km-to-m') {
+    const tenths = pick([15, 25, 35, 42, 58, 65, 75]);
+    const km = tenths / 10;
+    const mVal = tenths * 100;
+    return {
+      id: uid('g5ukm'),
+      topicId: 'geo-units-5',
+      subject: 'geometry',
+      grade: 5,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'km-to-m',
+      promptHe: `מסלול ההליכה בטיול השנתי של ${person} הוא באורך ${km} קילומטרים. כמה מטרים זה?`,
+      correctAnswer: String(mVal),
+      hints: ['בכל 1 קילומטר יש 1,000 מטרים.', `כפלו ${km} × 1,000.`],
+      explanationSteps: [`1 ק"מ = 1,000 מטר.`, `${km} × 1,000 = ${mVal} מטרים.`],
+    };
+  }
+  const ml = pick([1200, 1500, 1800, 2200, 2500, 3500, 4200]);
+  const liters = ml / 1000;
   return {
-    id: uid('g5un'),
+    id: uid('g5ul'),
     topicId: 'geo-units-5',
-    subject: 'math',
+    subject: 'geometry',
     grade: 5,
     strand: 'geometry',
-    kind: 'multiple-choice',
-    subSkill: subSkill || 'convert',
-    promptHe: c.q,
-    options: shuffle(c.opts),
-    correctAnswer: c.ans,
-    hints: [c.h1, c.h2],
-    explanationSteps: [c.exp],
+    kind: 'numeric-input',
+    subSkill: 'ml-to-l',
+    promptHe: `בכד מיץ ענבים לכבוד שבת יש ${ml.toLocaleString('en-US')} מ״ל. כמה ליטרים יש בכד?`,
+    correctAnswer: String(liters),
+    hints: ['בכל 1 ליטר יש 1,000 מ"ל.', `חלקו ${ml} ב-1,000 (מזיזים את הנקודה העשרונית 3 מקומות שמאלה).`],
+    explanationSteps: [`1,000 מ"ל = 1 ליטר.`, `${ml} ÷ 1,000 = ${liters} ליטר.`],
   };
 }
 
 function genGeoCircle6(subSkill?: string): Question {
-  const mode = subSkill || pick(['circumference', 'area']);
-  const r = pick([3, 4, 5, 6, 10]);
+  const mode = subSkill || pick(['circumference', 'area', 'diameter']);
+  const r = pick([2, 3, 4, 5, 6, 7, 8, 9, 10, 12]);
+  if (mode === 'diameter') {
+    const d = r * 2;
+    return {
+      id: uid('g6cd'),
+      topicId: 'geo-circle-6',
+      subject: 'geometry',
+      grade: 6,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'diameter',
+      promptHe: `למעגל יש קוטר של ${d} ס״מ. מהו אורך הרדיוס שלו (r) בס״מ?`,
+      diagram: { type: 'circle', data: { diameter: d, showDiameter: true } },
+      correctAnswer: String(r),
+      hints: [
+        'הקוטר עובר מקצה לקצה דרך המרכז — והרדיוס הוא בדיוק חצי מהקוטר!',
+        `חלקו את הקוטר (${d}) ב-2.`,
+      ],
+      explanationSteps: [`רדיוס = קוטר ÷ 2.`, `${d} ÷ 2 = ${r} ס"מ.`],
+    };
+  }
   if (mode === 'circumference') {
     const d = r * 2;
     const ans = Number((d * 3.14).toFixed(2));
     return {
       id: uid('g6cc'),
       topicId: 'geo-circle-6',
-      subject: 'math',
+      subject: 'geometry',
       grade: 6,
       strand: 'geometry',
       kind: 'multiple-choice',
@@ -1488,8 +1763,8 @@ function genGeoCircle6(subSkill?: string): Question {
       ]),
       correctAnswer: `${ans} ס"מ`,
       hints: [
-        `קודם מצאו את הקוטר: d = 2 × r = ${d} ס"מ.`,
-        `היקף המעגל = קוטר × 3.14 → ${d} × 3.14.`,
+        `קודם מצאו את הקוטר: d = 2 × ${r} = ${d} ס"מ.`,
+        `היקף המעגל = קוטר × 3.14 → חשבו ${d} × 3.14.`,
       ],
       explanationSteps: [
         `קוטר המעגל: d = 2 × ${r} = ${d} ס"מ.`,
@@ -1501,7 +1776,7 @@ function genGeoCircle6(subSkill?: string): Question {
   return {
     id: uid('g6ca'),
     topicId: 'geo-circle-6',
-    subject: 'math',
+    subject: 'geometry',
     grade: 6,
     strand: 'geometry',
     kind: 'multiple-choice',
@@ -1527,19 +1802,50 @@ function genGeoCircle6(subSkill?: string): Question {
 }
 
 function genGeoSolids6(subSkill?: string): Question {
-  const l = randInt(4, 8);
-  const w = randInt(3, 6);
-  const h = randInt(2, 5);
+  const mode = subSkill || pick(['volume', 'cube-volume']);
+  const person = pick(STORY_NAMES);
+  if (mode === 'cube-volume') {
+    const edge = randInt(3, 8);
+    const vol = edge * edge * edge;
+    return {
+      id: uid('g6cb'),
+      topicId: 'geo-solids-6',
+      subject: 'geometry',
+      grade: 6,
+      strand: 'geometry',
+      kind: 'numeric-input',
+      subSkill: 'cube-volume',
+      promptHe: `${person} בנה קובייה שכל צלע (מקצוע) שלה באורך ${edge} ס״מ. מהו נפח הקובייה בסמ״ק?`,
+      diagram: { type: 'solid-prism', data: { l: edge, w: edge, h: edge } },
+      correctAnswer: String(vol),
+      hints: [
+        'בקובייה האורך, הרוחב והגובה שווים כולם לאותו מספר!',
+        `חשבו קודם ${edge} × ${edge} = ${edge * edge}, ואז כפלו שוב ב-${edge}.`,
+      ],
+      explanationSteps: [
+        `נפח קובייה = צלע × צלע × צלע.`,
+        `${edge} × ${edge} × ${edge} = ${edge * edge} × ${edge} = ${vol} סמ"ק.`,
+      ],
+    };
+  }
+  const l = randInt(4, 10);
+  const w = randInt(3, 7);
+  const h = randInt(2, 6);
   const vol = l * w * h;
+  const boxes = [
+    `חשבו את נפח התיבה שלפניכם בסמ״ק (אורך ${l}, רוחב ${w}, גובה ${h} ס״מ):`,
+    `${person} ממלא אקווריום מלבני באורך ${l} ס״מ, רוחב ${w} ס״מ וגובה ${h} ס״מ. מהו הנפח שלו בסמ״ק?`,
+    `קופסת מתנה בצורת תיבה היא באורך ${l} ס״מ, רוחב ${w} ס״מ וגובה ${h} ס״מ. מהו נפחה בסמ״ק?`,
+  ];
   return {
     id: uid('g6sl'),
     topicId: 'geo-solids-6',
-    subject: 'math',
+    subject: 'geometry',
     grade: 6,
     strand: 'geometry',
     kind: 'numeric-input',
-    subSkill: subSkill || 'volume',
-    promptHe: `חשבו את נפח התיבה שלפניכם בסמ״ק (אורך ${l}, רוחב ${w}, גובה ${h} ס״מ):`,
+    subSkill: 'volume',
+    promptHe: pick(boxes),
     diagram: { type: 'solid-prism', data: { l, w, h } },
     correctAnswer: String(vol),
     hints: [
@@ -1558,12 +1864,17 @@ function genGeoSolids6(subSkill?: string): Question {
 // ---------------------------------------------------------------------------
 
 function genWord4(subSkill?: string): Question {
-  const mode = subSkill || pick(['mishloach', 'trip']);
+  const mode = subSkill || pick(['mishloach', 'trip', 'library']);
+  const person = pick(STORY_NAMES);
   if (mode === 'mishloach') {
-    const boxes = randInt(4, 8);
-    const perBox = randInt(5, 9);
-    const extra = randInt(3, 12);
+    const boxes = randInt(3, 9);
+    const perBox = randInt(4, 9);
+    const extra = randInt(3, 14);
     const ans = boxes * perBox + extra;
+    const stories = [
+      `לכבוד פורים הכינו בכיתה של ${person} ${boxes} סלסילות למשלוח מנות. בכל סלסילה שמו ${perBox} אוזני המן, ועוד ${extra} אוזני המן נשארו על המגש לכיבוד. כמה אוזני המן היו בסך הכול?`,
+      `${person} סידר ${boxes} ארגזי ספרים לגמ״ח השכונתי. בכל ארגז נכנסו ${perBox} ספרים, ועוד ${extra} ספרים הונחו על המדף. כמה ספרים היו בסך הכול?`,
+    ];
     return {
       id: uid('m4w1'),
       topicId: 'math-word-4',
@@ -1572,25 +1883,48 @@ function genWord4(subSkill?: string): Question {
       strand: 'reasoning',
       kind: 'numeric-input',
       subSkill: 'mishloach',
-      promptHe: `לכבוד פורים הכינו בכיתה ${boxes} סלסילות למשלוח מנות. בכל סלסילה שמו ${perBox} אוזני המן, ועוד ${extra} אוזני המן נשארו על המגש לכיבוד הכיתה. כמה אוזני המן היו בסך הכול?`,
+      promptHe: pick(stories),
       correctAnswer: String(ans),
       hints: [
-        `שלב 1: מצאו כמה אוזני המן יש בתוך כל הסלסילות (${boxes} × ${perBox}).`,
-        `שלב 2: הוסיפו את ${extra} אוזני ההמן שעל המגש.`,
+        `שלב 1: מצאו כמה יש בתוך כל הקבוצות יחד (${boxes} × ${perBox}).`,
+        `שלב 2: הוסיפו את ${extra} הפריטים הנוספים.`,
       ],
       explanationSteps: [
-        `בסלסילות: ${boxes} × ${perBox} = ${boxes * perBox} אוזני המן.`,
-        `נוסיף את מה שעל המגש: ${boxes * perBox} + ${extra} = ${ans} אוזני המן בסך הכול.`,
+        `כמות בקבוצות: ${boxes} × ${perBox} = ${boxes * perBox}.`,
+        `נוסיף את השאר: ${boxes * perBox} + ${extra} = ${ans} בסך הכול.`,
       ],
     };
   }
-  const total = randInt(60, 120);
-  const price = randInt(12, 22);
-  const qty = randInt(2, 4);
+  if (mode === 'library') {
+    const teams = randInt(3, 7);
+    const total = teams * randInt(4, 9);
+    const perTeam = total / teams;
+    return {
+      id: uid('m4w3'),
+      topicId: 'math-word-4',
+      subject: 'math',
+      grade: 4,
+      strand: 'reasoning',
+      kind: 'numeric-input',
+      subSkill: 'library',
+      promptHe: `בפעילות של ${person} חילקו ${total} מדבקות כוכב באופן שווה בין ${teams} קבוצות. כמה מדבקות קיבלה כל קבוצה?`,
+      correctAnswer: String(perTeam),
+      hints: [
+        'כשמחלקים כמות באופן שווה בין קבוצות — משתמשים בפעולת חילוק!',
+        `חשבו: ${total} ÷ ${teams}.`,
+      ],
+      explanationSteps: [
+        `נחלק את סך המדבקות במספר הקבוצות:`,
+        `${total} ÷ ${teams} = ${perTeam} מדבקות לכל קבוצה.`,
+      ],
+    };
+  }
+  const price = randInt(11, 24);
+  const qty = randInt(2, 5);
   const spent = price * qty;
-  const start = spent + randInt(15, 45);
+  const start = spent + randInt(12, 48);
   const ans = start - spent;
-  void total;
+  const item = pick(['מחברות', 'טושים', 'חוברות קריאה', 'משחקי קלפים']);
   return {
     id: uid('m4w2'),
     topicId: 'math-word-4',
@@ -1599,26 +1933,32 @@ function genWord4(subSkill?: string): Question {
     strand: 'reasoning',
     kind: 'numeric-input',
     subSkill: 'trip',
-    promptHe: `אבא נתן ${start} ₪ לקניית ספרים ומחברות. קנו ${qty} מחברות יפות במחיר ${price} ₪ לכל מחברת. כמה שקלים עודף נשארו?`,
+    promptHe: `ל${person} היו ${start} ₪ לקניית ציוד. קנו ${qty} ${item} במחיר ${price} ₪ לכל יחידה. כמה שקלים עודף נשארו?`,
     correctAnswer: String(ans),
     hints: [
-      `שלב 1: חשבו כמה עלו כל המחברות יחד (${qty} × ${price}).`,
+      `שלב 1: חשבו כמה עלו כל ה${item} יחד (${qty} × ${price}).`,
       `שלב 2: חסרו את סכום הקנייה (${spent} ₪) מתוך ${start} ₪.`,
     ],
     explanationSteps: [
-      `מחיר ${qty} מחברות: ${qty} × ${price} = ${spent} ₪.`,
+      `מחיר ${qty} ${item}: ${qty} × ${price} = ${spent} ₪.`,
       `העודף שנשאר: ${start} - ${spent} = ${ans} ₪.`,
     ],
   };
 }
 
 function genStats5(subSkill?: string): Question {
-  const avg = randInt(6, 12);
+  const avg = randInt(5, 15);
   const d1 = randInt(1, 3);
   const d2 = randInt(1, 3);
   const vals = [avg - d1, avg + d2, avg + d1 - d2, avg];
   const labels = ['א׳', 'ב׳', 'ג׳', 'ד׳'];
   const sum = vals.reduce((a, b) => a + b, 0);
+  const person = pick(STORY_NAMES);
+  const titles = [
+    { prompt: `הגרף מציג כמה עמודי ספר קרא ${person} בארבעה ימים. מהו הממוצע היומי?`, chart: 'עמודים ביום' },
+    { prompt: `הגרף מציג כמה תרגילים פתר ${person} בארבעה ימים. מהו הממוצע היומי?`, chart: 'תרגילים ביום' },
+  ];
+  const chosen = pick(titles);
   return {
     id: uid('m5st'),
     topicId: 'math-stats-5',
@@ -1627,8 +1967,8 @@ function genStats5(subSkill?: string): Question {
     strand: 'reasoning',
     kind: 'numeric-input',
     subSkill: subSkill || 'average',
-    promptHe: 'הגרף מציג כמה פרקים או עמודים נקראו בארבעה ימים. מהו הממוצע היומי?',
-    diagram: { type: 'bar-chart', data: { labels, values: vals, title: 'עמודים ביום' } },
+    promptHe: chosen.prompt,
+    diagram: { type: 'bar-chart', data: { labels, values: vals, title: chosen.chart } },
     correctAnswer: String(avg),
     hints: [
       'ממוצע = סכום כל הנתונים חלקי מספר הנתונים (4 ימים).',
@@ -1642,13 +1982,19 @@ function genStats5(subSkill?: string): Question {
 }
 
 function genWord6(subSkill?: string): Question {
-  const mode = subSkill || pick(['frac-of', 'speed']);
+  const mode = subSkill || pick(['frac-of', 'speed', 'discount']);
+  const person = pick(STORY_NAMES);
   if (mode === 'frac-of') {
-    const den = pick([4, 5, 6, 8]);
+    const den = pick([4, 5, 6, 8, 9]);
     const num = randInt(2, den - 1);
-    const mult = randInt(4, 12);
+    const mult = randInt(4, 14);
     const total = den * mult;
     const ans = num * mult;
+    const trips = [
+      `לטיול השנתי לירושלים יצאו ${total} תלמידים. ${num}/${den} מהתלמידים בחרו במסלול עיר דוד. כמה תלמידים בחרו במסלול עיר דוד?`,
+      `בספריית בית הספר של ${person} יש ${total} ספרי הרפתקאות. ${num}/${den} מהם הושאלו השבוע. כמה ספרים הושאלו השבוע?`,
+      `במבצע חסד אספו ${total} חבילות מזון. ${num}/${den} מהחבילות כבר חולקו בבוקר. כמה חבילות חולקו בבוקר?`,
+    ];
     return {
       id: uid('m6w1'),
       topicId: 'math-word-6',
@@ -1657,21 +2003,52 @@ function genWord6(subSkill?: string): Question {
       strand: 'reasoning',
       kind: 'numeric-input',
       subSkill: 'frac-of',
-      promptHe: `לטיול השנתי לירושלים יצאו ${total} תלמידים. ${num}/${den} מהתלמידים בחרו במסלול עיר דוד. כמה תלמידים בחרו במסלול עיר דוד?`,
+      promptHe: pick(trips),
       correctAnswer: String(ans),
       hints: [
         `כדי למצוא ${num}/${den} מתוך ${total}, חלקו קודם במכנה (${total} ÷ ${den} = ${mult}).`,
         `עכשיו כפלו במונה: ${mult} × ${num}!`,
       ],
       explanationSteps: [
-        `חלק אחד (1/${den}) מתוך ${total}: ${total} ÷ ${den} = ${mult} תלמידים.`,
-        `${num} חלקים (${num}/${den}): ${mult} × ${num} = ${ans} תלמידים.`,
+        `חלק אחד (1/${den}) מתוך ${total}: ${total} ÷ ${den} = ${mult}.`,
+        `${num} חלקים (${num}/${den}): ${mult} × ${num} = ${ans}.`,
       ],
     };
   }
-  const speed = pick([50, 60, 70, 80]);
-  const hours = pick([2, 3, 4]);
+  if (mode === 'discount') {
+    const base = pick([80, 120, 160, 200, 240, 300]);
+    const pct = pick([10, 20, 25, 50]);
+    const off = (base * pct) / 100;
+    const finalPrice = base - off;
+    const item = pick(['תיק בית ספר', 'משחק קופסה', 'אופניים לילדים', 'זוג נעלי ספורט', 'שעון יד']);
+    return {
+      id: uid('m6w3'),
+      topicId: 'math-word-6',
+      subject: 'math',
+      grade: 6,
+      strand: 'reasoning',
+      kind: 'numeric-input',
+      subSkill: 'discount',
+      promptHe: `${item} בחנות עולה ${base} ₪. ${person} קנה אותו במבצע של ${pct}% הנחה. כמה שקלים שילם ${person} לאחר ההנחה?`,
+      correctAnswer: String(finalPrice),
+      hints: [
+        `שלב 1: חשבו כמה שקלים שווה ההנחה (${pct}% מתוך ${base}).`,
+        `שלב 2: חסרו את סכום ההנחה (${off} ₪) מהמחיר המקורי (${base} ₪).`,
+      ],
+      explanationSteps: [
+        `סכום ההנחה (${pct}% מ-${base}): ${base} × ${pct} ÷ 100 = ${off} ₪.`,
+        `המחיר אחרי ההנחה: ${base} - ${off} = ${finalPrice} ₪.`,
+      ],
+    };
+  }
+  const speed = pick([45, 50, 60, 65, 70, 75, 80, 90]);
+  const hours = pick([2, 3, 4, 5]);
   const dist = speed * hours;
+  const vehicles = [
+    `אוטובוס נסע ממרכז הארץ לצפון במהירות קבועה של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שעבר האוטובוס בקילומטרים?`,
+    `רכבת ישראל נסעה במהירות קבועה של ${speed} קמ״ש במשך ${hours} שעות. כמה קילומטרים עברה הרכבת?`,
+    `משפחתו של ${person} נסעה לטיול בגולן במהירות ממוצעת של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שנסעו בק״מ?`,
+  ];
   return {
     id: uid('m6w2'),
     topicId: 'math-word-6',
@@ -1680,11 +2057,11 @@ function genWord6(subSkill?: string): Question {
     strand: 'reasoning',
     kind: 'numeric-input',
     subSkill: 'speed',
-    promptHe: `אוטובוס נסע ממרכז הארץ לצפון במהירות קבועה של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שעבר האוטובוס בקילומטרים?`,
+    promptHe: pick(vehicles),
     correctAnswer: String(dist),
     hints: [
       'נוסחת תנועה: דרך = מהירות × זמן.',
-      `בכל שעה האוטובוס עובר ${speed} ק"מ, והוא נסע ${hours} שעות.`,
+      `בכל שעה עוברים ${speed} ק"מ, והנסיעה נמשכה ${hours} שעות.`,
     ],
     explanationSteps: [`דרך = מהירות × זמן = ${speed} × ${hours} = ${dist} ק"מ.`],
   };

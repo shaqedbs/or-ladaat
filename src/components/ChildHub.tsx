@@ -7,6 +7,7 @@ import {
   Compass,
   Gamepad2,
   Gift,
+  GraduationCap,
   Home,
   Languages,
   Lock,
@@ -14,6 +15,7 @@ import {
   Play,
   RefreshCw,
   ScrollText,
+  Shapes,
   Sparkles,
   Star,
   Target,
@@ -43,6 +45,7 @@ import {
 } from '../utils/hebrew';
 import { playSound, speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
+import { GuidedLessonModal } from './GuidedLessonModal';
 import { SummaryModal } from './SummaryModal';
 
 interface ChildHubProps {
@@ -97,6 +100,10 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const [section, setSection] = useState<HubSection>('journey');
   const [gradeFilter, setGradeFilter] = useState<GradeLevel | 'all'>('all');
   const [summaryTopic, setSummaryTopic] = useState<CurriculumTopic | null>(null);
+  const [lessonModal, setLessonModal] = useState<{ open: boolean; topic: CurriculumTopic | null }>({
+    open: false,
+    topic: null,
+  });
   const [riddleChoice, setRiddleChoice] = useState<number | null>(null);
 
   const isKindergarten = child.grade === 0 || child.id === 'tehila';
@@ -155,9 +162,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
       ? child.grade <= 1
         ? [0, 1, 2]
         : [2, 3, 4, 5, 6, 7]
-      : effectiveSubject === 'hebrew'
-        ? [0, 1]
-        : [3, 4, 5, 6, 7];
+      : effectiveSubject === 'geometry'
+        ? [3, 4, 5, 6]
+        : effectiveSubject === 'hebrew'
+          ? [0, 1]
+          : [3, 4, 5, 6, 7];
 
   const petEmoji = child.pet ? getPetStage(child.pet).current.emoji : '🦁';
 
@@ -726,8 +735,21 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     setGradeFilter('all');
                   }}
                 >
-                  <Calculator size={20} />
-                  <span>חשבון וגאומטריה</span>
+                  <Calculator size={19} />
+                  <span>חשבון</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveSubject === 'geometry'}
+                  className={`subject-tab ${effectiveSubject === 'geometry' ? 'active' : ''}`}
+                  onClick={() => {
+                    onChangeSubject('geometry');
+                    setGradeFilter('all');
+                  }}
+                >
+                  <Shapes size={19} />
+                  <span>גאומטריה</span>
                 </button>
                 <button
                   type="button"
@@ -739,8 +761,10 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     setGradeFilter('all');
                   }}
                 >
-                  <Languages size={20} />
-                  <span>אנגלית (English)</span>
+                  <Languages size={19} />
+                  <span>
+                    אנגלית<span className="hide-xs-inline"> (English)</span>
+                  </span>
                 </button>
               </div>
 
@@ -877,8 +901,29 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </div>
             </section>
 
-            {/* Quick Mode Action Cards */}
-            <section className="mode-cards-row">
+            {/* Quick Mode Action Cards: Learn New Material + Exam Prep + Quick Games */}
+            <section className="mode-cards-row three-cols">
+              <button
+                type="button"
+                className="mode-card learn-mode-card"
+                onClick={() => setLessonModal({ open: true, topic: null })}
+              >
+                <div className="mode-icon">
+                  <GraduationCap size={26} />
+                </div>
+                <div className="mode-body">
+                  <h3>🎓 מצב למידה חדשה — {g(child, 'למד חומר חדש!', 'למדי חומר חדש!')}</h3>
+                  <p>
+                    {g(
+                      child,
+                      'פספסת שיעור בכיתה, עוד לא למדתם או רוצה להתקדם לחומר הבא? שיעור אינטראקטיבי שלב אחר שלב + תרגול מיד אחרי!',
+                      'פספסת שיעור בכיתה, עוד לא למדתם או רוצה להתקדם לחומר הבא? שיעור אינטראקטיבי שלב אחר שלב + תרגול מיד אחרי!'
+                    )}
+                  </p>
+                </div>
+                <span className="pill-accent">חדש ✨</span>
+              </button>
+
               <button type="button" className="mode-card exam-mode-card" onClick={onOpenExamPrep}>
                 <div className="mode-icon">
                   <Target size={26} />
@@ -908,12 +953,18 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 </div>
                 <div className="mode-body">
                   <h3>
-                    {effectiveSubject === 'math' ? 'משחקוני חיזוק — לוח הכפל' : 'כרטיסיות מילים וסטודיו דיבור 🎙️'}
+                    {effectiveSubject === 'math'
+                      ? 'משחקוני חיזוק — לוח הכפל'
+                      : effectiveSubject === 'geometry'
+                        ? 'מעבדת גאומטריה מהירה 📐'
+                        : 'כרטיסיות מילים וסטודיו דיבור 🎙️'}
                   </h3>
                   <p>
                     {effectiveSubject === 'math'
                       ? 'תרגול מהנה וממוקד של לוח הכפל בלי לחץ זמן + מעקב התקדמות'
-                      : 'התאמת מילים עם הקראה איטית ותרגול הגייה במיקרופון'}
+                      : effectiveSubject === 'geometry'
+                        ? 'זיהוי זוויות, מצולעים, שטחים והיקפים במשחק מהיר עם רצף מטבעות!'
+                        : 'התאמת מילים עם הקראה איטית ותרגול הגייה במיקרופון'}
                   </p>
                 </div>
               </button>
@@ -972,13 +1023,13 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <div className="section-intro">
                   <h2>
                     {diag.status === 'completed'
-                      ? 'מפת המסע האישית שנבנתה במיוחד עבורך'
-                      : `מפת המסע המומלצת ל${gradeLabel(child.grade)}`}
+                      ? `מפת המסע האישית ב${subjectLabel(effectiveSubject)}`
+                      : `מפת המסע המומלצת ב${subjectLabel(effectiveSubject)} ל${gradeLabel(child.grade)}`}
                   </h2>
                   <p>
                     {allJourneyMastered
                       ? '🏆 כל הכבוד! סיימת את כל שלבי המסלול — נפתחו לך אתגרי אלופים והעשרה לכיתה הבאה!'
-                      : 'התקדמו שלב אחר שלב בקצב רגוע, אספו כוכבים וגלו אתגרים חדשים!'}
+                      : 'אפשר ללחוץ "🎓 שיעור והסבר" בכל נושא לפני התרגול, או לקפוץ ישר לשלב הבא!'}
                   </p>
                 </div>
 
@@ -1025,7 +1076,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           >
                             {isCompleted ? (
                               <>
-                                <CheckCircle2 size={15} /> תרגל שוב
+                                <CheckCircle2 size={15} /> {g(child, 'תרגל שוב', 'תרגלי שוב')}
                               </>
                             ) : (
                               <>
@@ -1035,10 +1086,17 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           </button>
                           <button
                             type="button"
+                            className="btn btn-accent btn-sm"
+                            onClick={() => setLessonModal({ open: true, topic })}
+                          >
+                            <GraduationCap size={15} /> שיעור והסבר
+                          </button>
+                          <button
+                            type="button"
                             className="btn btn-soft btn-sm"
                             onClick={() => setSummaryTopic(topic)}
                           >
-                            <BookOpen size={15} /> דף סיכום
+                            <BookOpen size={15} /> סיכום
                           </button>
                         </div>
                       </div>
@@ -1112,10 +1170,17 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           </button>
                           <button
                             type="button"
+                            className="btn btn-accent btn-sm"
+                            onClick={() => setLessonModal({ open: true, topic })}
+                          >
+                            <GraduationCap size={15} /> שיעור והסבר
+                          </button>
+                          <button
+                            type="button"
                             className="btn btn-soft btn-sm"
                             onClick={() => setSummaryTopic(topic)}
                           >
-                            <BookOpen size={15} /> דף סיכום
+                            <BookOpen size={15} /> סיכום
                           </button>
                         </div>
                       </div>
@@ -1137,6 +1202,24 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             const tid = summaryTopic.id;
             setSummaryTopic(null);
             onStartFreeTopic(tid);
+          }}
+        />
+      )}
+
+      {lessonModal.open && (
+        <GuidedLessonModal
+          child={child}
+          initialSubject={lessonModal.topic?.subject || effectiveSubject}
+          initialTopic={lessonModal.topic}
+          englishAccent={englishAccent}
+          soundEnabled={soundEnabled}
+          onClose={() => setLessonModal({ open: false, topic: null })}
+          onStartTopicPractice={(topic) => {
+            setLessonModal({ open: false, topic: null });
+            if (topic.subject !== effectiveSubject) {
+              onChangeSubject(topic.subject);
+            }
+            onStartFreeTopic(topic.id);
           }}
         />
       )}

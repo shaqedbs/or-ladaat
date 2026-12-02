@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Home, Mic, MicOff, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { ENGLISH_VOCAB_LIST } from '../data/englishBank';
 import { HEBREW_LETTERS, HEBREW_WORD_BANK, TRACING_SPECIAL_WORDS } from '../data/hebrewBank';
-import type { ChildProfile, Subject } from '../types';
-import { g } from '../utils/hebrew';
+import { generateQuestionForTopic } from '../engine/diagnostic';
+import type { ChildProfile, Question, Subject } from '../types';
+import { getQuestionFingerprint } from '../utils/antiRepeat';
+import { g, resolveGenderedHebrew } from '../utils/hebrew';
 import {
   compareSpokenEnglish,
   isSpeechRecognitionSupported,
@@ -13,7 +15,9 @@ import {
   speakHebrew,
   stopSpeaking,
 } from '../utils/sound';
+import { BidiMathText } from './BidiMathText';
 import { LetterTracingPad } from './LetterTracingPad';
+import { MathDiagram } from './MathDiagram';
 import { StopSpeechButton } from './StopSpeechControl';
 
 interface QuickGamesProps {
@@ -79,7 +83,9 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
               ? 'לוּחַ כְּתִיבָה וּמִשְׂחֲקֵי קְרִיאָה שֶׁל תְּהִילָּה'
               : subject === 'math'
                 ? g(child, 'אלוף לוח הכפל — אימון רגוע', 'אלופת לוח הכפל — אימון רגוע')
-                : 'כרטיסיות אנגלית וסטודיו דיבור'}
+                : subject === 'geometry'
+                  ? 'מעבדת גאומטריה מהירה 📐'
+                  : 'כרטיסיות אנגלית וסטודיו דיבור'}
           </h1>
         </div>
         <span className="stat-chip coin-chip">🪙 {child.coins}</span>
@@ -99,6 +105,12 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
             child={child}
             soundEnabled={soundEnabled}
             onRecord={onRecordMultiplication}
+            onReward={onRewardCoins}
+          />
+        ) : subject === 'geometry' ? (
+          <GeometryLabGame
+            child={child}
+            soundEnabled={soundEnabled}
             onReward={onRewardCoins}
           />
         ) : (
@@ -893,6 +905,201 @@ const EnglishMiniGames: React.FC<{
           </button>
         </section>
       )}
+    </div>
+  );
+};
+
+/* =========================================================================
+   GEOMETRY LAB QUICK GAME: RAPID-FIRE ANGLES, POLYGONS, AREAS & VOLUMES
+   ========================================================================= */
+const GeometryLabGame: React.FC<{
+  child: ChildProfile;
+  soundEnabled: boolean;
+  onReward: (coins: number, badgeId?: string) => void;
+}> = ({ child, soundEnabled, onReward }) => {
+  const topicPool = useMemo(() => {
+    if (child.grade <= 4) {
+      return ['geo-shapes-3', 'geo-angles-4', 'geo-rect-area-4'];
+    }
+    if (child.grade === 5) {
+      return ['geo-angles-4', 'geo-rect-area-4', 'geo-triangles-5', 'geo-quads-5', 'geo-units-5'];
+    }
+    return ['geo-triangles-5', 'geo-quads-5', 'geo-units-5', 'geo-circle-6', 'geo-solids-6'];
+  }, [child.grade]);
+
+  const [selectedTopic, setSelectedTopic] = useState<string>('all');
+  const seenRef = useRef<Set<string>>(new Set());
+
+  const makeQuestion = (topicFilter: string, seen?: Set<string>): Question => {
+    const tid =
+      topicFilter === 'all'
+        ? topicPool[Math.floor(Math.random() * topicPool.length)]
+        : topicFilter;
+    return generateQuestionForTopic(tid, child.grade, undefined, seen);
+  };
+
+  const [question, setQuestion] = useState<Question>(() => makeQuestion('all'));
+  const [typed, setTyped] = useState('');
+  const [streak, setStreak] = useState(0);
+  const [solved, setSolved] = useState(0);
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  useEffect(() => {
+    seenRef.current.add(getQuestionFingerprint(question));
+  }, [question]);
+
+  const loadNext = (filterOverride?: string) => {
+    const f = filterOverride ?? selectedTopic;
+    const nextQ = makeQuestion(f, seenRef.current);
+    seenRef.current.add(getQuestionFingerprint(nextQ));
+    setQuestion(nextQ);
+    setTyped('');
+    setFeedback(null);
+  };
+
+  const submitAnswer = (raw: string) => {
+    if (feedback) return;
+    const norm = (s: string) => s.trim().toLowerCase().replace(/,/g, '');
+    const valid = [question.correctAnswer, ...(question.acceptedAnswers || [])].map(norm);
+    const numU = Number(norm(raw));
+    const numC = Number(norm(question.correctAnswer));
+    const isOk =
+      valid.includes(norm(raw)) ||
+      (norm(raw) !== '' && !Number.isNaN(numU) && !Number.isNaN(numC) && Math.abs(numU - numC) < 1e-6);
+
+    if (isOk) {
+      playSound('correct', soundEnabled);
+      const nextStreak = streak + 1;
+      setStreak(nextStreak);
+      setSolved((s) => s + 1);
+      if (nextStreak % 3 === 0) {
+        onReward(15);
+        setFeedback({
+          ok: true,
+          msg: `🏆 רצף של ${nextStreak} בגאומטריה! זכית ב-+15 🪙 מטבעות בונוס!`,
+        });
+      } else {
+        setFeedback({
+          ok: true,
+          msg: g(child, 'בול פגיעה! תשובה מדויקת! ⭐', 'בול פגיעה! תשובה מדויקת! ⭐'),
+        });
+      }
+    } else {
+      playSound('gentle-try', soundEnabled);
+      setStreak(0);
+      setFeedback({
+        ok: false,
+        msg: `כמעט! התשובה הנכונה היא ${question.correctAnswer}. ${question.explanationSteps[0] || ''}`,
+      });
+    }
+  };
+
+  const TOPIC_LABELS: Record<string, string> = {
+    all: '🎲 מיקס כל הגאומטריה',
+    'geo-shapes-3': '🔷 מצולעים וסימטריה',
+    'geo-angles-4': '📐 זוויות',
+    'geo-rect-area-4': '📏 מלבן וריבוע',
+    'geo-triangles-5': '🔺 משולשים',
+    'geo-quads-5': '🔶 מרובעים',
+    'geo-units-5': '⚖️ יחידות מידה',
+    'geo-circle-6': '⭕ מעגל ועיגול',
+    'geo-solids-6': '📦 נפח תיבה וקובייה',
+  };
+
+  return (
+    <div className="games-stack">
+      <section className="card-panel">
+        <div className="section-intro-row">
+          <div>
+            <h2>📐 מעבדת הגאומטריה המהירה</h2>
+            <p className="muted-note">כל 3 תשובות נכונות ברצף מעניקות 15 מטבעות בונוס!</p>
+          </div>
+          <div className="chip-row">
+            <span className="stat-chip">🔥 רצף: <strong>{streak}</strong></span>
+            <span className="stat-chip">✅ נפתרו: <strong>{solved}</strong></span>
+          </div>
+        </div>
+
+        <div className="chip-row" style={{ marginTop: 12 }}>
+          {['all', ...topicPool].map((tid) => (
+            <button
+              key={tid}
+              type="button"
+              className={`filter-pill ${selectedTopic === tid ? 'active' : ''}`}
+              onClick={() => {
+                setSelectedTopic(tid);
+                loadNext(tid);
+              }}
+            >
+              {TOPIC_LABELS[tid] || tid}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card-panel">
+        <h3 style={{ marginTop: 0 }}>
+          <BidiMathText text={resolveGenderedHebrew(question.promptHe, child)} separateEquations={false} />
+        </h3>
+        {question.stimulus && (
+          <div className="question-stimulus" dir={question.stimulusDir || 'ltr'}>
+            {question.stimulusDir === 'rtl' ? (
+              <BidiMathText text={resolveGenderedHebrew(question.stimulus, child)} />
+            ) : (
+              question.stimulus
+            )}
+          </div>
+        )}
+        {question.diagram && <MathDiagram diagram={question.diagram} />}
+
+        {!feedback ? (
+          question.options && question.options.length > 0 ? (
+            <div className="options-grid" style={{ marginTop: 14 }}>
+              {question.options.map((opt, idx) => (
+                <button
+                  key={`${opt}-${idx}`}
+                  type="button"
+                  className="option-btn"
+                  onClick={() => submitAnswer(opt)}
+                >
+                  <span className="opt-letter">{['א', 'ב', 'ג', 'ד'][idx] || idx + 1}</span>
+                  <span className="opt-text" dir="auto">{opt}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="typed-answer-box" style={{ marginTop: 14 }}>
+              <input
+                type="text"
+                inputMode="decimal"
+                dir="ltr"
+                className="big-answer-input"
+                placeholder="הקלידו את התשובה..."
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && typed.trim() && submitAnswer(typed)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!typed.trim()}
+                onClick={() => submitAnswer(typed)}
+              >
+                <Check size={17} /> בדוק תשובה
+              </button>
+            </div>
+          )
+        ) : (
+          <div className={`feedback-panel ${feedback.ok ? 'is-ok' : 'is-learn'}`} style={{ marginTop: 14 }}>
+            <p style={{ margin: '0 0 10px', fontWeight: 700 }}>
+              <BidiMathText text={feedback.msg} />
+            </p>
+            <button type="button" className="btn btn-primary" onClick={() => loadNext()}>
+              לשאלת הגאומטריה הבאה ←
+            </button>
+          </div>
+        )}
+      </section>
     </div>
   );
 };

@@ -1,6 +1,6 @@
 export type ChildId = 'eliav' | 'hodaya' | 'tehila';
 export type Gender = 'male' | 'female';
-export type Subject = 'math' | 'english' | 'hebrew';
+export type Subject = 'math' | 'geometry' | 'english' | 'hebrew';
 export type GradeLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type ThemeId =
@@ -319,10 +319,59 @@ export interface AppSettings {
   updatedAt: number;
 }
 
+export type FeedbackCategory = 'bug' | 'question-unclear' | 'audio-mic' | 'idea';
+export type FeedbackStatus = 'new' | 'reviewed' | 'resolved';
+
+export interface QuestionReportSnapshot {
+  questionId: string;
+  topicId: string;
+  subject?: Subject;
+  grade?: GradeLevel;
+  promptHe: string;
+  stimulus?: string;
+  options?: string[];
+  correctAnswer: string;
+  kind?: QuestionKind;
+}
+
+export interface ScreenReportContext {
+  screenId: string;
+  screenLabel: string;
+  childId?: ChildId | null;
+  childName?: string;
+  childGrade?: GradeLevel;
+  subject?: Subject;
+  topicId?: string;
+  topicTitle?: string;
+  questionSnapshot?: QuestionReportSnapshot;
+}
+
+export interface UserFeedbackReport {
+  id: string;
+  childId: ChildId | 'parent' | 'guest';
+  childName: string;
+  childGrade?: GradeLevel;
+  screenId: string;
+  screenLabel: string;
+  subject?: Subject;
+  topicId?: string;
+  topicTitle?: string;
+  questionSnapshot?: QuestionReportSnapshot;
+  category: FeedbackCategory;
+  message: string;
+  appVersion: string;
+  platform: string;
+  viewport: string;
+  createdAt: number;
+  updatedAt: number;
+  status: FeedbackStatus;
+}
+
 export interface AppState {
   version: number;
   profiles: Record<ChildId, ChildProfile>;
   exams: Record<string, ExamPlan>;
+  feedbackReports?: UserFeedbackReport[];
   settings: AppSettings;
 }
 
