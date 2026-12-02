@@ -41,13 +41,22 @@ jobs:
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          mkdir -p "$HOME/.android"
-          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Restored permanent Android keystore successfully."
+          KS_FILE="$RUNNER_TEMP/or-ladaat-permanent.keystore"
+          if [ -z "$ANDROID_KEYSTORE_B64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_B64 secret is missing!"
+            exit 1
           fi
+          printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$KS_FILE"
+          keytool -list -keystore "$KS_FILE" -storepass android | grep -i "A9:33:E3:FD"
+          echo "ORLADAAT_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+          echo "Restored and verified permanent Android keystore ($KS_FILE)."
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk OrLaDaat-Android.apk
+      - name: Verify APK is signed with permanent unified certificate
+        run: |
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs OrLaDaat-Android.apk | tee /tmp/apk-cert.txt
+          grep -qi "a933e3fd7a2a4a3da4a85dcd723aaedd490f519defcf4ae0b212b0f32d61cee4" /tmp/apk-cert.txt
       - uses: actions/upload-artifact@v4
         with:
           name: or-ladaat-android-apk
