@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -15,6 +15,7 @@ import { getTopicsBySubject } from '../data/curriculum';
 import { generateQuestionForTopic } from '../engine/diagnostic';
 import { getAlternativeExplanations, getLessonStoryIntro } from '../engine/teacherExplainer';
 import type { ChildProfile, CurriculumTopic, Question, Subject } from '../types';
+import { registerBackHandler } from '../utils/backNavigation';
 import { g, gradeLabel, resolveGenderedHebrew, subjectEmoji, subjectLabel } from '../utils/hebrew';
 import { playSound, speakEnglish, speakHebrew, stopSpeaking } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
@@ -95,6 +96,19 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     stopSpeaking();
     onClose();
   };
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (!initialTopic && activeTopic) {
+        stopSpeaking();
+        setActiveTopic(null);
+        return true;
+      }
+      stopSpeaking();
+      onClose();
+      return true;
+    });
+  }, [initialTopic, activeTopic, onClose]);
 
   const checkWarmupAnswer = (rawAns: string) => {
     if (!warmupQ) return;

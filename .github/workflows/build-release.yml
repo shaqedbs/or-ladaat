@@ -69,27 +69,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create or update GitHub Release v2.4.1
+      - name: Create or update GitHub Release v2.4.2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s\n' \
-            'גרסה 2.4.1 של **אור לדעת** — התאמה מושלמת לכל גודל מסך (נייד, טאבלט ומחשב Windows) ותיקון שולי מערכת ב-Android 15!' \
+            'גרסה 2.4.2 של **אור לדעת** — ניווט חכם בכפתור "חזור" בנייד + חלון אישור לפני יציאה מהאפליקציה!' \
             '' \
-            '- 📱 **תיקון מלא של שולי מערכת ב-Android 15 (`WindowInsetsCompat`)**: המסך מתיישר בדיוק מתחת לשורת הסטטוס ומעל כפתורי הניווט (בית/חזור) בכל טלפון וטאבלט — אפס חפיפה!' \
-            '- 🛠️ **מיקום חדש ונקי לכפתור "דווח שגיאה / הצעה"**: עבר לסרגל כלים עליון קבוע ונוח ללחיצה בכל מסך — לעולם לא עולה על כפתורים או טקסט ולא נחסם מתחת לכפתורי הנייד!' \
-            '- 📐 **תיקון גלישת שדות וקלטים בניידים צרים (`320px–390px`)**: כל שדות הסנכרון, הבחירה, הטפסים והכרטיסיות (כולל סנכרון ענן והזנת קוד משפחה) מתאימים את עצמם ל-100% מרוחב המסך בלי לצאת מהמסגרת.' \
-            '- ✅ **בדיקה מקיפה על 6 גדלי מסך** (`320px`, `360px`, `390px`, `768px`, `1180px`, `1366px`) על כל המסכים, כל 3 הילדים וכל לשוניות ההורים.' \
-            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`)** — מתעדכן חלק על גבי `v2.4.0` בלחיצת **עדכן (Update)**!' \
+            '- ⬅️ **כפתור "חזור" (ומחוות החלקה אחורה) ב-Android ובדפדפן הנייד**: מעכשיו לחיצה על חזור בנייד סוגרת קודם חלונות פתוחים (שיעור מודרך / דף סיכום / דיווח / לוח טיוטה מלא), ואחר כך מחזירה מסך אחר מסך (`תרגול ← מבחנים/מסך הבית ← בחירת ילד`) במקום לסגור את האפליקציה!' \
+            '- 👋 **חלון אישור "לצאת מאור לדעת?" לפני יציאה**: כשלוחצים "חזור" במסך הפתיחה, האפליקציה שואלת בבירור אם **להישאר באפליקציה** או **לצאת ממנה** — כדי שלחיצה מקרית לעולם לא תסגור את האפליקציה בטעות!' \
+            '- 📱 **כולל את כל תיקוני v2.4.1**: שולי מערכת ב-Android 15 (`WindowInsetsCompat`), סרגל עליון נקי לכפתור הדיווח והתאמה מלאה לכל גודל מסך (`320px–4K`).' \
+            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`)** — מתעדכן חלק על גבי `v2.4.0` / `v2.4.1` בלחיצת **עדכן (Update)**!' \
             > release-notes.md
-          if gh release view v2.4.1 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v2.4.1 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          if gh release view v2.4.2 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v2.4.2 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
           else
-            gh release create v2.4.1 \
+            gh release create v2.4.2 \
               -R "${{ github.repository }}" \
               --target main \
               artifacts/or-ladaat-windows-exe/*.exe \
               artifacts/or-ladaat-android-apk/*.apk \
-              --title "אור לדעת v2.4.1 — התאמה מושלמת לכל מסך (נייד/טאבלט/מחשב), תיקון כפתור דיווח ושולי Android 15!" \
+              --title "אור לדעת v2.4.2 — ניווט חכם בכפתור חזור בנייד + אישור לפני יציאה!" \
               --notes-file release-notes.md
           fi

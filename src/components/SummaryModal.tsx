@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BookOpen, Lightbulb, Volume2, X } from 'lucide-react';
 import type { CurriculumTopic } from '../types';
+import { registerBackHandler } from '../utils/backNavigation';
 import { speakEnglish, stopSpeaking } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -22,6 +23,14 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
     stopSpeaking();
     onClose();
   };
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      stopSpeaking();
+      onClose();
+      return true;
+    });
+  }, [onClose]);
 
   const isMathLike = topic.subject === 'math' || topic.subject === 'geometry';
 

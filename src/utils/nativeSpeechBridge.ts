@@ -45,6 +45,7 @@ export interface OrLaDaatSpeechPluginInterface {
     confidence?: number;
   }>;
   stopListening: () => Promise<void>;
+  exitApp?: () => Promise<void>;
   addListener: (
     eventName: string,
     listenerFunc: (data: Record<string, unknown>) => void

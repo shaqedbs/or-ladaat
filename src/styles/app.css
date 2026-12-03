@@ -6865,8 +6865,83 @@ select.text-input {
   }
 }
 
+/* ============================================================================
+   v2.4.2 — Friendly Exit Confirmation Modal (Android & Mobile Back Guard)
+   ============================================================================ */
+.exit-confirm-backdrop {
+  z-index: 1200;
+}
 
+.exit-confirm-modal {
+  max-width: 430px;
+  width: 100%;
+  text-align: center;
+  padding: 28px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
 
+.exit-confirm-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #fff5dc, #e4f3ff);
+  border: 2px solid #d5e6f5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  margin-bottom: 4px;
+  box-shadow: 0 6px 18px rgba(20, 83, 116, 0.12);
+}
 
+.exit-confirm-modal h2 {
+  font-size: 1.42rem;
+  color: var(--ink);
+  margin: 0;
+}
 
+.exit-confirm-text {
+  font-size: 1.04rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 2px 0 0;
+  line-height: 1.5;
+}
 
+.exit-confirm-sub {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+
+.exit-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.exit-stay-btn,
+.exit-leave-btn {
+  width: 100%;
+  min-height: 50px;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.btn-danger-soft {
+  background: #fff1f2;
+  color: #b91c1c;
+  border: 1.5px solid #fecdd3;
+}
+
+.btn-danger-soft:hover {
+  background: #ffe4e6;
+  border-color: #fda4af;
+}

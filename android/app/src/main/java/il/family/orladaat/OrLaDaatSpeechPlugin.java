@@ -988,6 +988,22 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        stopActiveSpeechInternal();
+        call.resolve();
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.finishAffinity();
+                } catch (Exception ignored) {
+                    activity.finish();
+                }
+            });
+        }
+    }
+
     private void cleanupRecognizer() {
         if (recognizer != null) {
             try {

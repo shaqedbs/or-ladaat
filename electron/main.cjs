@@ -236,6 +236,9 @@ function createWindow() {
 app.whenReady().then(() => {
   ipcMain.handle('orladaat:recognize-wav', (_ev, payload) => recognizeWavWindowsSapi(payload || {}));
   ipcMain.handle('orladaat:fetch-model-cached', (_ev, url) => fetchModelCached(url));
+  ipcMain.handle('orladaat:exit-app', () => {
+    app.quit();
+  });
 
   createWindow();
 

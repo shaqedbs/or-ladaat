@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -54,6 +55,28 @@ public class MainActivity extends BridgeActivity {
             });
             ViewCompat.requestApplyInsets(contentRoot);
         }
+
+        // Intercept Android system Back button & swipe-back gesture (Android 7-16 / predictive back).
+        // Delegates to React so Back closes modals, navigates to the previous screen, and on the
+        // Welcome screen opens an "Are you sure you want to exit?" confirmation dialog!
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = (bridge != null) ? bridge.getWebView() : null;
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                        "(function(){ try { return typeof window.__orLaDaatHandleBack === 'function' ? !!window.__orLaDaatHandleBack() : false; } catch(e) { return false; } })();",
+                        result -> {
+                            if (!"true".equals(result)) {
+                                finish();
+                            }
+                        }
+                    );
+                } else {
+                    finish();
+                }
+            }
+        });
 
         // Allow programmatic audio playback (e.g., Tehila greetings & auto-readouts) inside WebView
         if (this.bridge != null && this.bridge.getWebView() != null) {

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bug, CheckCircle2, Send, X } from 'lucide-react';
 import type { FeedbackCategory, ScreenReportContext, UserFeedbackReport } from '../types';
+import { registerBackHandler } from '../utils/backNavigation';
 import { g } from '../utils/hebrew';
 
 interface FeedbackReportModalProps {
@@ -32,7 +33,7 @@ function detectPlatformLabel(): string {
 }
 
 /**
- * Persistent subtle floating button visible on EVERY screen of Or LaDaat!
+ * Persistent subtle utility bar visible on EVERY screen of Or LaDaat!
  * Automatically captures exact screen name, child profile, subject/topic, AND the exact
  * active question on screen, then delivers the report directly to Parent Zone (and Cloud Sync!).
  */
@@ -45,6 +46,14 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
   const [category, setCategory] = useState<FeedbackCategory>('bug');
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    return registerBackHandler(() => {
+      setOpen(false);
+      return true;
+    });
+  }, [open]);
 
   const isMale = context.childId === 'eliav';
   const childLabel = context.childName || 'משתמש';

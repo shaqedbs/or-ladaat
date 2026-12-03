@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChildHub } from './components/ChildHub';
 import { ExamPrepView } from './components/ExamPrepView';
+import { ExitConfirmModal } from './components/ExitConfirmModal';
 import { FloatingFeedbackReportControl } from './components/FeedbackReportModal';
 import { ParentZone } from './components/ParentZone';
 import { PracticeArena, type ArenaMode } from './components/PracticeArena';
@@ -29,11 +30,16 @@ import type {
   SyncStatus,
   UserFeedbackReport,
 } from './types';
+import {
+  installGlobalBackNavigation,
+  registerBackHandler,
+  requestAppExit,
+} from './utils/backNavigation';
 import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '2.4.1';
+const APP_VERSION = '2.4.2';
 
 type Screen =
   | { name: 'welcome' }
@@ -70,6 +76,7 @@ export const App: React.FC = () => {
   const [activeSubject, setActiveSubject] = useState<Subject>('math');
   const [screen, setScreen] = useState<Screen>({ name: 'welcome' });
   const [activeQuestionSnap, setActiveQuestionSnap] = useState<QuestionReportSnapshot | undefined>(undefined);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     state.settings.sync.provider === 'none' ? 'unconfigured' : 'idle'
@@ -78,10 +85,14 @@ export const App: React.FC = () => {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const stateRef = useRef(state);
+  const screenRef = useRef(screen);
   const syncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
 
   // Apply personalized child theme (or default welcome theme)
   useEffect(() => {
@@ -205,6 +216,41 @@ export const App: React.FC = () => {
     setActiveQuestionSnap(undefined);
     setActiveChildId(null);
     setScreen({ name: 'welcome' });
+  }, []);
+
+  // Global Back navigation (Android hardware/gesture Back + mobile PWA Back):
+  // Walks back screen-by-screen and asks confirmation on the root Welcome screen!
+  useEffect(() => {
+    const uninstallGlobal = installGlobalBackNavigation();
+    const unregisterBase = registerBackHandler(() => {
+      const cur = screenRef.current;
+      stopSpeaking();
+      setActiveQuestionSnap(undefined);
+      if (cur.name === 'arena') {
+        setScreen(cur.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' });
+        return true;
+      }
+      if (cur.name === 'exam' || cur.name === 'games' || cur.name === 'world') {
+        setScreen({ name: 'hub' });
+        return true;
+      }
+      if (cur.name === 'parent') {
+        setScreen(cur.returnTo === 'welcome' ? { name: 'welcome' } : { name: 'hub' });
+        return true;
+      }
+      if (cur.name === 'hub') {
+        setActiveChildId(null);
+        setScreen({ name: 'welcome' });
+        return true;
+      }
+      // Root screen ('welcome'): NEVER close abruptly — ask the user first!
+      setShowExitConfirm(true);
+      return true;
+    });
+    return () => {
+      unregisterBase();
+      uninstallGlobal();
+    };
   }, []);
 
   const handleSubmitFeedbackReport = useCallback(
@@ -912,6 +958,15 @@ export const App: React.FC = () => {
       />
       <div className="app-screen-body">{renderScreen()}</div>
       <FloatingStopSpeechBar />
+      {showExitConfirm && (
+        <ExitConfirmModal
+          onStay={() => setShowExitConfirm(false)}
+          onConfirmExit={() => {
+            setShowExitConfirm(false);
+            void requestAppExit();
+          }}
+        />
+      )}
     </div>
   );
 };

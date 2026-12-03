@@ -13,6 +13,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { registerBackHandler } from '../utils/backNavigation';
 
 interface ScratchpadProps {
   onClose: () => void;
@@ -290,14 +291,21 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     redrawCanvas(null);
   }, [strokes, redrawCanvas]);
 
-  // Close fullscreen on Escape
+  // Close fullscreen on Escape or mobile Back button
   useEffect(() => {
     if (!expanded) return;
+    const unregisterBack = registerBackHandler(() => {
+      setExpanded(false);
+      return true;
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setExpanded(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      unregisterBack();
+      window.removeEventListener('keydown', onKey);
+    };
   }, [expanded]);
 
   const getPoint = (e: React.PointerEvent<HTMLCanvasElement>): StrokePoint => {
