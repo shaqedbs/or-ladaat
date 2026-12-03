@@ -1846,7 +1846,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
             <form className="card-panel" onSubmit={handleSaveSync}>
               <h2>☁️ סנכרון אוטומטי בענן בין מחשב Windows לנייד Android</h2>
               <p className="muted-note">
-                חיבור חד-פעמי לענן חינמי (Firebase או Supabase) שומר את כל ההתקדמות של אליאב והודיה אוטומטית — גם אם הם לומדים בו-זמנית משני מכשירים שונים!
+                חיבור חד-פעמי לענן חינמי (Firebase או Supabase) שומר את כל ההתקדמות של אליאב, הודיה ותהילה אוטומטית — גם אם הם לומדים בו-זמנית ממכשירים שונים!
               </p>
 
               <div className="form-grid-2">
@@ -1858,7 +1858,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     onChange={(e) => setProvider(e.target.value as CloudProvider)}
                   >
                     <option value="none">ללא ענן (שמירה מקומית בלבד)</option>
-                    <option value="firebase-rtdb">Firebase Realtime Database (הכי פשוט — כתובת אחת!)</option>
+                    <option value="firebase-rtdb">Firebase Realtime Database (מומלץ וחינמי)</option>
                     <option value="supabase">Supabase (חינמי וקבוע)</option>
                   </select>
                 </label>
@@ -2003,14 +2003,17 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               )}
 
               <div className="pairing-paste-row">
-                <input
-                  type="text"
-                  dir="ltr"
-                  className="text-input"
-                  placeholder="הדביקו כאן קוד צימוד ממכשיר אחר (ORLADAAT:...)"
-                  value={pairingInput}
-                  onChange={(e) => setPairingInput(e.target.value)}
-                />
+                <label className="field-label" style={{ flex: '1 1 200px' }}>
+                  הדביקו כאן קוד צימוד ממכשיר אחר:
+                  <input
+                    type="text"
+                    dir="ltr"
+                    className="text-input"
+                    placeholder="ORLADAAT:..."
+                    value={pairingInput}
+                    onChange={(e) => setPairingInput(e.target.value)}
+                  />
+                </label>
                 <button type="button" className="btn btn-primary btn-sm" onClick={handleApplyPairing} disabled={!pairingInput.trim()}>
                   חבר מכשיר
                 </button>

@@ -20,9 +20,12 @@ function detectPlatformLabel(): string {
   if (typeof window === 'undefined') return 'Web';
   const w = window as unknown as {
     orLaDaatDesktop?: { isElectron?: boolean };
+    Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
     androidBridge?: unknown;
   };
-  if (w.androidBridge) return 'Android (APK)';
+  if (w.androidBridge || (w.Capacitor?.isNativePlatform?.() && w.Capacitor?.getPlatform?.() === 'android')) {
+    return 'Android (APK)';
+  }
   if (w.orLaDaatDesktop?.isElectron) return 'Windows Desktop (.exe)';
   if (/android/i.test(navigator.userAgent)) return 'Android Browser';
   return 'Web Browser';
@@ -84,18 +87,24 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
 
   return (
     <>
-      <button
-        type="button"
-        className="floating-report-btn"
-        onClick={() => {
-          setSent(false);
-          setOpen(true);
-        }}
-        title="דווח על תקלה או הצע שיפור במסך הזה (מגיע להורים!)"
-      >
-        <Bug size={15} />
-        <span>דווח שגיאה / הצעה</span>
-      </button>
+      <div className="app-utility-bar" role="region" aria-label="סרגל כלים ודיווח">
+        <span className="app-utility-brand">
+          🌟 אור לדעת <small dir="ltr">v{appVersion}</small>
+          <span className="app-utility-screen-tag">· {context.screenLabel}</span>
+        </span>
+        <button
+          type="button"
+          className="app-report-btn"
+          onClick={() => {
+            setSent(false);
+            setOpen(true);
+          }}
+          title="דווח על תקלה או הצע שיפור במסך הזה (מגיע להורים!)"
+        >
+          <Bug size={15} />
+          <span>דווח שגיאה / הצעה</span>
+        </button>
+      </div>
 
       {open && (
         <div className="modal-backdrop" onClick={() => setOpen(false)}>

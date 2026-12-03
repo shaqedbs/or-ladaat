@@ -33,7 +33,7 @@ import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.4.1';
 
 type Screen =
   | { name: 'welcome' }
@@ -475,11 +475,11 @@ export const App: React.FC = () => {
       childName: activeChild?.name,
       childGrade: activeChild?.grade,
     };
-    if (screen.name === 'welcome' || !activeChild) {
-      return { ...base, screenId: 'welcome', screenLabel: 'מסך פתיחה (בחירת ילד)' };
-    }
     if (screen.name === 'parent') {
       return { ...base, screenId: 'parent', screenLabel: 'אזור הורים' };
+    }
+    if (screen.name === 'welcome' || !activeChild) {
+      return { ...base, screenId: 'welcome', screenLabel: 'מסך פתיחה (בחירת ילד)' };
     }
     if (screen.name === 'world') {
       return { ...base, screenId: 'world', screenLabel: 'העולם האישי והחנות' };
@@ -904,15 +904,15 @@ export const App: React.FC = () => {
   };
 
   return (
-    <>
-      {renderScreen()}
-      <FloatingStopSpeechBar />
+    <div className="app-shell">
       <FloatingFeedbackReportControl
         context={reportContext}
         appVersion={APP_VERSION}
         onSubmitReport={handleSubmitFeedbackReport}
       />
-    </>
+      <div className="app-screen-body">{renderScreen()}</div>
+      <FloatingStopSpeechBar />
+    </div>
   );
 };
 
