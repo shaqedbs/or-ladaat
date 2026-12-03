@@ -39,7 +39,7 @@ import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '2.4.2';
+const APP_VERSION = '3.0.0';
 
 type Screen =
   | { name: 'welcome' }
@@ -74,6 +74,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => loadLocalState());
   const [activeChildId, setActiveChildId] = useState<ChildId | null>(null);
   const [activeSubject, setActiveSubject] = useState<Subject>('math');
+  const [hubSubjectChosen, setHubSubjectChosen] = useState<boolean>(false);
   const [screen, setScreen] = useState<Screen>({ name: 'welcome' });
   const [activeQuestionSnap, setActiveQuestionSnap] = useState<QuestionReportSnapshot | undefined>(undefined);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
@@ -86,6 +87,8 @@ export const App: React.FC = () => {
 
   const stateRef = useRef(state);
   const screenRef = useRef(screen);
+  const activeChildIdRef = useRef(activeChildId);
+  const hubSubjectChosenRef = useRef(hubSubjectChosen);
   const syncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     stateRef.current = state;
@@ -93,6 +96,17 @@ export const App: React.FC = () => {
   useEffect(() => {
     screenRef.current = screen;
   }, [screen]);
+  useEffect(() => {
+    activeChildIdRef.current = activeChildId;
+  }, [activeChildId]);
+  useEffect(() => {
+    hubSubjectChosenRef.current = hubSubjectChosen;
+  }, [hubSubjectChosen]);
+
+  // Always start newly opened screens cleanly at top so nothing sits scrolled under the sticky utility bar
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screen, activeChildId, activeSubject, hubSubjectChosen]);
 
   // Apply personalized child theme (or default welcome theme)
   useEffect(() => {
@@ -100,19 +114,25 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [activeChildId, state.profiles]);
 
-  // Apply configurable English & Hebrew speech rates & voices globally
+  // Apply configurable English & Hebrew speech rates, 6 voice profiles & optional external TTS globally
   useEffect(() => {
     configureSpeechSettings({
       englishRate: state.settings.englishSpeechRate ?? 0.74,
       hebrewRate: state.settings.hebrewSpeechRate ?? 0.78,
       englishVoiceName: state.settings.englishVoiceName ?? '',
       hebrewVoiceName: state.settings.hebrewVoiceName ?? '',
+      voiceProfile: state.settings.voiceProfile ?? 'female-warm',
+      externalTtsProvider: state.settings.externalTtsProvider ?? 'builtin',
+      externalTtsApiKey: state.settings.externalTtsApiKey ?? '',
     });
   }, [
     state.settings.englishSpeechRate,
     state.settings.hebrewSpeechRate,
     state.settings.englishVoiceName,
     state.settings.hebrewVoiceName,
+    state.settings.voiceProfile,
+    state.settings.externalTtsProvider,
+    state.settings.externalTtsApiKey,
   ]);
 
   // Capture PWA install prompt
@@ -214,12 +234,13 @@ export const App: React.FC = () => {
   const goHomeSwitchChild = useCallback(() => {
     stopSpeaking();
     setActiveQuestionSnap(undefined);
+    setHubSubjectChosen(false);
     setActiveChildId(null);
     setScreen({ name: 'welcome' });
   }, []);
 
   // Global Back navigation (Android hardware/gesture Back + mobile PWA Back):
-  // Walks back screen-by-screen and asks confirmation on the root Welcome screen!
+  // Walks back screen-by-screen: Arena/World/Exam -> Subject Workspace -> Subject Chooser -> Welcome -> Exit Confirm!
   useEffect(() => {
     const uninstallGlobal = installGlobalBackNavigation();
     const unregisterBase = registerBackHandler(() => {
@@ -239,6 +260,11 @@ export const App: React.FC = () => {
         return true;
       }
       if (cur.name === 'hub') {
+        if (hubSubjectChosenRef.current && activeChildIdRef.current !== 'tehila') {
+          setHubSubjectChosen(false);
+          return true;
+        }
+        setHubSubjectChosen(false);
         setActiveChildId(null);
         setScreen({ name: 'welcome' });
         return true;
@@ -429,6 +455,7 @@ export const App: React.FC = () => {
         todayExercises: nextTodayEx,
         todayMinutes: nextTodayMin,
         pet: nextPet,
+        savedPractice: null,
         dailyChallengeDoneDate:
           summary.modeType === 'daily-challenge' ? today : child.dailyChallengeDoneDate || null,
         badges: Array.from(badges),
@@ -570,13 +597,20 @@ export const App: React.FC = () => {
         questionSnapshot: activeQuestionSnap,
       };
     }
+    if (!hubSubjectChosen && activeChild.id !== 'tehila') {
+      return {
+        ...base,
+        screenId: 'hub:chooser',
+        screenLabel: `בחירת מקצוע — ${activeChild.name}`,
+      };
+    }
     return {
       ...base,
       screenId: `hub:${activeSubject}`,
       screenLabel: `מסך הבית — ${subjectLabel(activeSubject)}`,
       subject: activeSubject,
     };
-  }, [screen, activeChild, activeSubject, activeQuestionSnap]);
+  }, [screen, activeChild, activeSubject, activeQuestionSnap, hubSubjectChosen]);
 
   // ---------- SCREEN ROUTER ----------
   const renderScreen = () => {
@@ -604,6 +638,7 @@ export const App: React.FC = () => {
           playSound('click', state.settings.soundEnabled);
           setActiveChildId(id);
           setActiveSubject(id === 'tehila' ? 'hebrew' : 'math');
+          setHubSubjectChosen(id === 'tehila');
           setScreen({ name: 'hub' });
         }}
         onOpenParent={() => setScreen({ name: 'parent', returnTo: 'welcome' })}
@@ -619,7 +654,7 @@ export const App: React.FC = () => {
       <PracticeArena
         key={`${screen.mode.type}_${screen.mode.subject}_${'topicId' in screen.mode ? screen.mode.topicId : ''}_${
           'examId' in screen.mode ? screen.mode.examId : ''
-        }`}
+        }_${'resume' in screen.mode && screen.mode.resume ? screen.mode.resume.savedAt : 'new'}`}
         child={activeChild}
         mode={screen.mode}
         soundEnabled={state.settings.soundEnabled}
@@ -628,6 +663,15 @@ export const App: React.FC = () => {
         geminiApiKey={state.settings.geminiApiKey}
         onDiagnosticAnswer={handleDiagnosticAnswer}
         onRecordTracedLetter={recordTracedLetter}
+        onSaveProgressAndExit={(saved) => {
+          updateActiveChild((c) => ({
+            ...c,
+            savedPractice: saved,
+            updatedAt: Date.now(),
+          }));
+          setActiveQuestionSnap(undefined);
+          setScreen(screen.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' });
+        }}
         onSessionComplete={handleSessionComplete}
         onActiveQuestionChange={setActiveQuestionSnap}
         onRetryMissed={(missed) => {
@@ -838,6 +882,7 @@ export const App: React.FC = () => {
     <ChildHub
       child={activeChild}
       subject={resolvedSubject}
+      subjectChosen={activeChild.id === 'tehila' ? true : hubSubjectChosen}
       exams={allExams}
       soundEnabled={state.settings.soundEnabled}
       englishAccent={state.settings.englishAccent}
@@ -845,6 +890,11 @@ export const App: React.FC = () => {
       onChangeSubject={(sub) => {
         playSound('click', state.settings.soundEnabled);
         setActiveSubject(sub);
+        setHubSubjectChosen(true);
+      }}
+      onBackToSubjectChooser={() => {
+        playSound('click', state.settings.soundEnabled);
+        setHubSubjectChosen(false);
       }}
       onSwitchChild={goHomeSwitchChild}
       onToggleSound={toggleSound}
@@ -890,6 +940,7 @@ export const App: React.FC = () => {
       onStartJourneyTopic={(topicId) => {
         const topicSub = getTopicById(topicId)?.subject || resolvedSubject;
         setActiveSubject(topicSub);
+        setHubSubjectChosen(true);
         setScreen({
           name: 'arena',
           returnTo: 'hub',
@@ -905,6 +956,7 @@ export const App: React.FC = () => {
       onStartFreeTopic={(topicId) => {
         const topicSub = getTopicById(topicId)?.subject || resolvedSubject;
         setActiveSubject(topicSub);
+        setHubSubjectChosen(true);
         setScreen({
           name: 'arena',
           returnTo: 'hub',
@@ -915,6 +967,78 @@ export const App: React.FC = () => {
             count: topicSub === 'hebrew' || activeChild.grade === 0 ? 5 : 7,
           },
         });
+      }}
+      onResumeSavedPractice={() => {
+        const sp = activeChild.savedPractice;
+        if (!sp || !sp.questions?.length) return;
+        setActiveSubject(sp.subject);
+        setHubSubjectChosen(true);
+        if (sp.modeType === 'topic' && sp.topicId) {
+          setScreen({
+            name: 'arena',
+            returnTo: 'hub',
+            mode: {
+              type: 'topic',
+              subject: sp.subject,
+              topicId: sp.topicId,
+              isJourney: sp.isJourney,
+              count: sp.questions.length,
+              resume: sp,
+            },
+          });
+        } else if (sp.modeType === 'daily-challenge') {
+          setScreen({
+            name: 'arena',
+            returnTo: 'hub',
+            mode: {
+              type: 'daily-challenge',
+              subject: sp.subject,
+              title: sp.title,
+              questions: sp.questions,
+              resume: sp,
+            },
+          });
+        } else if (sp.modeType === 'mock-exam') {
+          setScreen({
+            name: 'arena',
+            returnTo: 'exam',
+            mode: {
+              type: 'mock-exam',
+              subject: sp.subject,
+              examId: sp.examId || '',
+              title: sp.title,
+              questions: sp.questions,
+              resume: sp,
+            },
+          });
+        } else {
+          setScreen({
+            name: 'arena',
+            returnTo: sp.examId ? 'exam' : 'hub',
+            mode: {
+              type: 'exam-practice',
+              subject: sp.subject,
+              examId: sp.examId || '',
+              title: sp.title,
+              questions: sp.questions,
+              resume: sp,
+            },
+          });
+        }
+      }}
+      onSaveLessonProgress={(saved) => {
+        updateActiveChild((c) => ({
+          ...c,
+          savedLesson: { ...saved, savedAt: Date.now() },
+          updatedAt: Date.now(),
+        }));
+      }}
+      onClearSavedLesson={() => {
+        updateActiveChild((c) => ({
+          ...c,
+          savedLesson: null,
+          updatedAt: Date.now(),
+        }));
       }}
       onOpenExamPrep={() => setScreen({ name: 'exam' })}
       onOpenQuickGames={(initialTab) => setScreen({ name: 'games', initialTab })}

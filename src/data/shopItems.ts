@@ -485,8 +485,8 @@ export const BASE_STATIONS: BaseStationDef[] = [
     icon: '📜',
     x: 50,
     y: 40,
-    desc: 'מגילת ההישגים והכוח של המפקדה',
-    perk: 'מגדיל עוצמת בסיס ומקפיץ דרגת מפקד!',
+    desc: 'מגילת ההישגים והפרסים של המפקדה',
+    perk: '+15% ניקוד בונוס לכל כוכב במשחק ה-60 שניות!',
     levelNames: ['ארון המגילות', 'היכל החכמה', 'כספת הזהב של ירושלים'],
     costs: [80, 170, 300],
     powerPerLevel: [50, 110, 210],
@@ -514,7 +514,7 @@ export const BASE_STATIONS: BaseStationDef[] = [
     x: 24,
     y: 38,
     desc: 'מרפסת עץ קסומה לצפייה בכוכבים ובציפורים',
-    perk: '+3 שניות נוספות במשחק הגחליליות!',
+    perk: '+3 שניות נוספות במשחק ה-60 שניות!',
     levelNames: ['מרפסת תצפית', 'מצפה הפנסים', 'מגדל הכוכבים הקסום'],
     costs: [55, 125, 220],
     powerPerLevel: [35, 80, 150],
@@ -540,7 +540,7 @@ export const BASE_STATIONS: BaseStationDef[] = [
     x: 48,
     y: 54,
     desc: 'פינת אומנות, סיפורים ופנסי נייר זוהרים',
-    perk: 'מגדיל את עוצמת השמורה והדרגה!',
+    perk: '+15% ניקוד בונוס לכל פרח ופרפר במשחק ה-60 שניות!',
     levelNames: ['שולחן צבעים', 'סדנת האומנית', 'היכל היצירה הזהוב'],
     costs: [75, 160, 270],
     powerPerLevel: [45, 100, 190],
@@ -1294,3 +1294,86 @@ export function getItemSpeechForChild(item: WorldItem, child: ChildProfile): str
     child.gender
   );
 }
+
+export type GameUpgradeKey = 'magnet' | 'shield' | 'speed' | 'multiplier';
+
+export interface GameUpgradeDef {
+  key: GameUpgradeKey;
+  icon: string;
+  name: string;
+  desc: string;
+  levelLabels: [string, string, string];
+  costs: [number, number, number];
+}
+
+export const GAME_UPGRADES_CATALOG: GameUpgradeDef[] = [
+  {
+    key: 'magnet',
+    icon: '🧲',
+    name: 'מגנט כוכבים',
+    desc: 'מושך אליך אוטומטית כוכבים, פרחים ובועות סמוכות במהלך משחק ה-60 שניות!',
+    levelLabels: ['טווח קרוב (95px)', 'טווח בינוני (150px)', 'מגנט-על (210px)!'],
+    costs: [55, 130, 240],
+  },
+  {
+    key: 'shield',
+    icon: '🛡️',
+    name: 'מגן אור',
+    desc: 'חוסם אסטרואידים או ענני סערה בלי לאבד ניקוד או רצף! (לתהילה: מעניק תוספת זמן)',
+    levelLabels: ['+1 מגן אור', '+2 מגני אור', '+3 מגני אור (בלתי מנוצח!)'],
+    costs: [60, 140, 250],
+  },
+  {
+    key: 'speed',
+    icon: '⚡',
+    name: 'מהירות טורבו',
+    desc: 'מאיץ את התנועה במשחק ה-60 שניות ומאפשר לתפוס כוכבים נדירים בזמן!',
+    levelLabels: ['+18% זריזות', '+35% זריזות', '+52% זריזות טורבו!'],
+    costs: [50, 120, 220],
+  },
+  {
+    key: 'multiplier',
+    icon: '✨',
+    name: 'מכפיל ניקוד',
+    desc: 'מגדיל את מספר הנקודות שמקבלים על כל כוכב, פרפר ובועה במשחק!',
+    levelLabels: ['×1.25 ניקוד', '×1.50 ניקוד', '×1.85 ניקוד אגדי!'],
+    costs: [75, 165, 300],
+  },
+];
+
+export interface HeroGamePerk {
+  label: string;
+  bonusShield?: number;
+  bonusMagnet?: number;
+  bonusMult?: number;
+  bonusSpeed?: number;
+  bonusTimeSec?: number;
+}
+
+export const HERO_GAME_PERKS: Record<string, HeroGamePerk> = {
+  // Eliav heroes
+  'hero-shabbat': { label: '🛡️ +1 מגן אור במשחק ה-60 שניות', bonusShield: 1 },
+  'hero-detective': { label: '🧲 מגנט כוכבים מובנה (+50px)', bonusMagnet: 50 },
+  'hero-eliav-inventor': { label: '⚡ +20% מהירות טורבו לחללית', bonusSpeed: 0.2 },
+  'hero-navigator': { label: '⏱️ +5 שניות בונוס בכל משחק', bonusTimeSec: 5 },
+  'hero-eliav-astro': { label: '✨ ×1.30 מכפיל ניקוד שביטים', bonusMult: 0.3 },
+  'hero-captain': { label: '👑 כוח-על: +1 מגן, +5 שנ׳ ו-×1.35 ניקוד!', bonusShield: 1, bonusTimeSec: 5, bonusMult: 0.35 },
+  // Hodaya heroes
+  'hero-chessed': { label: '🛡️ +1 הילת הגנה מענני סערה', bonusShield: 1 },
+  'hero-inventor': { label: '🧲 מגנט פרפרים ופרחים (+50px)', bonusMagnet: 50 },
+  'hero-hodaya-detective': { label: '⚡ +20% זריזות מעוף בשמורה', bonusSpeed: 0.2 },
+  'hero-hodaya-navigator': { label: '⏱️ +5 שניות בונוס בכל משחק', bonusTimeSec: 5 },
+  'hero-hodaya-artist': { label: '✨ ×1.30 מכפיל ניקוד פרחים זוהרים', bonusMult: 0.3 },
+  'hero-hodaya-captain': { label: '👑 כוח-על: +1 הגנה, +5 שנ׳ ו-×1.35 ניקוד!', bonusShield: 1, bonusTimeSec: 5, bonusMult: 0.35 },
+  // Tehila heroes
+  'hero-tehila-butterfly': { label: '🧲 מושכת בועות קסם קרובות!', bonusMagnet: 65 },
+  'hero-tehila-letters': { label: '✨ עוד נקודות על כל כוכב!', bonusMult: 0.25 },
+  'hero-tehila-painter': { label: '⏱️ +6 שניות נוספות במשחק הבועות!', bonusTimeSec: 6 },
+  'hero-tehila-shabbat': { label: '⚡ תפיסה סופר מהירה!', bonusSpeed: 0.25 },
+  'hero-tehila-rainbow': { label: '👑 נסיכת הגן: +6 שנ׳ ומגנט קשת!', bonusTimeSec: 6, bonusMagnet: 75, bonusMult: 0.3 },
+};
+
+export function getHeroGamePerk(avatarId: string): HeroGamePerk | null {
+  return HERO_GAME_PERKS[avatarId] || null;
+}
+

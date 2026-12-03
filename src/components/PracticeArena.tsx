@@ -11,6 +11,7 @@ import {
   MicOff,
   PenTool,
   RefreshCw,
+  Save,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -103,10 +104,37 @@ function getSafeEnglishAudio(
 
 export type ArenaMode =
   | { type: 'diagnostic'; subject: Subject }
-  | { type: 'topic'; subject: Subject; topicId: string; isJourney?: boolean; count?: number }
-  | { type: 'exam-practice'; subject: Subject; examId: string; title: string; questions: Question[] }
-  | { type: 'mock-exam'; subject: Subject; examId: string; title: string; questions: Question[] }
-  | { type: 'daily-challenge'; subject: Subject; title: string; questions: Question[] };
+  | {
+      type: 'topic';
+      subject: Subject;
+      topicId: string;
+      isJourney?: boolean;
+      count?: number;
+      resume?: NonNullable<ChildProfile['savedPractice']>;
+    }
+  | {
+      type: 'exam-practice';
+      subject: Subject;
+      examId: string;
+      title: string;
+      questions: Question[];
+      resume?: NonNullable<ChildProfile['savedPractice']>;
+    }
+  | {
+      type: 'mock-exam';
+      subject: Subject;
+      examId: string;
+      title: string;
+      questions: Question[];
+      resume?: NonNullable<ChildProfile['savedPractice']>;
+    }
+  | {
+      type: 'daily-challenge';
+      subject: Subject;
+      title: string;
+      questions: Question[];
+      resume?: NonNullable<ChildProfile['savedPractice']>;
+    };
 
 interface PracticeArenaProps {
   child: ChildProfile;
@@ -117,6 +145,7 @@ interface PracticeArenaProps {
   geminiApiKey: string;
   onDiagnosticAnswer: (subject: Subject, question: Question, outcome: 'correct' | 'wrong' | 'dont-know') => void;
   onRecordTracedLetter?: (text: string) => void;
+  onSaveProgressAndExit?: (saved: NonNullable<ChildProfile['savedPractice']>) => void;
   onSessionComplete: (summary: {
     subject: Subject;
     modeType: ArenaMode['type'];
@@ -145,6 +174,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   geminiApiKey,
   onDiagnosticAnswer,
   onRecordTracedLetter,
+  onSaveProgressAndExit,
   onSessionComplete,
   onRetryMissed,
   onActiveQuestionChange,
@@ -156,6 +186,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const isHebrewKinder = mode.subject === 'hebrew' || child.grade === 0;
   const isMathOrGeo = mode.subject === 'math' || mode.subject === 'geometry';
   const diagTotal = getDiagnosticTotalForSubject(mode.subject, child.grade);
+  const resumeState = mode.type !== 'diagnostic' ? mode.resume : undefined;
   const targetTotal = isDiagnostic
     ? diagTotal
     : mode.type === 'topic'
@@ -166,6 +197,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const seenFingerprintsRef = useRef<Set<string>>(new Set());
 
   const [question, setQuestion] = useState<Question>(() => {
+    if (resumeState && resumeState.questions[resumeState.stepIndex]) {
+      return resumeState.questions[resumeState.stepIndex];
+    }
     if (mode.type === 'diagnostic') {
       return getNextDiagnosticQuestion(child.diagnostics[mode.subject], child);
     }
@@ -176,7 +210,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   });
 
   const [stepIndex, setStepIndex] = useState<number>(() =>
-    mode.type === 'diagnostic' ? (child.diagnostics[mode.subject]?.answers || []).length : 0
+    resumeState
+      ? resumeState.stepIndex
+      : mode.type === 'diagnostic'
+        ? (child.diagnostics[mode.subject]?.answers || []).length
+        : 0
   );
   const [inputVal, setInputVal] = useState('');
   const [selectedTiles, setSelectedTiles] = useState<number[]>([]);
@@ -205,23 +243,29 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const [aiExplain, setAiExplain] = useState('');
   const [loadingAi, setLoadingAi] = useState(false);
 
-  // Session counters (accurately preserves prior answers when resuming diagnostic!)
+  // Session counters (accurately preserves prior answers when resuming!)
   const startedAtRef = useRef(0);
   const [correctCount, setCorrectCount] = useState(() =>
-    mode.type === 'diagnostic'
-      ? (child.diagnostics[mode.subject]?.answers || []).filter((a) => a.outcome === 'correct').length
-      : 0
+    resumeState
+      ? resumeState.correctCount
+      : mode.type === 'diagnostic'
+        ? (child.diagnostics[mode.subject]?.answers || []).filter((a) => a.outcome === 'correct').length
+        : 0
   );
   const [dontKnowCount, setDontKnowCount] = useState(() =>
-    mode.type === 'diagnostic'
-      ? (child.diagnostics[mode.subject]?.answers || []).filter((a) => a.outcome === 'dont-know').length
-      : 0
+    resumeState
+      ? resumeState.dontKnowCount
+      : mode.type === 'diagnostic'
+        ? (child.diagnostics[mode.subject]?.answers || []).filter((a) => a.outcome === 'dont-know').length
+        : 0
   );
-  const [missedQuestions, setMissedQuestions] = useState<Question[]>([]);
-  const [detailedAnswers, setDetailedAnswers] = useState<import('../types').ExamQuestionReviewItem[]>([]);
+  const [missedQuestions, setMissedQuestions] = useState<Question[]>(() => resumeState?.missedQuestions || []);
+  const [detailedAnswers, setDetailedAnswers] = useState<import('../types').ExamQuestionReviewItem[]>(
+    () => resumeState?.detailedAnswers || []
+  );
   const [topicResults, setTopicResults] = useState<
     Record<string, { correct: number; total: number; dontKnow: number }>
-  >({});
+  >(() => resumeState?.topicResults || {});
   const [isReinforcementStep, setIsReinforcementStep] = useState(false);
 
   // Register every displayed question's fingerprint outside render
@@ -726,10 +770,41 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             className="btn btn-soft btn-sm"
             onClick={() => {
               stopSpeaking();
+              if (!isDiagnostic && onSaveProgressAndExit) {
+                const baseQuestions =
+                  mode.type === 'topic'
+                    ? Array.from({ length: targetTotal }, (_, idx) =>
+                        idx === stepIndex
+                          ? question
+                          : resumeState?.questions[idx] || generateQuestionForTopic(mode.topicId, child.grade)
+                      )
+                    : mode.questions;
+                onSaveProgressAndExit({
+                  subject: mode.subject,
+                  modeType: mode.type,
+                  topicId: mode.type === 'topic' ? mode.topicId : undefined,
+                  examId: 'examId' in mode ? mode.examId : undefined,
+                  title:
+                    'title' in mode
+                      ? mode.title
+                      : currentTopic?.title || subjectLabel(mode.subject),
+                  isJourney: mode.type === 'topic' ? mode.isJourney : undefined,
+                  questions: baseQuestions,
+                  stepIndex,
+                  correctCount,
+                  dontKnowCount,
+                  missedQuestions,
+                  detailedAnswers,
+                  topicResults,
+                  savedAt: Date.now(),
+                });
+                return;
+              }
               onExit();
             }}
           >
-            <ArrowRight size={16} /> {isDiagnostic ? 'שמור וצא' : 'חזרה'}
+            {isDiagnostic || onSaveProgressAndExit ? <Save size={15} /> : <ArrowRight size={16} />}{' '}
+            {isDiagnostic || onSaveProgressAndExit ? 'שמור וצא' : 'חזרה'}
           </button>
         </div>
 
@@ -909,7 +984,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             )}
           </h2>
 
-          {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula strictly LTR) */}
+          {/* Stimulus (English sentence, Big Hebrew Nikud Word, or Math formula strictly LTR with stacked fractions!) */}
           {question.stimulus && (
             <div
               className={`question-stimulus ${isHebrewKinder ? 'kinder-stimulus' : ''}`}
@@ -921,6 +996,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 ) : (
                   resolveGenderedHebrew(question.stimulus, child)
                 )
+              ) : isMathOrGeo ? (
+                <BidiMathText text={question.stimulus} separateEquations={false} />
               ) : (
                 question.stimulus
               )}
@@ -1011,7 +1088,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                             </span>
                           ) : (
                             <span className="opt-text" dir={isLtr ? 'ltr' : 'rtl'}>
-                              {opt}
+                              {isMathOrGeo ? <BidiMathText text={opt} separateEquations={false} /> : opt}
                             </span>
                           )}
                         </button>
@@ -1265,9 +1342,19 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   {outcome !== 'correct' && !isDiagnostic && (
                     <div className="correct-reveal">
                       התשובה הנכונה:{' '}
-                      <strong dir={question.stimulusDir || 'auto'}>{question.correctAnswer}</strong>
+                      <strong dir={question.stimulusDir || 'auto'}>
+                        {isMathOrGeo ? (
+                          <BidiMathText text={question.correctAnswer} separateEquations={false} />
+                        ) : (
+                          question.correctAnswer
+                        )}
+                      </strong>
                       {chosenOption && outcome === 'wrong' && (
-                        <span className="your-choice"> (בחרת: {chosenOption})</span>
+                        <span className="your-choice">
+                          {' '}
+                          (בחרת:{' '}
+                          {isMathOrGeo ? <BidiMathText text={chosenOption} separateEquations={false} /> : chosenOption})
+                        </span>
                       )}
                     </div>
                   )}

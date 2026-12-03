@@ -7,17 +7,25 @@ import {
   HelpCircle,
   Lightbulb,
   Play,
+  Save,
+  Send,
   Sparkles,
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  getRelevantConceptsForTopic,
+  lookupConceptInGlossary,
+  type ConceptEntry,
+} from '../data/conceptGlossary';
 import { getTopicsBySubject } from '../data/curriculum';
 import { generateQuestionForTopic } from '../engine/diagnostic';
 import { getAlternativeExplanations, getLessonStoryIntro } from '../engine/teacherExplainer';
-import type { ChildProfile, CurriculumTopic, Question, Subject } from '../types';
+import type { ChildProfile, CurriculumTopic, GradeLevel, Question, Subject } from '../types';
 import { registerBackHandler } from '../utils/backNavigation';
 import { g, gradeLabel, resolveGenderedHebrew, subjectEmoji, subjectLabel } from '../utils/hebrew';
 import { playSound, speakEnglish, speakHebrew, stopSpeaking } from '../utils/sound';
+import { AnimatedLessonClip } from './AnimatedLessonClip';
 import { BidiMathText } from './BidiMathText';
 import { MathDiagram } from './MathDiagram';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -27,9 +35,18 @@ interface GuidedLessonModalProps {
   initialSubject: Subject;
   /** If provided, opens directly into the 4-step interactive lesson for this topic; otherwise opens the New-Material Catalog! */
   initialTopic?: CurriculumTopic | null;
+  initialStep?: 'intro' | 'rules' | 'example' | 'warmup';
+  initialRuleIdx?: number;
   englishAccent: 'en-US' | 'en-GB';
   soundEnabled: boolean;
   onClose: () => void;
+  /** Saves exact lesson step so the child can pause and continue later! */
+  onSaveAndExit?: (saved: {
+    subject: Subject;
+    topicId: string;
+    step: 'intro' | 'rules' | 'example' | 'warmup';
+    ruleIdx: number;
+  }) => void;
   /** Launches focused practice immediately after the child finishes learning the topic! */
   onStartTopicPractice: (topic: CurriculumTopic) => void;
 }
@@ -40,16 +57,28 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
   child,
   initialSubject,
   initialTopic = null,
+  initialStep = 'intro',
+  initialRuleIdx = 0,
   englishAccent,
   soundEnabled,
   onClose,
+  onSaveAndExit,
   onStartTopicPractice,
 }) => {
   const [selectedSubject, setSelectedSubject] = useState<Subject>(initialTopic?.subject || initialSubject);
+  const [catalogGradeFilter, setCatalogGradeFilter] = useState<GradeLevel | 'all'>('all');
   const [activeTopic, setActiveTopic] = useState<CurriculumTopic | null>(initialTopic);
-  const [step, setStep] = useState<LessonStep>('intro');
-  const [ruleIdx, setRuleIdx] = useState(0);
+  const [step, setStep] = useState<LessonStep>(initialTopic ? initialStep : 'intro');
+  const [ruleIdx, setRuleIdx] = useState(initialTopic ? initialRuleIdx : 0);
   const [showSimplerRule, setShowSimplerRule] = useState(false);
+
+  // Interactive "Didn't understand a concept / Ask the teacher" helper inside every lesson!
+  const [conceptQuery, setConceptQuery] = useState('');
+  const [conceptAnswer, setConceptAnswer] = useState<{
+    found: boolean;
+    entry?: ConceptEntry;
+    fallbackText?: string;
+  } | null>(null);
 
   // Live worked example + warm-up question generated fresh for activeTopic
   const [workedExample, setWorkedExample] = useState<Question | null>(() =>
@@ -72,8 +101,34 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
   const catalogTopics = useMemo(() => {
     return getTopicsBySubject(selectedSubject)
       .filter((t) => !(selectedSubject === 'math' && child.grade > 1 && t.grade <= 1))
+      .filter((t) => (catalogGradeFilter === 'all' ? true : t.grade === catalogGradeFilter))
       .sort((a, b) => a.grade - b.grade);
-  }, [selectedSubject, child.grade]);
+  }, [selectedSubject, child.grade, catalogGradeFilter]);
+
+  const relevantConcepts = useMemo(
+    () =>
+      activeTopic
+        ? getRelevantConceptsForTopic(activeTopic.id, activeTopic.subject, activeTopic.keywords)
+        : [],
+    [activeTopic]
+  );
+
+  const handleAskConcept = (rawTerm: string) => {
+    const clean = rawTerm.trim();
+    if (!clean) return;
+    const hit = lookupConceptInGlossary(clean);
+    if (hit) {
+      setConceptAnswer({ found: true, entry: hit });
+      if (soundEnabled) {
+        speakHebrew(`${hit.term}: ${hit.simpleExplain}`, false);
+      }
+    } else if (activeTopic) {
+      setConceptAnswer({
+        found: false,
+        fallbackText: `המושג "${clean}" קשור לנושא "${activeTopic.title}": ${activeTopic.summary.rules[0]?.body || activeTopic.shortDesc} נסה גם ללחוץ על אחד המושגים למעלה או על כפתור "לא הבנתי את השלב הזה"!`,
+      });
+    }
+  };
 
   const openTopicLesson = (topic: CurriculumTopic) => {
     stopSpeaking();
@@ -84,6 +139,8 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     setStep('intro');
     setRuleIdx(0);
     setShowSimplerRule(false);
+    setConceptQuery('');
+    setConceptAnswer(null);
     setWorkedExample(ex);
     setRevealedSteps(1);
     setWarmupQ(wu);
@@ -170,6 +227,23 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
           </div>
           <div className="topbar-nav-group">
             <StopSpeechButton size="xs" label="עצור" alwaysShow={false} />
+            {activeTopic && onSaveAndExit && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  stopSpeaking();
+                  onSaveAndExit({
+                    subject: activeTopic.subject,
+                    topicId: activeTopic.id,
+                    step,
+                    ruleIdx,
+                  });
+                }}
+              >
+                <Save size={15} /> שמור וצא
+              </button>
+            )}
             {activeTopic && !initialTopic && (
               <button
                 type="button"
@@ -189,30 +263,55 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
         </div>
 
         {/* ================================================================ */}
-        {/* VIEW A: NEW-MATERIAL TOPIC CATALOG (missed class / learn ahead!) */}
+        {/* VIEW A: NEW-MATERIAL TOPIC CATALOG (Official MoE Grades 3-7!)    */}
         {/* ================================================================ */}
         {!activeTopic && (
           <div className="lesson-catalog-body">
             <p className="muted-note" style={{ marginTop: 0 }}>
               {g(
                 child,
-                'פספסת שיעור בכיתה, עוד לא למדתם נושא, או שבא לך להתקדם לחומר של הכיתה הבאה? בחר כל נושא — נסביר אותו מהתחלה בצורה ברורה ונתרגל יחד!',
-                'פספסת שיעור בכיתה, עוד לא למדתם נושא, או שבא לך להתקדם לחומר של הכיתה הבאה? בחרי כל נושא — נסביר אותו מהתחלה בצורה ברורה ונתרגל יחד!'
+                'כל תוכנית משרד החינוך לממ״ד מכיתה ג׳ עד כיתה ז׳! פספסת שיעור או רוצה להקדים? בחר נושא לשיעור מונפש, ברור ומלא + תרגול מיידי!',
+                'כל תוכנית משרד החינוך לממ״ד מכיתה ג׳ עד כיתה ז׳! פספסת שיעור או רוצה להקדים? בחרי נושא לשיעור מונפש, ברור ומלא + תרגול מיידי!'
               )}
             </p>
 
-            <div className="section-switch-bar" style={{ marginBottom: 14 }}>
+            <div className="section-switch-bar" style={{ marginBottom: 10 }}>
               {availableSubjects.map((sub) => (
                 <button
                   key={sub}
                   type="button"
                   className={`seg-btn ${selectedSubject === sub ? 'active' : ''}`}
-                  onClick={() => setSelectedSubject(sub)}
+                  onClick={() => {
+                    setSelectedSubject(sub);
+                    setCatalogGradeFilter('all');
+                  }}
                 >
                   {subjectEmoji(sub)} {subjectLabel(sub)}
                 </button>
               ))}
             </div>
+
+            {child.grade > 0 && (
+              <div className="filter-pills-row" style={{ marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className={`filter-pill ${catalogGradeFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setCatalogGradeFilter('all')}
+                >
+                  כל הכיתות (ג׳–ז׳)
+                </button>
+                {([3, 4, 5, 6, 7] as GradeLevel[]).map((gr) => (
+                  <button
+                    key={gr}
+                    type="button"
+                    className={`filter-pill ${catalogGradeFilter === gr ? 'active' : ''}`}
+                    onClick={() => setCatalogGradeFilter(gr)}
+                  >
+                    {gradeLabel(gr)}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="lesson-catalog-grid">
               {catalogTopics.map((topic) => {
@@ -250,7 +349,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
         )}
 
         {/* ================================================================ */}
-        {/* VIEW B: 4-STEP INTERACTIVE PRIVATE TUTOR LESSON                  */}
+        {/* VIEW B: 4-STEP INTERACTIVE PRIVATE TUTOR LESSON + ANIMATED CLIP  */}
         {/* ================================================================ */}
         {activeTopic && (
           <div className="lesson-stage-wrap">
@@ -258,7 +357,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
             <div className="lesson-stepper">
               {(
                 [
-                  { id: 'intro', num: '1', label: 'מה לומדים?' },
+                  { id: 'intro', num: '1', label: 'הדגמה והיכרות' },
                   { id: 'rules', num: '2', label: 'כללי המפתח' },
                   { id: 'example', num: '3', label: 'דוגמה פתורה' },
                   { id: 'warmup', num: '4', label: 'בדיקה ותרגול!' },
@@ -279,9 +378,11 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
               ))}
             </div>
 
-            {/* STEP 1: WARM REAL-LIFE INTRO */}
+            {/* STEP 1: ANIMATED VISUAL CLIP + WARM REAL-LIFE INTRO */}
             {step === 'intro' && (
               <div className="lesson-card-stage">
+                <AnimatedLessonClip topic={activeTopic} soundEnabled={soundEnabled} />
+
                 <div className="lesson-intro-hero">
                   <div className="lesson-intro-head">
                     <h3>✨ {activeTopic.summary.title}</h3>
@@ -295,7 +396,9 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                       <Volume2 size={16} /> הקרא לי בקול
                     </button>
                   </div>
-                  <p className="lesson-story-text">{lessonIntroText}</p>
+                  <p className="lesson-story-text">
+                    <BidiMathText text={lessonIntroText} separateEquations={false} />
+                  </p>
                   <div className="summary-tip-box" style={{ marginTop: 12 }}>
                     <Lightbulb size={20} />
                     <span>
@@ -472,7 +575,11 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                       dir={workedExample.stimulusDir || 'ltr'}
                       style={{ margin: '10px 0' }}
                     >
-                      {workedExample.stimulus}
+                      {workedExample.subject === 'math' || workedExample.subject === 'geometry' ? (
+                        <BidiMathText text={workedExample.stimulus} separateEquations={false} />
+                      ) : (
+                        workedExample.stimulus
+                      )}
                     </div>
                   )}
 
@@ -537,7 +644,11 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                   </div>
                   {warmupQ.stimulus && (
                     <div className="question-stimulus" dir={warmupQ.stimulusDir || 'ltr'} style={{ margin: '10px 0' }}>
-                      {warmupQ.stimulus}
+                      {warmupQ.subject === 'math' || warmupQ.subject === 'geometry' ? (
+                        <BidiMathText text={warmupQ.stimulus} separateEquations={false} />
+                      ) : (
+                        warmupQ.stimulus
+                      )}
                     </div>
                   )}
                   {warmupQ.diagram && <MathDiagram diagram={warmupQ.diagram} />}
@@ -553,7 +664,11 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                               className="option-btn"
                               onClick={() => checkWarmupAnswer(opt)}
                             >
-                              <span dir={warmupQ.stimulusDir || 'auto'}>{opt}</span>
+                              {warmupQ.subject === 'math' || warmupQ.subject === 'geometry' ? (
+                                <BidiMathText text={opt} separateEquations={false} />
+                              ) : (
+                                <span dir={warmupQ.stimulusDir || 'auto'}>{opt}</span>
+                              )}
                             </button>
                           ))}
                         </div>
@@ -606,7 +721,12 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                       <strong>
                         {warmupStatus === 'correct'
                           ? g(child, `🌟 אלוף ${child.name}! קלטת את החומר החדש בול!`, `🌟 אלופה ${child.name}! קלטת את החומר החדש בול!`)
-                          : `💡 מעולה ששאלת! התשובה היא ${warmupQ.correctAnswer} — הנה הדרך הפשוטה:`}
+                          : (
+                            <>
+                              💡 מעולה ששאלת! התשובה היא{' '}
+                              <BidiMathText text={warmupQ.correctAnswer} separateEquations={false} /> — הנה הדרך הפשוטה:
+                            </>
+                          )}
                       </strong>
                       <ol style={{ marginTop: 8 }}>
                         {warmupQ.explanationSteps.map((st, idx) => (
@@ -662,6 +782,85 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                 </div>
               </div>
             )}
+
+            {/* INTERACTIVE CONCEPT TUTOR: "Didn't understand a word/term? Type or click!" */}
+            <div className="lesson-concept-tutor">
+              <div className="concept-tutor-head">
+                <strong>
+                  💬 {g(child, 'יש מושג או מילה שלא הבנת? שאל אותי מיד!', 'יש מושג או מילה שלא הבנת? שאלי אותי מיד!')}
+                </strong>
+              </div>
+              {relevantConcepts.length > 0 && (
+                <div className="concept-chips-row">
+                  {relevantConcepts.map((c) => (
+                    <button
+                      key={c.term}
+                      type="button"
+                      className={`concept-chip-btn ${conceptAnswer?.entry?.term === c.term ? 'active' : ''}`}
+                      onClick={() => {
+                        setConceptQuery(c.term);
+                        handleAskConcept(c.term);
+                      }}
+                    >
+                      {c.emoji} מה זה {c.term}?
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                className="concept-ask-row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleAskConcept(conceptQuery);
+                }}
+              >
+                <input
+                  type="text"
+                  className="text-input"
+                  placeholder="הקלידו כל מושג שלא ברור (למשל: מונה, מכנה, היקף, שטח, משוואה, Past Simple)..."
+                  value={conceptQuery}
+                  onChange={(e) => setConceptQuery(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!conceptQuery.trim()}>
+                  <Send size={15} /> הסבר לי
+                </button>
+              </form>
+              {conceptAnswer && (
+                <div className="concept-answer-box">
+                  {conceptAnswer.found && conceptAnswer.entry ? (
+                    <>
+                      <div className="concept-answer-top">
+                        <strong>
+                          {conceptAnswer.entry.emoji} {conceptAnswer.entry.term}:
+                        </strong>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-xs"
+                          onClick={() =>
+                            speakHebrew(
+                              `${conceptAnswer.entry!.term}: ${conceptAnswer.entry!.simpleExplain} לדוגמה: ${conceptAnswer.entry!.example}`
+                            )
+                          }
+                        >
+                          <Volume2 size={14} /> הקרא
+                        </button>
+                      </div>
+                      <p>
+                        <BidiMathText text={conceptAnswer.entry.simpleExplain} separateEquations={false} />
+                      </p>
+                      <div className="concept-answer-example">
+                        <strong>דוגמה: </strong>
+                        <BidiMathText text={conceptAnswer.entry.example} separateEquations={false} />
+                      </div>
+                    </>
+                  ) : (
+                    <p>
+                      <BidiMathText text={conceptAnswer.fallbackText || ''} separateEquations={false} />
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

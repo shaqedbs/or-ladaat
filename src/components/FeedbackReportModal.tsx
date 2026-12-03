@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Bug, CheckCircle2, Send, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Bug, Camera, CheckCircle2, Send, Trash2, X } from 'lucide-react';
 import type { FeedbackCategory, ScreenReportContext, UserFeedbackReport } from '../types';
 import { registerBackHandler } from '../utils/backNavigation';
 import { g } from '../utils/hebrew';
@@ -33,9 +33,59 @@ function detectPlatformLabel(): string {
 }
 
 /**
- * Persistent subtle utility bar visible on EVERY screen of Or LaDaat!
- * Automatically captures exact screen name, child profile, subject/topic, AND the exact
- * active question on screen, then delivers the report directly to Parent Zone (and Cloud Sync!).
+ * Captures a compact JPEG screenshot of the current visible viewport (max 680px wide)
+ * so parents immediately see what the child saw — even on mobile & Cloud Sync!
+ */
+async function captureViewportScreenshot(): Promise<string | undefined> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
+  try {
+    const mod = await import('html2canvas');
+    const html2canvas = mod.default;
+    const rawCanvas = await html2canvas(document.body, {
+      scale: Math.min(1, window.devicePixelRatio ? 1 : 1),
+      useCORS: true,
+      allowTaint: false,
+      logging: false,
+      x: window.scrollX,
+      y: window.scrollY,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      windowWidth: window.innerWidth,
+      windowHeight: window.innerHeight,
+      ignoreElements: (el) =>
+        el.classList?.contains('report-modal-backdrop') ||
+        el.getAttribute?.('data-report-ignore') === 'true',
+    });
+
+    const maxW = 680;
+    const ratio = rawCanvas.width > maxW ? maxW / rawCanvas.width : 1;
+    const targetW = Math.max(1, Math.round(rawCanvas.width * ratio));
+    const targetH = Math.max(1, Math.round(rawCanvas.height * ratio));
+
+    const out = document.createElement('canvas');
+    out.width = targetW;
+    out.height = targetH;
+    const ctx = out.getContext('2d');
+    if (!ctx) return rawCanvas.toDataURL('image/jpeg', 0.6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(rawCanvas, 0, 0, targetW, targetH);
+
+    const dataUrl = out.toDataURL('image/jpeg', 0.62);
+    // Safety cap: keep screenshots compact (~<180KB) for smooth localStorage & Firebase sync
+    if (dataUrl.length > 220_000) {
+      return out.toDataURL('image/jpeg', 0.42);
+    }
+    return dataUrl;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Persistent ALWAYS-VISIBLE sticky top utility bar across EVERY screen of Or LaDaat!
+ * - Stays pinned cleanly at the top-left (in RTL) without overlapping ANY text, numbers, or icons.
+ * - Automatically captures a live screenshot + exact screen name, topic, and active question!
  */
 export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> = ({
   context,
@@ -43,9 +93,29 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
   onSubmitReport,
 }) => {
   const [open, setOpen] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | undefined>(undefined);
   const [category, setCategory] = useState<FeedbackCategory>('bug');
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
+
+  const openWithAutoScreenshot = useCallback(async () => {
+    if (capturing) return;
+    setSent(false);
+    setCapturing(true);
+    const shot = await captureViewportScreenshot();
+    setScreenshotDataUrl(shot);
+    setCapturing(false);
+    setOpen(true);
+  }, [capturing]);
+
+  useEffect(() => {
+    const onExternalTrigger = () => {
+      void openWithAutoScreenshot();
+    };
+    window.addEventListener('orladaat:open-report', onExternalTrigger);
+    return () => window.removeEventListener('orladaat:open-report', onExternalTrigger);
+  }, [openWithAutoScreenshot]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,6 +145,7 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
       topicId: context.topicId,
       topicTitle: context.topicTitle,
       questionSnapshot: context.questionSnapshot,
+      screenshotDataUrl,
       category,
       message: clean,
       appVersion,
@@ -91,6 +162,7 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
     window.setTimeout(() => {
       setSent(false);
       setOpen(false);
+      setScreenshotDataUrl(undefined);
     }, 1800);
   };
 
@@ -104,19 +176,21 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
         <button
           type="button"
           className="app-report-btn"
-          onClick={() => {
-            setSent(false);
-            setOpen(true);
-          }}
-          title="דווח על תקלה או הצע שיפור במסך הזה (מגיע להורים!)"
+          onClick={() => void openWithAutoScreenshot()}
+          disabled={capturing}
+          title="דווח על תקלה או הצע שיפור במסך הזה (מצלם מסך אוטומטית ושולח להורים!)"
         >
-          <Bug size={15} />
-          <span>דווח שגיאה / הצעה</span>
+          {capturing ? <Camera size={15} /> : <Bug size={15} />}
+          <span>{capturing ? 'מצלם מסך...' : 'דווח שגיאה / הצעה'}</span>
         </button>
       </div>
 
       {open && (
-        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+        <div
+          className="modal-backdrop report-modal-backdrop"
+          data-report-ignore="true"
+          onClick={() => setOpen(false)}
+        >
           <div
             className="modal-card report-modal"
             onClick={(e) => e.stopPropagation()}
@@ -127,7 +201,7 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
               <div className="modal-title-row">
                 <span className="topic-emoji-lg">🛠️</span>
                 <div>
-                  <div className="eyebrow-tag">דיווח ישיר להורים</div>
+                  <div className="eyebrow-tag">דיווח ישיר להורים (עם צילום מסך אוטומטי)</div>
                   <h2>דווח על שגיאה או הצעה לשיפור</h2>
                 </div>
               </div>
@@ -143,12 +217,12 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
                   {context.childId
                     ? g(
                         isMale ? 'male' : 'female',
-                        `תודה ${childLabel}! הדיווח נשמר ונשלח לאזור ההורים! 💛`,
-                        `תודה ${childLabel}! הדיווח נשמר ונשלח לאזור ההורים! 💛`
+                        `תודה ${childLabel}! הדיווח וצילום המסך נשמרו ונשלחו לאזור ההורים! 💛`,
+                        `תודה ${childLabel}! הדיווח וצילום המסך נשמרו ונשלחו לאזור ההורים! 💛`
                       )
-                    : 'תודה! הדיווח נשמר ונשלח לאזור ההורים! 💛'}
+                    : 'תודה! הדיווח וצילום המסך נשמרו ונשלחו לאזור ההורים! 💛'}
                 </h3>
-                <p className="muted-note">אבא ואמא יראו בדיוק את המסך הזה ואת מה שכתבת ויוכלו לבדוק ולשפר!</p>
+                <p className="muted-note">אבא ואמא יראו בדיוק את המסך הזה, את צילום המסך ואת מה שכתבת ויוכלו לבדוק ולשפר!</p>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="report-form">
@@ -173,6 +247,27 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
                     </div>
                   )}
                 </div>
+
+                {/* Auto-captured Screenshot Preview */}
+                {screenshotDataUrl && (
+                  <div className="report-screenshot-preview-box">
+                    <div className="report-screenshot-head">
+                      <span>📸 צילום מסך צורף אוטומטית!</span>
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-xs"
+                        onClick={() => setScreenshotDataUrl(undefined)}
+                      >
+                        <Trash2 size={13} /> הסר צילום
+                      </button>
+                    </div>
+                    <img
+                      src={screenshotDataUrl}
+                      alt="צילום המסך שצורף לדיווח"
+                      className="report-screenshot-thumb"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <span className="field-title">מה סוג הדיווח?</span>

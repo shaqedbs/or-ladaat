@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  BookOpen,
   Check,
   Gamepad2,
   Heart,
@@ -15,14 +16,15 @@ import {
   Trophy,
   Volume2,
   Wand2,
-  Zap,
 } from 'lucide-react';
 import {
   BADGE_DEFS,
   BASE_STATIONS,
+  GAME_UPGRADES_CATALOG,
   getAvatarsForChild,
   getBadgeForChild,
   getChildAgeTier,
+  getHeroGamePerk,
   getItemSpeechForChild,
   getPetCheers,
   getPetStage,
@@ -34,11 +36,13 @@ import {
   SHOP_THEMES,
   WORLD_EFFECTS,
   WORLD_ITEMS,
+  type GameUpgradeKey,
 } from '../data/shopItems';
 import type { ChildProfile, PetCompanion, ThemeId, WorldEffectId, WorldSceneId } from '../types';
 import { g, todayIso } from '../utils/hebrew';
 import { playSound, speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
+import { WorldCanvasGame, type CanvasGameStats } from './WorldCanvasGame';
 
 interface WorldAndShopProps {
   child: ChildProfile;
@@ -50,28 +54,8 @@ interface WorldAndShopProps {
 
 type ShopTab = 'world' | 'heroes' | 'themes' | 'avatars' | 'badges';
 
-interface ArcadeTarget {
-  id: number;
-  x: number;
-  y: number;
-  emoji: string;
-  points: number;
-  isHazard?: boolean;
-  size: number;
-  createdAt: number;
-  lifeMs: number;
-}
-
-interface PopFloat {
-  id: number;
-  x: number;
-  y: number;
-  text: string;
-  negative?: boolean;
-}
-
 const FEED_COST = 15;
-const DAILY_MINIGAME_BONUS = 15;
+const DAILY_MINIGAME_BONUS = 20;
 
 function rarityForPrice(price: number): { label: string; cls: string } {
   if (price >= 400) return { label: 'אגדי 👑', cls: 'rarity-legendary' };
@@ -97,28 +81,34 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [petFeedback, setPetFeedback] = useState<string>('');
   const [itemFilter, setItemFilter] = useState<'all' | 'heroes' | 'space' | 'nature' | 'israel'>('all');
+  const [lockNotice, setLockNotice] = useState<string>('');
   const sceneRef = useRef<HTMLDivElement | null>(null);
   const dragMovedRef = useRef(false);
 
-  // Playable 25-second World Arcade Mini-Game state
+  // 60-Second Interactive Canvas Game state
   const [gameActive, setGameActive] = useState(false);
-  const [gameScore, setGameScore] = useState(0);
-  const [gameCombo, setGameCombo] = useState(0);
-  const [gameTimeLeft, setGameTimeLeft] = useState(25);
-  const [targets, setTargets] = useState<ArcadeTarget[]>([]);
-  const [pops, setPops] = useState<PopFloat[]>([]);
   const [gameResult, setGameResult] = useState<{
     score: number;
+    starsCollected: number;
+    companionCatches: number;
+    maxCombo: number;
     isNewRecord: boolean;
-    petXp: number;
+    petGrowth: number;
     bonusCoins: number;
   } | null>(null);
-  const targetSeqRef = useRef(1);
-  const scoreRef = useRef(0);
+
+  // STRICT DAILY GOAL GATE: 60-second game unlocks ONLY once the daily exercise goal is reached!
+  const today = todayIso();
+  const todayDone = child.todayDateIso === today ? child.todayExercises || 0 : 0;
+  const dailyGoal = Math.max(1, child.dailyGoalCount || (isKinder ? 6 : 10));
+  const remainingToUnlock = Math.max(0, dailyGoal - todayDone);
+  const isGameUnlocked = remainingToUnlock === 0;
+  const dailyGoalPct = Math.min(100, Math.round((todayDone / dailyGoal) * 100));
 
   // Strictly gender- & age-tailored worlds for THIS child!
   const childScenes = useMemo(() => getScenesForChild(child.id), [child.id]);
-  const defaultSceneForChild: WorldSceneId = childScenes[0]?.id || (isSenior ? 'space-station' : isKinder ? 'israel-day' : 'kinneret-sunset');
+  const defaultSceneForChild: WorldSceneId =
+    childScenes[0]?.id || (isSenior ? 'space-station' : isKinder ? 'israel-day' : 'kinneret-sunset');
 
   const unlockedScenes: WorldSceneId[] = useMemo(() => {
     const allowedIds = new Set(childScenes.map((s) => s.id));
@@ -142,6 +132,16 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   const tierStations = useMemo(() => BASE_STATIONS.filter((st) => st.tier === tier), [tier]);
   const placedItems = Array.isArray(child.placedWorldItems) ? child.placedWorldItems : [];
 
+  const gameUpgrades = useMemo(
+    () => ({
+      magnet: child.gameUpgrades?.magnet || 0,
+      shield: child.gameUpgrades?.shield || 0,
+      speed: child.gameUpgrades?.speed || 0,
+      multiplier: child.gameUpgrades?.multiplier || 0,
+    }),
+    [child.gameUpgrades]
+  );
+
   const pet: PetCompanion = useMemo(
     () =>
       child.pet || {
@@ -154,25 +154,73 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     [child.pet, isSenior, isKinder]
   );
   const petInfo = getPetStage(pet);
+  const remainingPetGrowth = petInfo.next ? Math.max(0, petInfo.next.minXp - pet.xp) : 0;
+  const petDashIntervalSec = Math.max(2.2, 5.2 - petInfo.stageIdx * 0.85).toFixed(1);
 
-  // Compute Base Power from upgraded stations + unlocked heroes/items + pet XP
-  const basePower = useMemo(() => {
+  // Rank progression based on real upgrades, heroes, stations, and companion growth
+  const progressScore = useMemo(() => {
     let p = 50 + Math.round((pet.xp || 0) * 0.6) + (child.unlockedWorldItems?.length || 0) * 18;
     const heroCount = (child.unlockedAvatars || []).filter((id) => id.startsWith('hero-')).length;
     p += heroCount * 55;
+    p += (gameUpgrades.magnet + gameUpgrades.shield + gameUpgrades.speed + gameUpgrades.multiplier) * 45;
     for (const st of tierStations) {
       const lvl = baseStations[st.id] || 0;
       if (lvl >= 1) p += st.powerPerLevel[Math.min(2, lvl - 1)];
     }
     return p;
-  }, [pet.xp, child.unlockedWorldItems, child.unlockedAvatars, tierStations, baseStations]);
+  }, [pet.xp, child.unlockedWorldItems, child.unlockedAvatars, gameUpgrades, tierStations, baseStations]);
 
-  const rankInfo = getWorldRank(basePower, tier);
+  const rankInfo = getWorldRank(progressScore, tier);
 
-  // Station perks for mini-game!
-  const shieldLevel = baseStations['hq-shield'] || baseStations['sanct-observatory'] || 0;
-  const radarLevel = baseStations['hq-radar'] || baseStations['sanct-greenhouse'] || baseStations['kinder-rainbow-arch'] || 0;
-  const launcherLevel = baseStations['hq-launcher'] || baseStations['sanct-harp'] || baseStations['kinder-carousel'] || 0;
+  // Real Gameplay Stats combining Game Upgrades + Base Stations + Equipped Hero Perk + Companion!
+  const equippedHeroPerk = useMemo(() => getHeroGamePerk(child.avatarId), [child.avatarId]);
+  const stationTimeLvl = baseStations['hq-shield'] || baseStations['sanct-observatory'] || 0;
+  const stationRareLvl =
+    baseStations['hq-radar'] || baseStations['sanct-greenhouse'] || baseStations['kinder-rainbow-arch'] || 0;
+  const stationMultLvl =
+    (baseStations['hq-vault'] || 0) +
+    (baseStations['sanct-studio'] || 0) +
+    (baseStations['hq-launcher'] || 0) +
+    (baseStations['sanct-harp'] || 0);
+
+  const canvasStats: CanvasGameStats = useMemo(() => {
+    const magnetBase =
+      gameUpgrades.magnet === 3 ? 210 : gameUpgrades.magnet === 2 ? 150 : gameUpgrades.magnet === 1 ? 95 : 0;
+    const magnetRadius = magnetBase + (equippedHeroPerk?.bonusMagnet || 0);
+    const startShields = (isKinder ? 0 : gameUpgrades.shield) + (equippedHeroPerk?.bonusShield || 0);
+    const speedBase =
+      gameUpgrades.speed === 3 ? 1.52 : gameUpgrades.speed === 2 ? 1.35 : gameUpgrades.speed === 1 ? 1.18 : 1.0;
+    const speedMult = speedBase + (equippedHeroPerk?.bonusSpeed || 0);
+    const multBase =
+      gameUpgrades.multiplier === 3 ? 1.85 : gameUpgrades.multiplier === 2 ? 1.5 : gameUpgrades.multiplier === 1 ? 1.25 : 1.0;
+    const scoreMult = Number((multBase + (equippedHeroPerk?.bonusMult || 0) + stationMultLvl * 0.05).toFixed(2));
+    const kinderShieldTimeBonus = isKinder ? gameUpgrades.shield * 4 : 0;
+    const durationSec = 60 + stationTimeLvl * 3 + kinderShieldTimeBonus + (equippedHeroPerk?.bonusTimeSec || 0);
+    const goldChance = Math.min(0.65, 0.24 + stationRareLvl * 0.08);
+
+    return {
+      magnetRadius,
+      startShields,
+      speedMult,
+      scoreMult,
+      durationSec,
+      goldChance,
+      petEmoji: petInfo.current.emoji,
+      petName: pet.name,
+      petStageIdx: petInfo.stageIdx,
+      heroPerkLabel: equippedHeroPerk?.label,
+    };
+  }, [
+    gameUpgrades,
+    equippedHeroPerk,
+    isKinder,
+    stationMultLvl,
+    stationTimeLvl,
+    stationRareLvl,
+    petInfo.current.emoji,
+    petInfo.stageIdx,
+    pet.name,
+  ]);
 
   const triggerBubble = (id: string, text: string, x: number, y: number, magical = false) => {
     setBouncingId(id);
@@ -186,39 +234,73 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     }, 600);
   };
 
-  // ---------- MINI-GAME ENGINE ----------
-  const finishMiniGame = useCallback(
-    (finalScore: number) => {
+  // ---------- 60-SECOND CANVAS GAME LIFECYCLE ----------
+  const handleStartCanvasGame = () => {
+    if (!isGameUnlocked) {
+      playSound('gentle-try', soundEnabled);
+      const msg = g(
+        child,
+        `🔒 עוד ${remainingToUnlock} תרגילים להשלמת היעד היומי (${todayDone}/${dailyGoal}) — ומיד נפתח לך משחק ה-60 שניות!`,
+        `🔒 עוד ${remainingToUnlock} תרגילים להשלמת היעד היומי (${todayDone}/${dailyGoal}) — ומיד נפתח לך משחק ה-60 שניות!`
+      );
+      setLockNotice(msg);
+      if (isKinder && soundEnabled) {
+        speakHebrew(`עוד ${remainingToUnlock} תרגילים קצרים ונפתח לך את משחק הבועות הקסום!`);
+      }
+      return;
+    }
+    setLockNotice('');
+    setGameResult(null);
+    setSpeechBubble(null);
+    setTab('world');
+    setGameActive(true);
+    playSound('magic', soundEnabled);
+    if (isKinder && soundEnabled) {
+      speakHebrew('משחק בועות הקסם מתחיל! לחצי על הבועות והכוכבים למשך דקה שלמה!');
+    }
+  };
+
+  const handleFinishCanvasGame = useCallback(
+    (res: { score: number; starsCollected: number; companionCatches: number; maxCombo: number }) => {
       setGameActive(false);
-      setTargets([]);
       const prevHigh = child.worldHighScore || 0;
-      const isNewRecord = finalScore > prevHigh;
-      const petXp = Math.max(10, Math.min(35, Math.round(finalScore / 8) + 8));
-      const today = todayIso();
-      const canClaimDailyBonus = child.worldMiniGameDateIso !== today && finalScore >= 20;
+      const isNewRecord = res.score > prevHigh;
+      const petGrowth = Math.max(12, Math.min(45, Math.round(res.score / 18) + 10));
+      const todayStr = todayIso();
+      const canClaimDailyBonus = child.worldMiniGameDateIso !== todayStr && res.score >= 30;
       const bonusCoins = canClaimDailyBonus ? DAILY_MINIGAME_BONUS : 0;
 
       playSound('celebrate', soundEnabled);
       if (isKinder && soundEnabled) {
-        speakHebrew(`וואו תהילה! תפסת כל כך הרבה בועות קסם! זכית ב-${finalScore} נקודות!`);
+        speakHebrew(`וואו תהילה! איזה יופי שיחקת! צברת ${res.score} נקודות!`);
       }
 
-      setGameResult({ score: finalScore, isNewRecord, petXp, bonusCoins });
+      setGameResult({
+        ...res,
+        isNewRecord,
+        petGrowth,
+        bonusCoins,
+      });
 
       onUpdateChild((c) => {
         const curPet = c.pet || pet;
-        const nextXp = (curPet.xp || 0) + petXp;
+        const nextGrowth = (curPet.xp || 0) + petGrowth;
+        const badges =
+          nextGrowth >= 40 && !c.badges.includes('badge-pet-evolve')
+            ? [...c.badges, 'badge-pet-evolve']
+            : c.badges;
         return {
           ...c,
           coins: c.coins + bonusCoins,
           totalCoinsEarned: c.totalCoinsEarned + bonusCoins,
-          worldHighScore: Math.max(c.worldHighScore || 0, finalScore),
-          worldMiniGameDateIso: canClaimDailyBonus ? today : c.worldMiniGameDateIso || null,
+          worldHighScore: Math.max(c.worldHighScore || 0, res.score),
+          worldMiniGameDateIso: canClaimDailyBonus ? todayStr : c.worldMiniGameDateIso || null,
           pet: {
             ...curPet,
-            xp: nextXp,
+            xp: nextGrowth,
             happiness: Math.min(100, (curPet.happiness || 80) + 12),
           },
+          badges,
           updatedAt: Date.now(),
         };
       });
@@ -226,144 +308,24 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     [child.worldHighScore, child.worldMiniGameDateIso, isKinder, onUpdateChild, pet, soundEnabled]
   );
 
-  const startMiniGame = () => {
-    const duration = 25 + shieldLevel * 3;
-    scoreRef.current = 0;
-    setGameScore(0);
-    setGameCombo(0);
-    setGameTimeLeft(duration);
-    setTargets([]);
-    setPops([]);
-    setGameResult(null);
-    setSpeechBubble(null);
-    setGameActive(true);
-    playSound('magic', soundEnabled);
-    if (isKinder && soundEnabled) {
-      speakHebrew('בועות הקסם מתחילות! לחצי מהר על הבועות והכוכבים!');
-    }
-  };
-
-  useEffect(() => {
-    if (!gameActive) return;
-
-    const timerInterval = window.setInterval(() => {
-      setGameTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timerInterval);
-          window.setTimeout(() => finishMiniGame(scoreRef.current), 40);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    const spawnMs = isKinder ? 880 : isSenior ? 620 : 720;
-    const spawnInterval = window.setInterval(() => {
-      const now = Date.now();
-      const roll = Math.random();
-      const goldChance = 0.22 + radarLevel * 0.08;
-      let emoji = '💎';
-      let points = 10;
-      let isHazard = false;
-      let size = isKinder ? 68 : 54;
-      let lifeMs = isKinder ? 3400 : isSenior ? 2050 : 2500;
-
-      if (isSenior) {
-        if (roll < 0.16) {
-          emoji = '🪨';
-          points = -15;
-          isHazard = true;
-          size = 52;
-          lifeMs = 2100;
-        } else if (roll < 0.16 + goldChance * 0.45) {
-          emoji = '☄️';
-          points = 40;
-          size = 58;
-          lifeMs = 1750;
-        } else if (roll < 0.16 + goldChance) {
-          emoji = '⭐';
-          points = 25;
-          size = 56;
-        } else {
-          emoji = '💎';
-          points = 12;
-        }
-      } else if (isKinder) {
-        const pool = ['🫧', '🦋', '⭐', '🌸', '🎈'];
-        emoji = pool[Math.floor(Math.random() * pool.length)];
-        points = emoji === '⭐' ? 20 : 10;
-        size = 72;
-      } else {
-        if (roll < goldChance * 0.5) {
-          emoji = '🦋';
-          points = 35;
-          size = 58;
-        } else if (roll < goldChance) {
-          emoji = '🌸';
-          points = 25;
-          size = 56;
-        } else {
-          emoji = '✨';
-          points = 12;
-          size = 54;
-        }
-      }
-
-      const id = ++targetSeqRef.current;
-      const nextTarget: ArcadeTarget = {
-        id,
-        x: 10 + Math.random() * 80,
-        y: 16 + Math.random() * 68,
-        emoji,
-        points,
-        isHazard,
-        size,
-        createdAt: now,
-        lifeMs,
-      };
-
-      setTargets((prev) => [...prev.filter((t) => now - t.createdAt < t.lifeMs).slice(-7), nextTarget]);
-    }, spawnMs);
-
-    return () => {
-      window.clearInterval(timerInterval);
-      window.clearInterval(spawnInterval);
-    };
-  }, [gameActive, finishMiniGame, isKinder, isSenior, radarLevel]);
-
-  const hitArcadeTarget = (e: React.PointerEvent, t: ArcadeTarget) => {
-    e.stopPropagation();
-    setTargets((prev) => prev.filter((item) => item.id !== t.id));
-
-    let delta = t.points;
-    if (t.isHazard) {
-      setGameCombo(0);
-      playSound('gentle-try', soundEnabled);
-    } else {
-      const nextCombo = gameCombo + 1;
-      setGameCombo(nextCombo);
-      const mult = nextCombo >= 8 ? 3 : nextCombo >= 4 ? 2 : 1;
-      delta = t.points * mult + launcherLevel * 3;
-      playSound(t.points >= 25 ? 'magic' : 'pop', soundEnabled);
-    }
-
-    scoreRef.current = Math.max(0, scoreRef.current + delta);
-    setGameScore(scoreRef.current);
-
-    const popId = ++targetSeqRef.current;
-    setPops((prev) => [
-      ...prev.slice(-6),
-      {
-        id: popId,
-        x: t.x,
-        y: t.y,
-        text: delta >= 0 ? `+${delta}` : `${delta}`,
-        negative: delta < 0,
+  // ---------- GAME UPGRADES SHOP ----------
+  const buyGameUpgrade = (key: GameUpgradeKey, nextLvl: number, cost: number, label: string) => {
+    if (child.coins < cost) return;
+    playSound('celebrate', soundEnabled);
+    onUpdateChild((c) => ({
+      ...c,
+      coins: c.coins - cost,
+      gameUpgrades: {
+        magnet: c.gameUpgrades?.magnet || 0,
+        shield: c.gameUpgrades?.shield || 0,
+        speed: c.gameUpgrades?.speed || 0,
+        multiplier: c.gameUpgrades?.multiplier || 0,
+        [key]: nextLvl,
       },
-    ]);
-    window.setTimeout(() => {
-      setPops((prev) => prev.filter((p) => p.id !== popId));
-    }, 650);
+      badges: !c.badges.includes('badge-collector') ? [...c.badges, 'badge-collector'] : c.badges,
+      updatedAt: Date.now(),
+    }));
+    triggerBubble(`upg-${key}`, `⚡ שודרג: ${label} — פעיל מעכשיו במשחק ה-60 שניות!`, 50, 44, true);
   };
 
   // ---------- STATION UPGRADES ----------
@@ -377,12 +339,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         ...(c.baseStations || {}),
         [stationId]: nextLevel,
       },
-      badges:
-        !c.badges.includes('badge-collector') ? [...c.badges, 'badge-collector'] : c.badges,
+      badges: !c.badges.includes('badge-collector') ? [...c.badges, 'badge-collector'] : c.badges,
       updatedAt: Date.now(),
     }));
-    const msg = `⚡ שודרג ל-${label} (רמה ${nextLevel})!`;
-    triggerBubble(stationId, msg, 50, 48, true);
+    triggerBubble(stationId, `⚡ נבנה ושודרג: ${label} (רמה ${nextLevel})!`, 50, 48, true);
   };
 
   // ---------- DRAG & TAP WORLD ITEMS ----------
@@ -424,8 +384,8 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   const feedPet = () => {
     if (child.coins < FEED_COST) return;
     playSound('magic', soundEnabled);
-    const nextXp = pet.xp + 25;
-    const evolved = petInfo.next && nextXp >= petInfo.next.minXp;
+    const nextGrowth = pet.xp + 25;
+    const evolved = petInfo.next && nextGrowth >= petInfo.next.minXp;
     onUpdateChild((c) => {
       const badges =
         evolved && !c.badges.includes('badge-pet-evolve') ? [...c.badges, 'badge-pet-evolve'] : c.badges;
@@ -434,7 +394,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         coins: c.coins - FEED_COST,
         pet: {
           ...pet,
-          xp: nextXp,
+          xp: nextGrowth,
           happiness: Math.min(100, pet.happiness + 20),
           lastFedDateIso: todayIso(),
         },
@@ -444,7 +404,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     });
     const msg = evolved
       ? `🎉 וואו!! ${pet.name} התפתח לשלב חדש: ${petInfo.next!.label}!`
-      : `🍎 טעים! ${pet.name} קיבל +25 נק׳ צמיחה ושמח מאוד!`;
+      : `🍎 טעים! ${pet.name} קיבל +25 נקודות צמיחה ומתחזק למשחק ה-60 שניות!`;
     setPetFeedback(msg);
     triggerBubble('pet-companion', msg, 50, 74, true);
   };
@@ -477,7 +437,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       },
       updatedAt: Date.now(),
     }));
-    setPetFeedback(`איזה כיף! ${def.defaultNick} הצטרף אליך למסע!`);
+    setPetFeedback(`איזה כיף! ${def.defaultNick} הצטרף אליך כחבר המלווה בעולם ובמשחק!`);
   };
 
   const buyOrEquipScene = (sceneId: WorldSceneId, price: number) => {
@@ -625,19 +585,13 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       ? `🦋 הַגָּן הַקָּסוּם שֶׁל ${child.name}`
       : `🌿 שמורת החכמה והקסם של ${child.name}`;
 
-  const miniGameBtnLabel = isSenior
-    ? '⚡ הפעל משימת הגנת הבסיס!'
+  const gameTitle = isSenior
+    ? `🚀 מסע שביטים בגלקסיה (${canvasStats.durationSec} שניות)`
     : isKinder
-      ? '🫧 שַׂחֲקִי בּוּעוֹת קֶסֶם!'
-      : '✨ שחקי ציד גחליליות בשמורה!';
+      ? `🫧 מְסִבַּת בּוּעוֹת הַקֶּסֶם (${canvasStats.durationSec} שניות)`
+      : `🦋 מעוף הפרפרים בשמורת האור (${canvasStats.durationSec} שניות)`;
 
-  const miniGameDesc = isSenior
-    ? 'תפוס כוכבי אנרגיה ושביטים (והיזהר מאסטרואידים 🪨!) כדי לשבור שיא ולחזק את הגור!'
-    : isKinder
-      ? 'לַחֲצִי עַל הַבּוּעוֹת וְהַכּוֹכָבִים הַשְּׂמֵחִים!'
-      : 'תפסי גחליליות, פרפרים ושקדיות זוהרות כדי לשבור שיא ולפתח את החבר למסע!';
-
-  const dailyBonusAvailable = child.worldMiniGameDateIso !== todayIso();
+  const dailyBonusAvailable = child.worldMiniGameDateIso !== today;
 
   return (
     <div className={`subpage-wrap world-tier-${tier}`}>
@@ -661,7 +615,9 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
               className="btn btn-soft btn-sm"
               onClick={() =>
                 speakHebrew(
-                  'ברוכה הבאה לגן הקסום של תהילה! לחצי על הכפתור הגדול כדי לשחק בבועות קסם, או לחצי על הפרפר כדי להאכיל ולשחק איתו!'
+                  isGameUnlocked
+                    ? 'איזה יופי תהילה! השלמת את המשימות של היום! עכשיו משחק הבועות הקסום פתוח עבורך לדקה שלמה!'
+                    : `ברוכה הבאה לגן הקסום של תהילה! נשאר עוד ${remainingToUnlock} תרגילים קצרים ונפתח לך את משחק הבועות הקסום!`
                 )
               }
             >
@@ -673,7 +629,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       </header>
 
       <main className="subpage-main">
-        {/* AGE-TAILORED COMMANDER / EXPLORER / GARDENER HUD BANNER */}
+        {/* AGE-TAILORED HUD BANNER — Clear Hebrew Game Abilities & Companion Status (ZERO XP / ZERO MYSTERY POWER) */}
         <section className={`world-hud-banner tier-${tier}`}>
           <div className="hud-rank-block">
             <span className="hud-rank-badge">{rankInfo.badge}</span>
@@ -687,32 +643,57 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
 
           <div className="hud-stats-strip">
             <div className="hud-stat-pill">
-              <Zap size={16} />
-              <span>עוצמה: <strong>{basePower}</strong></span>
-            </div>
-            <div className="hud-stat-pill">
               <Trophy size={16} />
               <span>שיא משחק: <strong>{child.worldHighScore || 0}</strong></span>
             </div>
+            <div className="hud-stat-pill" title="יכולות פעילות במשחק ה-60 שניות">
+              <span>🎮</span>
+              <span>
+                יכולות למשחק: <strong>🛡️{canvasStats.startShields} · 🧲{gameUpgrades.magnet} · ✨×{canvasStats.scoreMult}</strong>
+              </span>
+            </div>
             <div className="hud-stat-pill">
               <span>{petInfo.current.emoji}</span>
-              <span>{pet.name} · <strong>{pet.xp} XP</strong></span>
+              <span>
+                {pet.name} · <strong>שלב {petInfo.stageIdx + 1}/4 ({pet.xp} נק׳ צמיחה)</strong>
+              </span>
             </div>
           </div>
 
           <button
             type="button"
-            className={`btn btn-lg hud-play-btn ${gameActive ? 'btn-soft' : 'btn-accent'}`}
-            onClick={gameActive ? () => finishMiniGame(scoreRef.current) : startMiniGame}
+            className={`btn btn-lg hud-play-btn ${
+              !isGameUnlocked ? 'btn-soft is-locked-game' : gameActive ? 'btn-soft' : 'btn-accent'
+            }`}
+            onClick={gameActive ? () => setGameActive(false) : handleStartCanvasGame}
           >
-            <Gamepad2 size={20} /> {gameActive ? g(child, '⏹️ סיים משימה', '⏹️ סיימי משחק') : miniGameBtnLabel}
+            {!isGameUnlocked ? (
+              <>
+                <Lock size={18} /> נפתח אחרי היעד היומי ({todayDone}/{dailyGoal})
+              </>
+            ) : gameActive ? (
+              <>⏹️ סגור משחק</>
+            ) : (
+              <>
+                <Gamepad2 size={20} /> {g(child, 'שחק 60 שניות!', 'שחקי 60 שניות!')}
+              </>
+            )}
           </button>
         </section>
+
+        {lockNotice && (
+          <div className="game-locked-toast">
+            <span>{lockNotice}</span>
+            <button type="button" className="btn btn-primary btn-xs" onClick={onBack}>
+              <BookOpen size={14} /> {g(child, 'חזור להשלים תרגילים', 'חזרי להשלים תרגילים')}
+            </button>
+          </div>
+        )}
 
         {/* NAVIGATION TABS */}
         <div className="section-switch-bar wrap">
           <button type="button" className={`seg-btn ${tab === 'world' ? 'active' : ''}`} onClick={() => setTab('world')}>
-            {isSenior ? '🚀 מפקדת הבסיס ומשימה' : isKinder ? '🦋 הַגָּן וּבוּעוֹת' : '🌿 השמורה והמשחק'}
+            {isSenior ? '🚀 מפקדת הבסיס ומשחק 60 שנ׳' : isKinder ? '🦋 הַגָּן וּמִשְׂחַק הַבּוּעוֹת' : '🌿 השמורה ומשחק 60 שנ׳'}
           </button>
           <button type="button" className={`seg-btn ${tab === 'heroes' ? 'active' : ''}`} onClick={() => setTab('heroes')}>
             <Shield size={16} />{' '}
@@ -729,127 +710,102 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </button>
         </div>
 
-        {/* TAB 1: HD ILLUSTRATED INTERACTIVE WORLD + MINI-GAME + UPGRADEABLE STATIONS */}
+        {/* TAB 1: HD WORLD STAGE + 60-SECOND CANVAS GAME (DAILY GOAL GATED) + GAME UPGRADES + COMPANION */}
         {tab === 'world' && (
           <div className="world-layout">
             <section className="world-canvas-card hd-world-card">
-              <div
-                ref={sceneRef}
-                className={`world-scene world-scene-hd tier-${tier} ${gameActive ? 'is-playing' : ''}`}
-                onPointerMove={handleWorldPointerMove}
-                onPointerUp={() => setDraggingId(null)}
-                onClick={() => !gameActive && setSpeechBubble(null)}
-                role="region"
-                aria-label={worldHeading}
-              >
-                {/* FULL-BLEED CUSTOM HD ILLUSTRATED ARTWORK */}
-                <img
-                  src={activeSceneDef.imageSrc}
-                  alt={activeSceneDef.name}
-                  className="world-bg-artwork"
-                  draggable={false}
+              {gameActive ? (
+                <WorldCanvasGame
+                  tier={tier}
+                  childName={child.name}
+                  soundEnabled={soundEnabled}
+                  stats={canvasStats}
+                  onFinish={handleFinishCanvasGame}
                 />
-                <div className={`world-bg-vignette tier-${tier}`} aria-hidden="true" />
+              ) : (
+                <div
+                  ref={sceneRef}
+                  className={`world-scene world-scene-hd tier-${tier}`}
+                  onPointerMove={handleWorldPointerMove}
+                  onPointerUp={() => setDraggingId(null)}
+                  onClick={() => setSpeechBubble(null)}
+                  role="region"
+                  aria-label={worldHeading}
+                >
+                  {/* FULL-BLEED CUSTOM HD ILLUSTRATED ARTWORK */}
+                  <img
+                    src={activeSceneDef.imageSrc}
+                    alt={activeSceneDef.name}
+                    className="world-bg-artwork"
+                    draggable={false}
+                  />
+                  <div className={`world-bg-vignette tier-${tier}`} aria-hidden="true" />
 
-                {/* LIVE ATMOSPHERIC EFFECTS */}
-                {activeEffect === 'rainbow' && <div className="world-fx-rainbow" aria-hidden="true" />}
-                {activeEffect === 'stars' && (
-                  <div className="world-fx-stars" aria-hidden="true">
-                    {['✦', '★', '✧', '⭐', '✦', '★', '✧', '✦'].map((s, i) => (
-                      <span key={i} style={{ left: `${10 + i * 11}%`, animationDelay: `${i * 0.4}s` }}>
-                        {s}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {activeEffect === 'snow' && (
-                  <div className="world-fx-snow" aria-hidden="true">
-                    {Array.from({ length: 14 }).map((_, i) => (
-                      <span key={i} style={{ left: `${5 + i * 7}%`, animationDelay: `${(i % 5) * 0.55}s` }}>
-                        ❄
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {activeEffect === 'fireworks' && (
-                  <div className="world-fx-fireworks" aria-hidden="true">
-                    <span className="fw fw-1">🎆</span>
-                    <span className="fw fw-2">🎇</span>
-                    <span className="fw fw-3">✨</span>
-                  </div>
-                )}
-
-                {/* LIVE MINI-GAME OVERLAY HUD + CLICKABLE TARGETS */}
-                {gameActive && (
-                  <>
-                    <div className="arcade-hud-bar" onClick={(e) => e.stopPropagation()}>
-                      <span className="arcade-pill score">⚡ {gameScore}</span>
-                      {gameCombo >= 2 && <span className="arcade-pill combo">🔥 קומבו ×{gameCombo >= 8 ? 3 : gameCombo >= 4 ? 2 : 1}!</span>}
-                      <span className="arcade-pill timer">⏱️ {gameTimeLeft}s</span>
-                    </div>
-
-                    {targets.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        className={`arcade-target ${t.isHazard ? 'is-hazard' : ''} ${t.points >= 25 ? 'is-rare' : ''}`}
-                        style={{
-                          left: `${t.x}%`,
-                          top: `${t.y}%`,
-                          width: `${t.size}px`,
-                          height: `${t.size}px`,
-                        }}
-                        onPointerDown={(e) => hitArcadeTarget(e, t)}
-                      >
-                        <span>{t.emoji}</span>
-                      </button>
-                    ))}
-
-                    {pops.map((p) => (
-                      <div
-                        key={p.id}
-                        className={`arcade-pop-float ${p.negative ? 'neg' : ''}`}
-                        style={{ left: `${p.x}%`, top: `${p.y}%` }}
-                      >
-                        {p.text}
-                      </div>
-                    ))}
-                  </>
-                )}
-
-                {/* POST-GAME RESULT CELEBRATION OVERLAY */}
-                {!gameActive && gameResult && (
-                  <div className="arcade-result-overlay" onClick={(e) => e.stopPropagation()}>
-                    <div className="arcade-result-card">
-                      <div className="arcade-result-icon">{gameResult.isNewRecord ? '🏆' : '🌟'}</div>
-                      <h3>
-                        {gameResult.isNewRecord
-                          ? `שיא חדש ${child.name}!! ${gameResult.score} נקודות!`
-                          : `כל הכבוד ${child.name}! ${gameResult.score} נקודות!`}
-                      </h3>
-                      <div className="arcade-rewards-row">
-                        <span className="reward-chip">
-                          {petInfo.current.emoji} +{gameResult.petXp} XP לחבר למסע
+                  {/* LIVE ATMOSPHERIC EFFECTS */}
+                  {activeEffect === 'rainbow' && <div className="world-fx-rainbow" aria-hidden="true" />}
+                  {activeEffect === 'stars' && (
+                    <div className="world-fx-stars" aria-hidden="true">
+                      {['✦', '★', '✧', '⭐', '✦', '★', '✧', '✦'].map((s, i) => (
+                        <span key={i} style={{ left: `${10 + i * 11}%`, animationDelay: `${i * 0.4}s` }}>
+                          {s}
                         </span>
-                        {gameResult.bonusCoins > 0 && (
-                          <span className="reward-chip gold">🪙 +{gameResult.bonusCoins} בונוס יומי!</span>
-                        )}
-                      </div>
-                      <div className="arcade-result-actions">
-                        <button type="button" className="btn btn-primary" onClick={startMiniGame}>
-                          <Play size={16} /> {g(child, 'שחק שוב!', 'שחקי שוב!')}
-                        </button>
-                        <button type="button" className="btn btn-soft" onClick={() => setGameResult(null)}>
-                          {isSenior ? 'חזרה לבסיס' : isKinder ? 'חֲזָרָה לַגָּן' : 'חזרה לשמורה'}
-                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {activeEffect === 'snow' && (
+                    <div className="world-fx-snow" aria-hidden="true">
+                      {Array.from({ length: 14 }).map((_, i) => (
+                        <span key={i} style={{ left: `${5 + i * 7}%`, animationDelay: `${(i % 5) * 0.55}s` }}>
+                          ❄
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {activeEffect === 'fireworks' && (
+                    <div className="world-fx-fireworks" aria-hidden="true">
+                      <span className="fw fw-1">🎆</span>
+                      <span className="fw fw-2">🎇</span>
+                      <span className="fw fw-3">✨</span>
+                    </div>
+                  )}
+
+                  {/* POST-GAME RESULT CELEBRATION OVERLAY */}
+                  {gameResult && (
+                    <div className="arcade-result-overlay" onClick={(e) => e.stopPropagation()}>
+                      <div className="arcade-result-card">
+                        <div className="arcade-result-icon">{gameResult.isNewRecord ? '🏆' : '🌟'}</div>
+                        <h3>
+                          {gameResult.isNewRecord
+                            ? `שיא חדש ${child.name}!! ${gameResult.score} נקודות!`
+                            : `כל הכבוד ${child.name}! ${gameResult.score} נקודות!`}
+                        </h3>
+                        <p className="muted-note" style={{ margin: '0 0 8px' }}>
+                          תפסת {gameResult.starsCollected} פרסים · רצף מקסימלי ×{gameResult.maxCombo}
+                          {gameResult.companionCatches > 0 &&
+                            ` · ${petInfo.current.emoji} ${pet.name} תפס עבורך ${gameResult.companionCatches}!`}
+                        </p>
+                        <div className="arcade-rewards-row">
+                          <span className="reward-chip">
+                            {petInfo.current.emoji} +{gameResult.petGrowth} נקודות צמיחה לחבר המלווה
+                          </span>
+                          {gameResult.bonusCoins > 0 && (
+                            <span className="reward-chip gold">🪙 +{gameResult.bonusCoins} בונוס יומי!</span>
+                          )}
+                        </div>
+                        <div className="arcade-result-actions">
+                          <button type="button" className="btn btn-primary" onClick={handleStartCanvasGame}>
+                            <Play size={16} /> {g(child, 'שחק שוב (60 שניות)!', 'שחקי שוב (60 שניות)!')}
+                          </button>
+                          <button type="button" className="btn btn-soft" onClick={() => setGameResult(null)}>
+                            {isSenior ? 'חזרה לבסיס' : isKinder ? 'חֲזָרָה לַגָּן' : 'חזרה לשמורה'}
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* BUILT UPGRADEABLE BASE STATIONS ON STAGE (when not playing mini-game) */}
-                {!gameActive &&
-                  tierStations.map((st) => {
+                  {/* BUILT UPGRADEABLE BASE STATIONS ON STAGE */}
+                  {tierStations.map((st) => {
                     const lvl = baseStations[st.id] || 0;
                     if (lvl <= 0) return null;
                     return (
@@ -860,24 +816,17 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                         style={{ left: `${st.x}%`, top: `${st.y}%` }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          triggerBubble(
-                            st.id,
-                            `${st.levelNames[lvl - 1]} (רמה ${lvl}) — ${st.perk}`,
-                            st.x,
-                            st.y,
-                            true
-                          );
+                          triggerBubble(st.id, `${st.levelNames[lvl - 1]} (רמה ${lvl}) — ${st.perk}`, st.x, st.y, true);
                         }}
                       >
                         <span className="station-node-icon">{st.icon}</span>
-                        <span className="station-node-lvl">Lv.{lvl}</span>
+                        <span className="station-node-lvl">רמה {lvl}</span>
                       </button>
                     );
                   })}
 
-                {/* DRAGGABLE & TAP-TO-TALK WORLD ITEMS & ILLUSTRATED HERO SQUAD */}
-                {!gameActive &&
-                  placedItems.map((p) => {
+                  {/* DRAGGABLE & TAP-TO-TALK WORLD ITEMS & ILLUSTRATED HERO SQUAD */}
+                  {placedItems.map((p) => {
                     const def = WORLD_ITEMS.find((w) => w.id === p.itemId);
                     if (!def) return null;
                     if (def.allowedChildren && !def.allowedChildren.includes(child.id)) return null;
@@ -905,8 +854,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                     );
                   })}
 
-                {/* COMPANION PET RIGHT ON THE ILLUSTRATED FLOOR */}
-                {!gameActive && (
+                  {/* COMPANION PET RIGHT ON THE ILLUSTRATED FLOOR */}
                   <button
                     type="button"
                     className={`world-pet-actor hd-pet ${bouncingId === 'pet-companion' ? 'bouncing' : ''}`}
@@ -919,47 +867,154 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                     <span className="pet-actor-emoji">{petInfo.current.emoji}</span>
                     <span className="pet-actor-tag">{pet.name}</span>
                   </button>
-                )}
 
-                {/* LIVE SPEECH BUBBLE */}
-                {!gameActive && speechBubble && (
-                  <div
-                    className="world-speech-bubble"
-                    style={{ left: `${speechBubble.x}%`, top: `${speechBubble.y}%` }}
-                  >
-                    {speechBubble.text}
-                  </div>
-                )}
+                  {/* LIVE SPEECH BUBBLE */}
+                  {speechBubble && (
+                    <div
+                      className="world-speech-bubble"
+                      style={{ left: `${speechBubble.x}%`, top: `${speechBubble.y}%` }}
+                    >
+                      {speechBubble.text}
+                    </div>
+                  )}
 
-                {/* BOTTOM ACTION STRIP ON STAGE */}
-                {!gameActive && !gameResult && (
-                  <div className="world-stage-bottom-bar" onClick={(e) => e.stopPropagation()}>
-                    <span className="stage-scene-label">
-                      {activeSceneDef.emoji} {activeSceneDef.name}
-                    </span>
-                    <span className="stage-hint-mini">
-                      {isSenior
-                        ? 'גרור גיבורים ופריטים · לחץ על עמדה או הפעל משימת הגנה!'
-                        : isKinder
-                          ? '👆 לַחֲצִי עַל הַפַּרְפָּר אוֹ שַׂחֲקִי בּוּעוֹת!'
-                          : 'גררי חברות ופריטים · לחצי על עמדה או שחקי בציד גחליליות!'}
-                    </span>
+                  {/* BOTTOM ACTION STRIP ON STAGE */}
+                  {!gameResult && (
+                    <div className="world-stage-bottom-bar" onClick={(e) => e.stopPropagation()}>
+                      <span className="stage-scene-label">
+                        {activeSceneDef.emoji} {activeSceneDef.name}
+                      </span>
+                      <span className="stage-hint-mini">
+                        {isSenior
+                          ? 'גרור גיבורים ופריטים על הבמה · שדרג יכולות למשחק ה-60 שניות!'
+                          : isKinder
+                            ? '👆 לַחֲצִי עַל הַפַּרְפָּר אוֹ קַשְּׁטִי אֶת הַגָּן!'
+                            : 'גררי חברות ופריטים על הבמה · שדרגי יכולות למשחק ה-60 שניות!'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* DAILY-GOAL-GATED 60-SECOND GAME LAUNCH STRIP */}
+              {!gameActive && (
+                <div className={`world-arcade-strip ${isGameUnlocked ? 'unlocked' : 'locked'}`}>
+                  <div style={{ flex: 1 }}>
+                    <div className="arcade-strip-title-row">
+                      <strong>{gameTitle}</strong>
+                      {isGameUnlocked ? (
+                        <span className="done-chip">🔓 פתוח למשחק היום!</span>
+                      ) : (
+                        <span className="locked-goal-chip">🔒 נפתח אחרי השלמת היעד היומי</span>
+                      )}
+                    </div>
+
+                    {isGameUnlocked ? (
+                      <p className="muted-note" style={{ margin: '4px 0 0' }}>
+                        {g(
+                          child,
+                          `כל הכבוד שהשלמת את היעד היומי (${todayDone}/${dailyGoal})! שדרוגי החנות, הגיבור והחבר המלווה שלך פעילים בתוך המשחק!`,
+                          `כל הכבוד שהשלמת את היעד היומי (${todayDone}/${dailyGoal})! שדרוגי החנות, הגיבורה והחבר המלווה שלך פעילים בתוך המשחק!`
+                        )}
+                        {dailyBonusAvailable && ` · 🎁 בונוס יומי זמין: +${DAILY_MINIGAME_BONUS} 🪙!`}
+                      </p>
+                    ) : (
+                      <div className="game-locked-panel">
+                        <p style={{ margin: '4px 0 6px' }}>
+                          {g(
+                            child,
+                            `נשאר לך להשלים עוד ${remainingToUnlock} תרגילים מתוך ${dailyGoal} היום — וברגע שתסיים, משחק ה-60 שניות ייפתח מיד!`,
+                            `נשאר לך להשלים עוד ${remainingToUnlock} תרגילים מתוך ${dailyGoal} היום — וברגע שתסיימי, משחק ה-60 שניות ייפתח מיד!`
+                          )}
+                        </p>
+                        <div className="progress-track">
+                          <div className="progress-fill" style={{ width: `${dailyGoalPct}%` }} />
+                        </div>
+                        <small className="muted-note">
+                          התקדמות היום: {todayDone} מתוך {dailyGoal} תרגילים ({dailyGoalPct}%) · אפשר בינתיים לקנות שדרוגים בחנות!
+                        </small>
+                      </div>
+                    )}
                   </div>
+
+                  {isGameUnlocked ? (
+                    <button type="button" className="btn btn-primary btn-lg" onClick={handleStartCanvasGame}>
+                      <Play size={18} /> {g(child, 'התחל משחק 60 שניות!', 'התחילי משחק 60 שניות!')}
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-primary" onClick={onBack}>
+                      <BookOpen size={17} /> {g(child, 'חזור להשלים את היעד היומי', 'חזרי להשלים את היעד היומי')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* REAL GAME-LINKED ABILITY UPGRADES SHOP (DIRECTLY POWERS THE 60-SECOND CANVAS GAME!) */}
+            <section className="card-panel">
+              <div className="section-intro-row" style={{ marginBottom: 12 }}>
+                <div>
+                  <h3>🎮 שדרוגי יכולות למשחק ה-60 שניות (רמות 1–3)</h3>
+                  <p className="muted-note" style={{ margin: 0 }}>
+                    כל שדרוג שרוכשים כאן עובד בפועל בתוך משחק ה-60 שניות ועוזר לשבור שיאים גבוהים יותר!
+                  </p>
+                </div>
+                {equippedHeroPerk && (
+                  <span className="hero-active-perk-chip">כוח דמות פעילה: {equippedHeroPerk.label}</span>
                 )}
               </div>
 
-              {/* QUICK MINI-GAME CALLOUT STRIP BELOW STAGE */}
-              <div className="world-arcade-strip">
-                <div>
-                  <strong>🎮 {isSenior ? 'משימת הגנת הבסיס (25 שניות)' : isKinder ? '🫧 מִשְׂחַק בּוּעוֹת הַקֶּסֶם!' : '✨ ציד הגחליליות בשמורה (25 שניות)'}</strong>
-                  <p className="muted-note" style={{ margin: '2px 0 0' }}>
-                    {miniGameDesc}
-                    {dailyBonusAvailable && ' · 🎁 בונוס יומי זמין: +15 🪙!'}
-                  </p>
-                </div>
-                <button type="button" className="btn btn-primary" onClick={startMiniGame} disabled={gameActive}>
-                  <Play size={16} /> {isKinder ? 'שַׂחֲקִי!' : g(child, 'התחל משחק!', 'התחילי משחק!')}
-                </button>
+              <div className="game-upgrades-grid">
+                {GAME_UPGRADES_CATALOG.map((upg) => {
+                  const curLvl = gameUpgrades[upg.key] || 0;
+                  const isMax = curLvl >= 3;
+                  const nextLvl = curLvl + 1;
+                  const cost = !isMax ? upg.costs[curLvl] : 0;
+                  const canAfford = child.coins >= cost;
+
+                  return (
+                    <div key={upg.key} className={`station-card game-upg-card ${curLvl > 0 ? 'built' : ''} ${isMax ? 'maxed' : ''}`}>
+                      <div className="station-card-top">
+                        <span className="station-card-icon">{upg.icon}</span>
+                        <div className="station-stars">
+                          {[1, 2, 3].map((n) => (
+                            <span key={n} className={`lvl-pip ${n <= curLvl ? 'lit' : ''}`}>
+                              ★
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <h4>{upg.name}</h4>
+                      <p className="station-desc">{upg.desc}</p>
+                      <div className="station-perk">
+                        {curLvl > 0 ? `✓ פעיל כעת: ${upg.levelLabels[curLvl - 1]}` : `רמה 1 תיתן: ${upg.levelLabels[0]}`}
+                      </div>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isMax ? 'btn-soft' : canAfford ? 'btn-primary' : 'btn-outline'}`}
+                        disabled={isMax || !canAfford}
+                        onClick={() => buyGameUpgrade(upg.key, nextLvl, cost, `${upg.name} (${upg.levelLabels[curLvl]})`)}
+                      >
+                        {isMax ? (
+                          <>
+                            <Check size={15} /> רמה מקסימלית (3/3)
+                          </>
+                        ) : canAfford ? (
+                          <>
+                            {curLvl === 0
+                              ? g(child, '⚡ הפעל שדרוג', '⚡ הפעילי שדרוג')
+                              : g(child, `⬆️ שדרג לרמה ${nextLvl}`, `⬆️ שדרגי לרמה ${nextLvl}`)}{' '}
+                            · 🪙 {cost}
+                          </>
+                        ) : (
+                          <>
+                            <Lock size={14} /> 🪙 {cost} (חסרים {cost - child.coins})
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
@@ -976,10 +1031,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                   </h3>
                   <p className="muted-note" style={{ margin: 0 }}>
                     {isSenior
-                      ? 'כל עמדה שאתה בונה ומשדרג מופיעה על המפה, מעלה את דרגת המפקד ומחזקת אותך במשימת ההגנה!'
+                      ? 'כל עמדה שאתה בונה מופיעה על המפה, מעלה את דרגת המפקד ומוסיפה זמן ובונוסים במשחק ה-60 שניות!'
                       : isKinder
                         ? 'כָּל פִּינָּה שֶׁבּוֹנִים מוֹסִיפָה קֶסֶם וּבוּעוֹת לַגָּן!'
-                        : 'כל פינה שאת בונה ומשדרגת מופיעה בשמורה, מעלה את העוצמה ונותנת בונוסים במשחק הגחליליות!'}
+                        : 'כל פינה שאת בונה מופיעה בשמורה ומוסיפה זמן, פרחים נדירים ובונוס ניקוד במשחק ה-60 שניות!'}
                   </p>
                 </div>
               </div>
@@ -992,7 +1047,6 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                   const cost = !isMax ? st.costs[curLvl] : 0;
                   const canAfford = child.coins >= cost;
                   const nextName = !isMax ? st.levelNames[curLvl] : st.levelNames[2];
-                  const nextPower = !isMax ? st.powerPerLevel[curLvl] : st.powerPerLevel[2];
 
                   return (
                     <div key={st.id} className={`station-card ${curLvl > 0 ? 'built' : ''} ${isMax ? 'maxed' : ''}`}>
@@ -1018,7 +1072,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       </div>
                       <h4>{curLvl > 0 ? st.levelNames[curLvl - 1] : st.name}</h4>
                       <p className="station-desc">{st.desc}</p>
-                      <div className="station-perk">⚡ {st.perk}</div>
+                      <div className="station-perk">🎮 {st.perk}</div>
                       <button
                         type="button"
                         className={`btn btn-sm ${isMax ? 'btn-soft' : canAfford ? 'btn-primary' : 'btn-outline'}`}
@@ -1027,7 +1081,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       >
                         {isMax ? (
                           <>
-                            <Check size={15} /> רמה מקסימלית (⚡{nextPower})
+                            <Check size={15} /> רמה מקסימלית (3/3)
                           </>
                         ) : canAfford ? (
                           <>
@@ -1048,27 +1102,33 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
               </div>
             </section>
 
-            {/* COMPANION PET + HD SCENES + EFFECTS */}
+            {/* PURE-HEBREW COMPANION (חבר מלווה — CLEAR STAGES & REAL IN-GAME ROLE!) + HD SCENES */}
             <section className="world-interactive-grid">
               <div className="card-panel pet-care-card">
                 <div className="pet-care-head">
                   <span className="pet-care-avatar">{petInfo.current.emoji}</span>
                   <div>
-                    <h3>
-                      {isSenior ? 'שותף המשימה: ' : 'החבר למסע: '}
-                      {pet.name}
-                    </h3>
+                    <h3>חבר מלווה: {pet.name}</h3>
                     <div className="muted-note">
-                      שלב {petInfo.stageIdx + 1}/4: <strong>{petInfo.current.label}</strong> · {pet.xp} XP
+                      שלב {petInfo.stageIdx + 1} מתוך 4: <strong>{petInfo.current.label}</strong> · {pet.xp} נקודות צמיחה
                     </div>
                   </div>
+                </div>
+
+                <div className="companion-role-box">
+                  🎮 <strong>התפקיד של {pet.name} במשחק ה-60 שניות:</strong> עף לצידך ותופס עבורך כוכבים אוטומטית כל{' '}
+                  <strong>{petDashIntervalSec} שניות</strong>! ככל שהוא מתפתח לשלבים הבאים, הוא תופס מהר יותר!
                 </div>
 
                 {petInfo.next ? (
                   <div className="pet-xp-wrap">
                     <div className="pet-xp-label">
-                      <span>השלב הבא: {petInfo.next.emoji} {petInfo.next.label}</span>
-                      <span>{pet.xp} / {petInfo.next.minXp} XP</span>
+                      <span>
+                        השדרוג הבא (שלב {petInfo.stageIdx + 2}/4): {petInfo.next.emoji} <strong>{petInfo.next.label}</strong>
+                      </span>
+                      <span>
+                        עוד <strong>{remainingPetGrowth}</strong> נקודות צמיחה!
+                      </span>
                     </div>
                     <div className="progress-track">
                       <div
@@ -1076,9 +1136,12 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                         style={{ width: `${Math.min(100, Math.round((pet.xp / petInfo.next.minXp) * 100))}%` }}
                       />
                     </div>
+                    <small className="muted-note">
+                      {pet.xp} מתוך {petInfo.next.minXp} נקודות צמיחה (מקבלים בכל תרגול, במשחק ה-60 שניות ובהאכלה!)
+                    </small>
                   </div>
                 ) : (
-                  <div className="done-chip">👑 החבר שלך הגיע לשלב האגדי הגבוה ביותר!</div>
+                  <div className="done-chip">👑 {pet.name} הגיע לשלב האגדי הגבוה ביותר (4 מתוך 4)!</div>
                 )}
 
                 <div className="pet-actions-row">
@@ -1091,14 +1154,14 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                     disabled={child.coins < FEED_COST}
                     onClick={feedPet}
                   >
-                    🍎 {isSenior ? 'אנרגיה' : g(child, 'האכל', 'האכילי')} (+25 XP · 🪙 {FEED_COST})
+                    🍎 {g(child, 'האכל וגדל', 'האכילי וגדלי')} (+25 נקודות צמיחה · 🪙 {FEED_COST})
                   </button>
                 </div>
 
                 {petFeedback && <div className="pet-feedback-note">{petFeedback}</div>}
 
                 <div className="pet-switch-strip">
-                  <span>{g(child, 'החלף שותף:', 'החליפי חבר למסע:')}</span>
+                  <span>{g(child, 'החלף חבר מלווה:', 'החליפי חבר מלווה:')}</span>
                   {PET_CATALOG.map((p) => (
                     <button
                       key={p.id}
@@ -1244,7 +1307,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </div>
         )}
 
-        {/* TAB 2: GENDER- & AGE-TAILORED ILLUSTRATED HEROES */}
+        {/* TAB 2: GENDER- & AGE-TAILORED ILLUSTRATED HEROES WITH REAL 60s GAME PERKS */}
         {tab === 'heroes' && (
           <div className="games-stack">
             <section className="card-panel heroes-banner-card">
@@ -1257,10 +1320,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
               </h2>
               <p className="muted-note">
                 {isSenior
-                  ? 'צבור מטבעות מתרגול, אתגרי היום ופיצוח חידות כדי לגייס את כל 6 גיבורי שליחי המצוות — מאביר השבת ועד קפטן תרי״ג האגדי!'
+                  ? 'כל גיבור שתבחר כדמות הפעילה שלך מעניק יכולת מיוחדת אמיתית בתוך משחק ה-60 שניות!'
                   : isKinder
-                    ? 'אִסְפִי כּוֹכָבִים וּמַטְבְּעוֹת כְּדֵי לְהַזְמִין אֶת כָּל 5 הַחֲבֵרוֹת הַחֲמוּדוֹת שֶׁל הַגָּן הַקָּסוּם!'
-                    : 'צברי מטבעות מהתמדה בתרגול, אתגרי היום ופיצוח חידות כדי לגייס את כל 6 גיבורות האור — משומרת החסד ועד מפקדת אור תרי״ג האגדית!'}
+                    ? 'כָּל חֲבֵרָה שֶׁתִּבְחֲרִי נוֹתֶנֶת כֹּחַ קֶסֶם מְיֻחָד בְּמִשְׂחַק הַבּוּעוֹת!'
+                    : 'כל גיבורה שתבחרי כדמות הפעילה שלך מעניקה יכולת מיוחדת אמיתית בתוך משחק ה-60 שניות!'}
               </p>
               <div className="heroes-showcase-grid">
                 {heroAvatars.map((av) => {
@@ -1268,9 +1331,13 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                   const active = child.avatarId === av.id;
                   const canAfford = child.coins >= av.price;
                   const rarity = rarityForPrice(av.price);
+                  const perk = getHeroGamePerk(av.id);
                   const pctToBuy = Math.min(100, Math.round((child.coins / Math.max(1, av.price)) * 100));
                   return (
-                    <div key={av.id} className={`hero-shop-card ${rarity.cls} ${active ? 'equipped' : ''} ${!owned ? 'locked' : ''}`}>
+                    <div
+                      key={av.id}
+                      className={`hero-shop-card ${rarity.cls} ${active ? 'equipped' : ''} ${!owned ? 'locked' : ''}`}
+                    >
                       <div className="hero-card-art-wrap">
                         <img src={av.imageSrc} alt={av.name} className="hero-card-art" />
                         <span className={`hero-price-pill ${rarity.cls}`}>
@@ -1279,6 +1346,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       </div>
                       <h4>{av.name}</h4>
                       {av.title && <p className="hero-card-sub">{av.title}</p>}
+                      {perk && <div className="hero-game-perk-tag">🎮 {perk.label}</div>}
                       {!owned && !canAfford && (
                         <div className="progress-track" style={{ width: '100%' }}>
                           <div className="progress-fill" style={{ width: `${pctToBuy}%` }} />

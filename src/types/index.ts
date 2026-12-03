@@ -270,10 +270,42 @@ export interface ChildProfile {
   unlockedEffects?: WorldEffectId[];
   /** Upgradeable base/garden station levels (1..3) inside Personal World */
   baseStations?: Record<string, number>;
+  /** Real gameplay upgrades (levels 0..3) directly powering the 60-second Canvas mini-game! */
+  gameUpgrades?: {
+    magnet: number;
+    shield: number;
+    speed: number;
+    multiplier: number;
+  };
   /** Best score achieved in the Personal World arcade mini-game */
   worldHighScore?: number;
   /** Last date (YYYY-MM-DD) the child claimed the daily mini-game coin bonus */
   worldMiniGameDateIso?: string | null;
+  /** Saved mid-practice session so child can pause ("שמור וצא") and resume exact spot! */
+  savedPractice?: {
+    subject: Subject;
+    modeType: 'topic' | 'exam-practice' | 'mock-exam' | 'daily-challenge';
+    topicId?: string;
+    examId?: string;
+    title: string;
+    isJourney?: boolean;
+    questions: Question[];
+    stepIndex: number;
+    correctCount: number;
+    dontKnowCount: number;
+    missedQuestions: Question[];
+    detailedAnswers: ExamQuestionReviewItem[];
+    topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
+    savedAt: number;
+  } | null;
+  /** Saved guided lesson progress so child can pause ("שמור וצא") and resume exact step! */
+  savedLesson?: {
+    subject: Subject;
+    topicId: string;
+    step: 'intro' | 'rules' | 'example' | 'warmup';
+    ruleIdx: number;
+    savedAt: number;
+  } | null;
   /** Dismissed version of the optional upgraded diagnostic prompt per subject */
   reassessmentDismissedVer?: Partial<Record<Subject, number>>;
   pet?: PetCompanion;
@@ -294,6 +326,16 @@ export interface ChildProfile {
 
 export type CloudProvider = 'none' | 'firebase-rtdb' | 'supabase';
 
+export type VoiceProfileId =
+  | 'female-warm'
+  | 'female-cheerful'
+  | 'female-calm'
+  | 'male-teacher'
+  | 'male-energetic'
+  | 'male-storyteller';
+
+export type ExternalTtsProvider = 'builtin' | 'google-cloud' | 'openai';
+
 export interface CloudSyncConfig {
   provider: CloudProvider;
   firebaseUrl: string;
@@ -311,6 +353,11 @@ export interface AppSettings {
   hebrewSpeechRate?: number;
   englishVoiceName?: string;
   hebrewVoiceName?: string;
+  /** 6 curated narrator voice styles: 3 female + 3 male */
+  voiceProfile?: VoiceProfileId;
+  /** Optional external high-precision Hebrew neural TTS engine (default: 'builtin' offline + auto-niqqud!) */
+  externalTtsProvider?: ExternalTtsProvider;
+  externalTtsApiKey?: string;
   speechMicEnabled: boolean;
   /** Start Gregorian year of active Israeli school year (e.g. 2026 => Sep 1, 2026 – Jun 30, 2027) */
   schoolYearStartYear?: number;
@@ -357,6 +404,8 @@ export interface UserFeedbackReport {
   topicId?: string;
   topicTitle?: string;
   questionSnapshot?: QuestionReportSnapshot;
+  /** Auto-captured compressed JPEG screenshot of what the child saw when tapping Report! */
+  screenshotDataUrl?: string;
   category: FeedbackCategory;
   message: string;
   appVersion: string;

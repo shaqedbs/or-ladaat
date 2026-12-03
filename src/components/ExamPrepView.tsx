@@ -748,8 +748,11 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                                   </strong>
                                   {item.question.stimulus && (
                                     <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
-                                      {item.question.stimulusDir === 'rtl' ? (
-                                        <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, child)} />
+                                      {item.question.stimulusDir === 'rtl' || subject === 'math' || subject === 'geometry' ? (
+                                        <BidiMathText
+                                          text={resolveGenderedHebrew(item.question.stimulus, child)}
+                                          separateEquations={false}
+                                        />
                                       ) : (
                                         item.question.stimulus
                                       )}
@@ -759,11 +762,23 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                                 <div className="exam-review-compare">
                                   <div className="review-ans wrong">
                                     <span>❌ מה ענית:</span>
-                                    <strong dir="auto">{item.userAnswer || '—'}</strong>
+                                    <strong dir="auto">
+                                      {subject === 'math' || subject === 'geometry' ? (
+                                        <BidiMathText text={item.userAnswer || '—'} separateEquations={false} />
+                                      ) : (
+                                        item.userAnswer || '—'
+                                      )}
+                                    </strong>
                                   </div>
                                   <div className="review-ans correct">
                                     <span>✅ התשובה הנכונה:</span>
-                                    <strong dir="auto">{item.question.correctAnswer}</strong>
+                                    <strong dir="auto">
+                                      {subject === 'math' || subject === 'geometry' ? (
+                                        <BidiMathText text={item.question.correctAnswer} separateEquations={false} />
+                                      ) : (
+                                        item.question.correctAnswer
+                                      )}
+                                    </strong>
                                   </div>
                                 </div>
                                 <div className="exam-review-steps">

@@ -51,11 +51,13 @@ import { SummaryModal } from './SummaryModal';
 interface ChildHubProps {
   child: ChildProfile;
   subject: Subject;
+  subjectChosen: boolean;
   exams: ExamPlan[];
   soundEnabled: boolean;
   englishAccent: 'en-US' | 'en-GB';
   syncStatus: SyncStatus;
   onChangeSubject: (s: Subject) => void;
+  onBackToSubjectChooser: () => void;
   onSwitchChild: () => void;
   onToggleSound: () => void;
   onOpenParent: () => void;
@@ -66,6 +68,14 @@ interface ChildHubProps {
   onStartDailyChallenge: () => void;
   onStartJourneyTopic: (topicId: string) => void;
   onStartFreeTopic: (topicId: string) => void;
+  onResumeSavedPractice: () => void;
+  onSaveLessonProgress: (saved: {
+    subject: Subject;
+    topicId: string;
+    step: 'intro' | 'rules' | 'example' | 'warmup';
+    ruleIdx: number;
+  }) => void;
+  onClearSavedLesson: () => void;
   onOpenExamPrep: () => void;
   onOpenQuickGames: (initialTab?: 'writing' | 'match') => void;
   onSolveDailyRiddle: (coins: number) => void;
@@ -77,11 +87,13 @@ type HubSection = 'journey' | 'topics';
 export const ChildHub: React.FC<ChildHubProps> = ({
   child,
   subject,
+  subjectChosen,
   exams,
   soundEnabled,
   englishAccent,
   syncStatus,
   onChangeSubject,
+  onBackToSubjectChooser,
   onSwitchChild,
   onToggleSound,
   onOpenParent,
@@ -92,6 +104,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   onStartDailyChallenge,
   onStartJourneyTopic,
   onStartFreeTopic,
+  onResumeSavedPractice,
+  onSaveLessonProgress,
+  onClearSavedLesson,
   onOpenExamPrep,
   onOpenQuickGames,
   onSolveDailyRiddle,
@@ -100,7 +115,12 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const [section, setSection] = useState<HubSection>('journey');
   const [gradeFilter, setGradeFilter] = useState<GradeLevel | 'all'>('all');
   const [summaryTopic, setSummaryTopic] = useState<CurriculumTopic | null>(null);
-  const [lessonModal, setLessonModal] = useState<{ open: boolean; topic: CurriculumTopic | null }>({
+  const [lessonModal, setLessonModal] = useState<{
+    open: boolean;
+    topic: CurriculumTopic | null;
+    step?: 'intro' | 'rules' | 'example' | 'warmup';
+    ruleIdx?: number;
+  }>({
     open: false,
     topic: null,
   });
@@ -116,11 +136,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
     (diag.diagnosticVersion || 1) < DIAGNOSTIC_VERSION &&
     (child.reassessmentDismissedVer?.[effectiveSubject] || 0) < DIAGNOSTIC_VERSION;
   const rank = getChildRank(child);
-  const goalPct = Math.min(100, Math.round((child.todayExercises / Math.max(1, child.dailyGoalCount)) * 100));
   const today = todayIso();
+  const todayDone = child.todayDateIso === today ? child.todayExercises : 0;
+  const dailyGoal = Math.max(1, child.dailyGoalCount || 10);
+  const goalPct = Math.min(100, Math.round((todayDone / dailyGoal) * 100));
+  const dailyGoalReached = todayDone >= dailyGoal;
+  const remainingForGame = Math.max(0, dailyGoal - todayDone);
 
   const unseenNote = (child.parentNotes || []).find((n) => !n.seen) || null;
-  const riddle = useMemo(() => getTodaysRiddle(isKindergarten), [isKindergarten]);
+  const riddle = useMemo(() => getTodaysRiddle(isKindergarten, child.grade), [isKindergarten, child.grade]);
   const riddleAlreadyDone = child.dailyRiddleDoneDate === today;
   const challengeAlreadyDone = child.dailyChallengeDoneDate === today;
 
@@ -163,12 +187,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
         ? [0, 1, 2]
         : [2, 3, 4, 5, 6, 7]
       : effectiveSubject === 'geometry'
-        ? [3, 4, 5, 6]
+        ? [3, 4, 5, 6, 7]
         : effectiveSubject === 'hebrew'
           ? [0, 1]
           : [3, 4, 5, 6, 7];
 
-  const petEmoji = child.pet ? getPetStage(child.pet).current.emoji : '🦁';
+  const petStage = child.pet ? getPetStage(child.pet) : null;
+  const petEmoji = petStage ? petStage.current.emoji : '🦁';
+  const savedLessonTopic = child.savedLesson ? getTopicById(child.savedLesson.topicId) : null;
 
   const handleRiddleAnswer = (idx: number) => {
     if (riddleChoice !== null || riddleAlreadyDone) return;
@@ -720,66 +746,321 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </div>
             </section>
           </div>
-        ) : (
-          /* ELEMENTARY HUB FOR ELIAV & HODAYA */
-          <>
-            <section className="subject-header-row">
-              <div className="subject-tabs" role="tablist" aria-label="בחירת מקצוע">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveSubject === 'math'}
-                  className={`subject-tab ${effectiveSubject === 'math' ? 'active' : ''}`}
-                  onClick={() => {
-                    onChangeSubject('math');
-                    setGradeFilter('all');
-                  }}
-                >
-                  <Calculator size={19} />
-                  <span>חשבון</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveSubject === 'geometry'}
-                  className={`subject-tab ${effectiveSubject === 'geometry' ? 'active' : ''}`}
-                  onClick={() => {
-                    onChangeSubject('geometry');
-                    setGradeFilter('all');
-                  }}
-                >
-                  <Shapes size={19} />
-                  <span>גאומטריה</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveSubject === 'english'}
-                  className={`subject-tab ${effectiveSubject === 'english' ? 'active' : ''}`}
-                  onClick={() => {
-                    onChangeSubject('english');
-                    setGradeFilter('all');
-                  }}
-                >
-                  <Languages size={19} />
+        ) : !subjectChosen ? (
+          /* ================================================================ */
+          /* STAGE 1: CLEAN SUBJECT CHOOSER LANDING (ONLY 3 BIG SUBJECTS ->   */
+          /*          DAILY GENERAL KNOWLEDGE RIDDLE -> BIG WORLD/SHOP CARD!) */
+          /* ================================================================ */
+          <div className="subject-landing-stage">
+            <section className="subject-chooser-hero">
+              <div className="subject-chooser-head">
+                <h1>
+                  {g(
+                    child,
+                    `באיזה מקצוע נלמד היום, ${child.name}?`,
+                    `באיזה מקצוע נלמד היום, ${child.name}?`
+                  )}
+                </h1>
+                <p className="muted-note">
+                  {g(
+                    child,
+                    'בחר מקצוע כדי להיכנס לשיעורים המונפשים, לאבחון ולתרגולים שלך (תוכנית משרד החינוך ג׳–ז׳)!',
+                    'בחרי מקצוע כדי להיכנס לשיעורים המונפשים, לאבחון ולתרגולים שלך (תוכנית משרד החינוך ג׳–ז׳)!'
+                  )}
+                </p>
+              </div>
+
+              <div className="subject-chooser-grid">
+                {(
+                  [
+                    {
+                      id: 'math' as Subject,
+                      title: 'חשבון',
+                      subtitle: 'מספרים, שברים, עשרוניים, אחוזים, בעיות ואלגברה (ג׳–ז׳)',
+                      emoji: '🔢',
+                      cls: 'subj-card-math',
+                    },
+                    {
+                      id: 'geometry' as Subject,
+                      title: 'גאומטריה',
+                      subtitle: 'זוויות, מצולעים, שטחים, היקפים, מעגל וגופים (ג׳–ז׳)',
+                      emoji: '📐',
+                      cls: 'subj-card-geo',
+                    },
+                    {
+                      id: 'english' as Subject,
+                      title: 'אנגלית (English)',
+                      subtitle: 'אוצר מילים, זמנים, הבנת הנקרא, הקראה ודיבור (ג׳–ז׳)',
+                      emoji: '🔤',
+                      cls: 'subj-card-eng',
+                    },
+                  ]
+                ).map((sub) => {
+                  const subDiag = child.diagnostics[sub.id];
+                  const subTopics = getTopicsBySubject(sub.id).filter((t) =>
+                    sub.id === 'math' ? t.grade >= 2 : true
+                  );
+                  const totalStars = subTopics.reduce((acc, t) => acc + (child.mastery[t.id]?.stars || 0), 0);
+                  const hasSaved =
+                    child.savedPractice?.subject === sub.id || child.savedLesson?.subject === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      className={`subject-big-card ${sub.cls}`}
+                      onClick={() => {
+                        playSound('click', soundEnabled);
+                        setGradeFilter('all');
+                        onChangeSubject(sub.id);
+                      }}
+                    >
+                      <div className="subject-big-top">
+                        <span className="subject-big-emoji">{sub.emoji}</span>
+                        {hasSaved ? (
+                          <span className="subject-saved-pill">▶️ המשך שמור</span>
+                        ) : (
+                          <span className="subject-stars-pill">⭐ {totalStars}</span>
+                        )}
+                      </div>
+                      <h2>{sub.title}</h2>
+                      <p>{sub.subtitle}</p>
+                      <div className="subject-big-foot">
+                        <span className="subject-status-chip">
+                          {subDiag?.status === 'completed'
+                            ? `🎯 ${gradeEstimateDescription(subDiag.currentEstGrade, child.grade)}`
+                            : '🧭 אבחון היכרות + שיעורים'}
+                        </span>
+                        <span className="subject-enter-arrow">כניסה ←</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* RESUME SAVED PRACTICE / LESSON BANNER (if child paused mid-way!) */}
+            {(child.savedPractice || (child.savedLesson && savedLessonTopic)) && (
+              <section className="card-panel resume-saved-banner">
+                <div className="resume-saved-info">
+                  <strong>💾 שמרת התקדמות — אפשר להמשיך בדיוק מאיפה שעצרת!</strong>
                   <span>
-                    אנגלית<span className="hide-xs-inline"> (English)</span>
+                    {child.savedPractice
+                      ? `תרגול ב${subjectLabel(child.savedPractice.subject)}: ${child.savedPractice.title} (שאלה ${child.savedPractice.stepIndex + 1} מתוך ${child.savedPractice.questions.length})`
+                      : `שיעור מודרך: ${savedLessonTopic?.title}`}
+                  </span>
+                </div>
+                <div className="chip-row">
+                  {child.savedPractice && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={onResumeSavedPractice}>
+                      <Play size={15} /> המשך תרגול שמור
+                    </button>
+                  )}
+                  {child.savedLesson && savedLessonTopic && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() =>
+                        setLessonModal({
+                          open: true,
+                          topic: savedLessonTopic,
+                          step: child.savedLesson!.step,
+                          ruleIdx: child.savedLesson!.ruleIdx,
+                        })
+                      }
+                    >
+                      <GraduationCap size={15} /> המשך שיעור שמור
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* DAILY GENERAL KNOWLEDGE RIDDLE (Above World & Shop!) */}
+            <section className="card-panel daily-riddle-card landing-riddle-card">
+              <div className="riddle-head">
+                <span className="riddle-cat-pill">
+                  <ScrollText size={14} /> {riddle.emoji} חידת היום בידע כללי · {riddle.category}
+                </span>
+                <span className="coin-mini-tag">+{riddle.coins} 🪙</span>
+              </div>
+              <h3>{riddle.question}</h3>
+              {riddleAlreadyDone ? (
+                <div className="riddle-done-box">
+                  <strong>✅ פתרת את חידת היום!</strong>
+                  <span>{riddle.explanation}</span>
+                </div>
+              ) : (
+                <div className="riddle-options-row">
+                  {riddle.options.map((opt, i) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className={`riddle-opt-btn ${
+                        riddleChoice === i ? (i === riddle.correctIndex ? 'correct' : 'wrong') : ''
+                      }`}
+                      onClick={() => handleRiddleAnswer(i)}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* BIG PROMINENT WORLD, 60-SEC BONUS GAME & SHOP CARD (Below Riddle!) */}
+            <section className={`world-landing-banner ${dailyGoalReached ? 'game-ready' : ''}`}>
+              <div className="world-landing-content">
+                <div className="world-landing-badges">
+                  <span className="world-landing-pill">
+                    {petEmoji} {child.pet?.name || 'החבר המלווה'}{' '}
+                    {petStage ? `· ${petStage.current.label}` : ''}
+                  </span>
+                  <span className="world-landing-pill coins">🪙 {child.coins} מטבעות בחנות</span>
+                </div>
+                <h2>🌍 העולם האישי, משחק הבונוס והחנות שלי!</h2>
+                <p>
+                  {dailyGoalReached
+                    ? g(
+                        child,
+                        '🎉 כל הכבוד! השלמת את היעד היומי שלך — משחק הבונוס של 60 שניות פתוח עכשיו לשחק, לצבור שיאים ולשדרג ציוד וגיבורים!',
+                        '🎉 כל הכבוד! השלמת את היעד היומי שלך — משחק הבונוס של 60 שניות פתוח עכשיו לשחק, לצבור שיאים ולשדרג ציוד וגיבורים!'
+                      )
+                    : g(
+                        child,
+                        `🎯 היעד היומי שלך: ${todayDone} מתוך ${dailyGoal} תרגילים (${goalPct}%). השלם עוד ${remainingForGame} תרגילים כדי לפתוח את משחק הבונוס של 60 שניות — או היכנס לחנות הגיבורים והשדרוגים!`,
+                        `🎯 היעד היומי שלך: ${todayDone} מתוך ${dailyGoal} תרגילים (${goalPct}%). השלימי עוד ${remainingForGame} תרגילים כדי לפתוח את משחק הבונוס של 60 שניות — או היכנסי לחנות הגיבורים והשדרוגים!`
+                      )}
+                </p>
+                <div className="world-landing-goal-bar">
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${goalPct}%` }} />
+                  </div>
+                  <span className="world-landing-goal-label">
+                    {dailyGoalReached ? '🔓 המשחק פתוח!' : `🔒 עוד ${remainingForGame} תרגילים למשחק`}
+                  </span>
+                </div>
+              </div>
+              <div className="world-landing-cta">
+                <button type="button" className="btn btn-light btn-lg world-enter-big-btn" onClick={onOpenWorldShop}>
+                  <Gamepad2 size={22} />
+                  <span>
+                    {g(child, 'כניסה לעולם והחנות שלי ←', 'כניסה לעולם והחנות שלי ←')}
                   </span>
                 </button>
               </div>
-
-              <div className="daily-goal-card">
-                <div className="daily-goal-top">
+            </section>
+          </div>
+        ) : (
+          /* ================================================================ */
+          /* STAGE 2: INSIDE CHOSEN SUBJECT — BIG TOP BANNER FOR OTHER 2      */
+          /*          SUBJECTS + ALL LEARNING, DIAGNOSTIC & PRACTICE TOOLS!   */
+          /* ================================================================ */
+          <>
+            {/* BIG PROMINENT TOP BANNER FOR SWITCHING TO THE OTHER TWO SUBJECTS */}
+            <section className="other-subjects-banner" aria-label="מעבר מהיר למקצועות אחרים">
+              <div className="active-subject-strip">
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={onBackToSubjectChooser}
+                >
+                  ← כל המקצועות
+                </button>
+                <div className="active-subject-title">
                   <span>
-                    🎯 יעד יומי: {child.todayExercises} / {child.dailyGoalCount} תרגילים
+                    {effectiveSubject === 'math' ? '🔢' : effectiveSubject === 'geometry' ? '📐' : '🔤'}
                   </span>
-                  <strong>{goalPct}%</strong>
+                  <strong>{subjectLabel(effectiveSubject)}</strong>
                 </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${goalPct}%` }} />
+              </div>
+
+              <div className="other-subjects-switch-group">
+                <span className="other-subjects-label">מעבר מהיר למקצוע אחר:</span>
+                <div className="other-subjects-btns">
+                  {(['math', 'geometry', 'english'] as Subject[])
+                    .filter((s) => s !== effectiveSubject)
+                    .map((otherSub) => (
+                      <button
+                        key={otherSub}
+                        type="button"
+                        className={`other-subject-pill other-${otherSub}`}
+                        onClick={() => {
+                          playSound('click', soundEnabled);
+                          onChangeSubject(otherSub);
+                          setGradeFilter('all');
+                        }}
+                      >
+                        {otherSub === 'math' ? (
+                          <Calculator size={18} />
+                        ) : otherSub === 'geometry' ? (
+                          <Shapes size={18} />
+                        ) : (
+                          <Languages size={18} />
+                        )}
+                        <span>
+                          {otherSub === 'math'
+                            ? 'חשבון'
+                            : otherSub === 'geometry'
+                              ? 'גאומטריה'
+                              : 'אנגלית (English)'}
+                        </span>
+                      </button>
+                    ))}
                 </div>
               </div>
             </section>
+
+            {/* Daily Goal Strip */}
+            <section className="daily-goal-card">
+              <div className="daily-goal-top">
+                <span>
+                  🎯 יעד יומי: {todayDone} / {dailyGoal} תרגילים{' '}
+                  {dailyGoalReached ? '· 🔓 משחק ה-60 שניות פתוח!' : `· עוד ${remainingForGame} לפתיחת המשחק!`}
+                </span>
+                <strong>{goalPct}%</strong>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${goalPct}%` }} />
+              </div>
+            </section>
+
+            {/* Resume saved practice/lesson for THIS subject if present */}
+            {((child.savedPractice && child.savedPractice.subject === effectiveSubject) ||
+              (child.savedLesson && child.savedLesson.subject === effectiveSubject && savedLessonTopic)) && (
+              <section className="card-panel resume-saved-banner">
+                <div className="resume-saved-info">
+                  <strong>💾 המשך מאיפה שעצרת ב{subjectLabel(effectiveSubject)}!</strong>
+                  <span>
+                    {child.savedPractice && child.savedPractice.subject === effectiveSubject
+                      ? `${child.savedPractice.title} (שאלה ${child.savedPractice.stepIndex + 1} מתוך ${child.savedPractice.questions.length})`
+                      : `שיעור מודרך: ${savedLessonTopic?.title}`}
+                  </span>
+                </div>
+                <div className="chip-row">
+                  {child.savedPractice && child.savedPractice.subject === effectiveSubject && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={onResumeSavedPractice}>
+                      <Play size={15} /> המשך תרגול
+                    </button>
+                  )}
+                  {child.savedLesson && child.savedLesson.subject === effectiveSubject && savedLessonTopic && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() =>
+                        setLessonModal({
+                          open: true,
+                          topic: savedLessonTopic,
+                          step: child.savedLesson!.step,
+                          ruleIdx: child.savedLesson!.ruleIdx,
+                        })
+                      }
+                    >
+                      <GraduationCap size={15} /> המשך שיעור
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
 
             {/* Adaptive Diagnostic Hero Card */}
             {diag.status !== 'completed' ? (
@@ -835,69 +1116,36 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </section>
             )}
 
-            {/* DAILY CHALLENGE + DAILY PARASHA & MIDDOT VALUES RIDDLE */}
-            <section className="daily-bonuses-row">
-              <div className="card-panel daily-challenge-card">
-                <div className="riddle-cat-pill accent">
-                  <Zap size={15} /> אתגר היום · ×2 מטבעות (מתחדש כל יום!)
-                </div>
-                <h3>
-                  {allJourneyMastered
-                    ? g(
-                        child,
-                        '🏆 מסלול אלופים — משימות אתגר והעשרה אינסופיות!',
-                        '🏆 מסלול אלופות — משימות אתגר והעשרה אינסופיות!'
-                      )
-                    : `משימת בונוס יומית ב${subjectLabel(effectiveSubject)} (5 שאלות)`}
-                </h3>
-                <p className="muted-note">
-                  {challengeAlreadyDone
-                    ? g(
-                        child,
-                        'אלוף! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!',
-                        'אלופה! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!'
-                      )
-                    : 'שאלות מגוונות שמחזקות את הידע שלך, מזכות במטבעות כפולים ומצמיחות את החבר שלך בעולם האישי!'}
-                </p>
-                <div className="hero-actions">
-                  <button type="button" className="btn btn-primary btn-sm" onClick={onStartDailyChallenge}>
-                    <Zap size={16} />{' '}
-                    {challengeAlreadyDone
-                      ? 'עוד סבב אתגר!'
-                      : g(child, 'צא לאתגר היום (×2 🪙)', 'צאי לאתגר היום (×2 🪙)')}
-                  </button>
-                </div>
+            {/* DAILY CHALLENGE CARD */}
+            <section className="card-panel daily-challenge-card">
+              <div className="riddle-cat-pill accent">
+                <Zap size={15} /> אתגר היום · ×2 מטבעות (מתחדש כל יום!)
               </div>
-
-              <div className="card-panel daily-riddle-card">
-                <div className="riddle-head">
-                  <span className="riddle-cat-pill">
-                    <ScrollText size={14} /> {riddle.emoji} חידת היום · {riddle.category}
-                  </span>
-                  <span className="coin-mini-tag">+{riddle.coins} 🪙</span>
-                </div>
-                <h3>{riddle.question}</h3>
-                {riddleAlreadyDone ? (
-                  <div className="riddle-done-box">
-                    <strong>✅ פתרת את חידת היום!</strong>
-                    <span>{riddle.explanation}</span>
-                  </div>
-                ) : (
-                  <div className="riddle-options-row">
-                    {riddle.options.map((opt, i) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        className={`riddle-opt-btn ${
-                          riddleChoice === i ? (i === riddle.correctIndex ? 'correct' : 'wrong') : ''
-                        }`}
-                        onClick={() => handleRiddleAnswer(i)}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <h3>
+                {allJourneyMastered
+                  ? g(
+                      child,
+                      '🏆 מסלול אלופים — משימות אתגר והעשרה אינסופיות!',
+                      '🏆 מסלול אלופות — משימות אתגר והעשרה אינסופיות!'
+                    )
+                  : `משימת בונוס יומית ב${subjectLabel(effectiveSubject)} (5 שאלות)`}
+              </h3>
+              <p className="muted-note">
+                {challengeAlreadyDone
+                  ? g(
+                      child,
+                      'אלוף! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!',
+                      'אלופה! השלמת את אתגר היום — אפשר להמשיך למשימות בונוס נוספות בכל רגע!'
+                    )
+                  : 'שאלות מגוונות שמחזקות את הידע שלך, מזכות במטבעות כפולים ומצמיחות את החבר שלך בעולם האישי!'}
+              </p>
+              <div className="hero-actions">
+                <button type="button" className="btn btn-primary btn-sm" onClick={onStartDailyChallenge}>
+                  <Zap size={16} />{' '}
+                  {challengeAlreadyDone
+                    ? 'עוד סבב אתגר!'
+                    : g(child, 'צא לאתגר היום (×2 🪙)', 'צאי לאתגר היום (×2 🪙)')}
+                </button>
               </div>
             </section>
 
@@ -1211,10 +1459,17 @@ export const ChildHub: React.FC<ChildHubProps> = ({
           child={child}
           initialSubject={lessonModal.topic?.subject || effectiveSubject}
           initialTopic={lessonModal.topic}
+          initialStep={lessonModal.step}
+          initialRuleIdx={lessonModal.ruleIdx}
           englishAccent={englishAccent}
           soundEnabled={soundEnabled}
           onClose={() => setLessonModal({ open: false, topic: null })}
+          onSaveAndExit={(saved) => {
+            onSaveLessonProgress(saved);
+            setLessonModal({ open: false, topic: null });
+          }}
           onStartTopicPractice={(topic) => {
+            onClearSavedLesson();
             setLessonModal({ open: false, topic: null });
             if (topic.subject !== effectiveSubject) {
               onChangeSubject(topic.subject);

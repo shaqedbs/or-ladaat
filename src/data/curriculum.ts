@@ -1,4 +1,5 @@
 import type { CurriculumTopic, Subject } from '../types';
+import { EXPANDED_CURRICULUM_TOPICS } from './curriculumExpansion';
 
 export const CURRICULUM_TOPICS: CurriculumTopic[] = [
   // =========================================================================
@@ -1642,6 +1643,7 @@ export const CURRICULUM_TOPICS: CurriculumTopic[] = [
       tip: 'חפשו צורות גם סביבכם בבית — צלחת היא עיגול, ספר הוא מלבן!',
     },
   },
+  ...EXPANDED_CURRICULUM_TOPICS,
 ];
 
 export function getTopicsBySubject(subject: Subject): CurriculumTopic[] {

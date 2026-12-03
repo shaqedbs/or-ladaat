@@ -1,4 +1,5 @@
 import { CURRICULUM_TOPICS, getTopicById, getTopicsBySubject } from '../data/curriculum';
+import { generateExpandedTopicQuestion } from '../data/curriculumExpansion';
 import { generateEnglishByGradeStrand, generateEnglishQuestion } from '../data/englishBank';
 import { generateHebrewByLevelStrand, generateHebrewQuestion } from '../data/hebrewBank';
 import { generateMathByGradeStrand, generateMathQuestion } from '../data/mathGenerator';
@@ -327,6 +328,8 @@ export function generateQuestionForTopic(
   return generateUniqueWithHistory(
     bucket,
     () => {
+      const expanded = generateExpandedTopicQuestion(topicId, childGrade);
+      if (expanded) return expanded;
       if (topic?.subject === 'hebrew' || topicId.startsWith('heb-')) {
         return generateHebrewQuestion(topicId, subSkill);
       }

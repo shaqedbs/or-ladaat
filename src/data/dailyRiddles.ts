@@ -373,8 +373,322 @@ export const DAILY_RIDDLES_KINDER: DailyRiddle[] = [
   },
 ];
 
-export function getTodaysRiddle(isKindergarten: boolean): DailyRiddle {
+/**
+ * Diverse General Knowledge Riddles tailored for Grade 4 (הודיה) — Science, Nature, Geography,
+ * Space, Human Body, Inventions, Logic & Israel (100% harmonious with Jewish-Torani values!)
+ */
+export const DAILY_RIDDLES_GRADE4_GK: DailyRiddle[] = [
+  {
+    id: 'gk4-1',
+    category: 'מדע וטבע',
+    emoji: '🌿',
+    question: 'מה הצמחים צריכים מאור השמש, מהמים ומהאוויר כדי לייצר לעצמם מזון ולפלוט חמצן?',
+    options: ['תהליך הפוטוסינתזה (הטמעה)', 'התאדות', 'כוח הכבידה', 'מגנטיות'],
+    correctIndex: 0,
+    explanation: 'בפוטוסינתזה העלים הירוקים הופכים אור שמש, מים ופחמן דו-חמצני למזון ולחמצן שאנחנו נושמים!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-2',
+    category: 'גיאוגרפיה וארץ ישראל',
+    emoji: '🌊',
+    question: 'איזה ים בישראל הוא המקום הנמוך ביותר בעולם כולו, ואי אפשר לטבוע בו בגלל המליחות?',
+    options: ['ים המלח', 'הכנרת', 'הים התיכון', 'ים סוף'],
+    correctIndex: 0,
+    explanation: 'ים המלח נמצא יותר מ-430 מטר מתחת לפני הים, והמליחות הגבוהה שלו גורמת לנו לצוף בקלות!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-3',
+    category: 'חלל ואסטרונומיה',
+    emoji: '🌙',
+    question: 'מדוע הירח נראה לנו זורח בשמיים בלילה?',
+    options: ['הוא מחזיר אלינו את אור השמש', 'יש עליו מדורות ענקיות', 'יש עליו פנסים של לוויינים', 'הוא עשוי מחשמל'],
+    correctIndex: 0,
+    explanation: 'לירח אין אור משלו — הוא פועל כמו מראה ענקית ומחזיר אלינו את אור השמש!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-4',
+    category: 'גוף האדם ובריאות',
+    emoji: '🫀',
+    question: 'איזה איבר בגוף שלנו פועל כמו משאבה שלא נחה אפילו לרגע אחד — גם כשאנחנו ישנים?',
+    options: ['הלב', 'הקיבה', 'האוזן', 'האצבע'],
+    correctIndex: 0,
+    explanation: 'הלב פועם כ-100,000 פעמים ביום ומזרים דם עשיר בחמצן לכל הגוף!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-5',
+    category: 'עולם החי',
+    emoji: '🐝',
+    question: 'איך דבורים מספרות לחברותיהן בכוורת איפה נמצא שדה מלא בפרחים עם צוף?',
+    options: ['באמצעות "ריקוד" מיוחד בצורת שמינייה', 'הן שרות שיר גבוה', 'הן מציירות על העלים', 'הן מדליקות אור'],
+    correctIndex: 0,
+    explanation: 'דבורים מבצעות "ריקוד דבורים" מדויק שמצביע על הכיוון והמרחק אל הפרחים!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-6',
+    category: 'המצאות מדהימות',
+    emoji: '💡',
+    question: 'איזו המצאה מפורסמת שינתה את העולם ואפשרה לקרוא ספרים בקלות גם בשעות החשכה?',
+    options: ['הנורה החשמלית', 'המצפן הימי', 'הטלסקופ', 'האופניים'],
+    correctIndex: 0,
+    explanation: 'תומס אדיסון וצוותו פיתחו את הנורה החשמלית המעשית שהאירה בתים ורחובות בכל העולם!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-7',
+    category: 'שפה וחשיבה',
+    emoji: '🔤',
+    question: 'איזו מילה בעברית נקראת בדיוק אותו דבר מימין לשמאל וגם משמאל לימין (פלינדרום)?',
+    options: ['אבא', 'ספר', 'שולחן', 'חלון'],
+    correctIndex: 0,
+    explanation: 'א-ב-א (וגם א-מ-א, ס-ו-ס, ש-מ-ש) הן מילות פלינדרום שנקראות אותו דבר משני הכיוונים!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-8',
+    category: 'מזג אוויר וטבע',
+    emoji: '🌈',
+    question: 'כמה צבעים עיקריים אנחנו רואים בדרך כלל בקשת בענן אחרי הגשם?',
+    options: ['7 צבעים', '3 צבעים', '12 צבעים', '2 צבעים'],
+    correctIndex: 0,
+    explanation: 'שבעת צבעי הקשת: אדום, כתום, צהוב, ירוק, תכלת, כחול וסגול — נוצרים כשאור השמש עובר דרך טיפות הגשם!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-9',
+    category: 'יבשות ואוקיינוסים',
+    emoji: '🌍',
+    question: 'איזו יבשת היא היבשת הגדולה ביותר על פני כדור הארץ (שבה נמצאת גם ארץ ישראל)?',
+    options: ['אסיה', 'אירופה', 'אוסטרליה', 'אנטארקטיקה'],
+    correctIndex: 0,
+    explanation: 'אסיה היא היבשת הגדולה והמאוכלסת ביותר בעולם — וישראל נמצאת במערב יבשת אסיה!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-10',
+    category: 'חשיבה לוגית',
+    emoji: '🧠',
+    question: 'מה כבד יותר: קילוגרם אחד של נוצות או קילוגרם אחד של ברזל?',
+    options: ['שניהם שוקלים בדיוק אותו דבר!', 'הברזל כבד הרבה יותר', 'הנוצות כבדות יותר', 'תלוי במזג האוויר'],
+    correctIndex: 0,
+    explanation: 'קילוגרם אחד הוא תמיד קילוגרם אחד (1,000 גרם) — רק הנפח של הנוצות גדול יותר!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-11',
+    category: 'חקלאות והמצאות ישראליות',
+    emoji: '💧',
+    question: 'איזו המצאה ישראלית חכמה חוסכת המון מים ומשקה כל צמח ישירות בשורש שלו טיפה אחר טיפה?',
+    options: ['הטפטפות', 'הממטרה הענקית', 'המחרשה', 'הטרקטור'],
+    correctIndex: 0,
+    explanation: 'השקיה בטפטוף פותחה בישראל על ידי שמחה בלאס ועוזרת לגדל מזון אפילו במדבר בכל העולם!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-12',
+    category: 'עולם החי',
+    emoji: '🐪',
+    question: 'מה מאוחסן בתוך הדבשת של הגמל שעוזר לו לעבור ימים ארוכים במדבר?',
+    options: ['שומן שנותן לו אנרגיה', 'דלי ענק של מים קרים', 'חול מהמדבר', 'אוויר חם'],
+    correctIndex: 0,
+    explanation: 'בניגוד למה שרבים חושבים, הדבשת של הגמל מלאה בשומן שמתפרק לאנרגיה (ואפילו מייצר מים בתהליך)!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-13',
+    category: 'מדע במטבח',
+    emoji: '❄️',
+    question: 'באיזו טמפרטורה מים טהורים הופכים לקרח (נקודת הקיפאון)?',
+    options: ['0 מעלות צלזיוס', '100 מעלות צלזיוס', '25 מעלות צלזיוס', '50 מעלות צלזיוס'],
+    correctIndex: 0,
+    explanation: 'ב-0°C מים קופאים לקרח, וב-100°C הם רותחים והופכים לאדים!',
+    coins: 15,
+  },
+  {
+    id: 'gk4-14',
+    category: 'מוזיקה וצלילים',
+    emoji: '🎵',
+    question: 'כמה תווים בסיסיים יש בסולם המוזיקלי המוכר (דו, רה, מי...)?',
+    options: ['7 תווים', '5 תווים', '10 תווים', '4 תווים'],
+    correctIndex: 0,
+    explanation: 'שבעת התווים הם: דו, רה, מי, פה, סול, לה, סי!',
+    coins: 15,
+  },
+];
+
+/**
+ * Diverse General Knowledge Riddles tailored for Grade 6 (אליאב) — Physics, Space,
+ * World Geography, Science, Inventions, Israeli Innovation, Logic & Heritage!
+ */
+export const DAILY_RIDDLES_GRADE6_GK: DailyRiddle[] = [
+  {
+    id: 'gk6-1',
+    category: 'חלל ואסטרונומיה',
+    emoji: '🪐',
+    question: 'איזה כוכב לכת במערכת השמש שלנו הוא הגדול ביותר, ויש עליו סופה אדומה ענקית?',
+    options: ['צדק (Jupiter)', 'שבתאי (Saturn)', 'מאדים (Mars)', 'נוגה (Venus)'],
+    correctIndex: 0,
+    explanation: 'צדק הוא ענק הגזים הגדול במערכת השמש — יותר מ-1,300 כדורי ארץ היו יכולים להיכנס לתוכו!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-2',
+    category: 'פיזיקה ומדע',
+    emoji: '⚡',
+    question: 'מדוע בזמן סופת ברקים אנחנו תמיד רואים קודם את הברק, ורק אחר כך שומעים את הרעם?',
+    options: ['מהירות האור מהירה פי כמעט מיליון ממהירות הקול', 'הברק קורה לפני הרעם', 'העננים חוסמים את האור', 'הקול מגיע מהאדמה'],
+    correctIndex: 0,
+    explanation: 'האור נע בכ-300,000 ק״מ בשנייה, בעוד הקול נע רק ב-340 מטר בשנייה — לכן כל 3 שניות הפרש הן כקילומטר מרחק!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-3',
+    category: 'גיאוגרפיה עולמית',
+    emoji: '🗺️',
+    question: 'איזה נהר הוא הארוך ביותר באפריקה (ומוזכר גם בסיפור יציאת מצרים)?',
+    options: ['נהר הנילוס (היאור)', 'נהר האמזונס', 'נהר הירדן', 'נהר התמזה'],
+    correctIndex: 0,
+    explanation: 'נהר הנילוס באורך של כ-6,650 ק״מ חוצה 11 מדינות באפריקה ונשפך אל הים התיכון במצרים!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-4',
+    category: 'טכנולוגיה והמצאות ישראליות',
+    emoji: '💾',
+    question: 'איזה התקן אחסון קטן ונייד שמיליארדי אנשים בעולם השתמשו בו (Disk-On-Key) הומצא בישראל?',
+    options: ['הדיסק און קי (USB Flash Drive)', 'הטלפון הקווי', 'מנוע הקיטור', 'הדפוס הראשון'],
+    correctIndex: 0,
+    explanation: 'חברת M-Systems הישראלית (בהובלת דב מורן) המציאה את ה-DiskOnKey ושינתה את הדרך שבה שומרים קבצים!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-5',
+    category: 'כימיה וחומרים',
+    emoji: '💧',
+    question: 'מה מייצגת הנוסחה הכימית המפורסמת H₂O?',
+    options: ['מולקולת מים (2 אטומי מימן ואטום חמצן)', 'אוויר קר', 'מלח שולחן', 'זהב טהור'],
+    correctIndex: 0,
+    explanation: 'כל מולקולת מים בנויה מ-2 אטומי מימן (H) ואטום חמצן אחד (O) — ומכאן השם H₂O!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-6',
+    category: 'גוף האדם ומדע',
+    emoji: '🧠',
+    question: 'איזה חלק בגוף האדם אחראי על זיכרון, חשיבה, תנועה ופענוח כל החושים, למרות שמשקלו רק כ-2% ממשקל הגוף?',
+    options: ['המוח', 'הריאות', 'הכבד', 'העצמות'],
+    correctIndex: 0,
+    explanation: 'המוח מכיל כ-86 מיליארד תאי עצב וצורך כ-20% מהאנרגיה והחמצן של הגוף כולו!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-7',
+    category: 'היסטוריה ומדע',
+    emoji: '🧭',
+    question: 'מה גורם למחט של מצפן להצביע תמיד לכיוון צפון?',
+    options: ['השדה המגנטי של כדור הארץ', 'כיוון הרוח בים', 'אור השמש בצהריים', 'גלי האוקיינוס'],
+    correctIndex: 0,
+    explanation: 'כדור הארץ פועל כמו מגנט ענקי בעל קוטב צפוני ודרומי, שמכוון את המחט המגנטית של המצפן!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-8',
+    category: 'חשיבה לוגית ומתמטיקה',
+    emoji: '🧩',
+    question: 'בחדר יש 3 קופסאות. בתוך כל קופסה יש 2 קופסאות קטנות יותר, ובתוך כל קופסה קטנה יש 3 גולות. כמה גולות יש בסך הכל?',
+    options: ['18 גולות', '8 גולות', '12 גולות', '24 גולות'],
+    correctIndex: 0,
+    explanation: '3 קופסאות × 2 קופסאות קטנות = 6 קופסאות קטנות; 6 × 3 גולות = 18 גולות!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-9',
+    category: 'אקלים וגיאוגרפיה',
+    emoji: '🏔️',
+    question: 'מהו ההר הגבוה ביותר במדינת ישראל (מגיע לגובה של מעל 2,200 מטרים בשטח ישראל)?',
+    options: ['הר החרמון', 'הר תבור', 'הר הכרמל', 'הר ארבל'],
+    correctIndex: 0,
+    explanation: 'הר החרמון הוא "העיניים של המדינה" והפסגה הגבוהה בישראל — ושלגיו ממלאים את מעיינות הירדן והכנרת!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-10',
+    category: 'חלל ואסטרונומיה',
+    emoji: '🌍',
+    question: 'כמה זמן בערך לוקח לכדור הארץ להשלים סיבוב אחד מלא סביב עצמו (היוצר יום ולילה)?',
+    options: ['24 שעות (יממה אחת)', '365 ימים (שנה)', '30 ימים (חודש)', '12 שעות'],
+    correctIndex: 0,
+    explanation: 'סיבוב כדור הארץ סביב צירו נמשך 24 שעות (יום ולילה), ואילו הקפת השמש נמשכת 365 ימים (שנה)!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-11',
+    category: 'ביולוגיה וטבע',
+    emoji: '🐋',
+    question: 'איזה בעל חיים הוא הגדול ביותר שחי אי פעם על פני כדור הארץ (יונק ימי)?',
+    options: ['הלווייתן הכחול', 'הפיל האפריקני', 'הג׳ירפה', 'הכריש הלבן'],
+    correctIndex: 0,
+    explanation: 'הלווייתן הכחול יכול להגיע לאורך של 30 מטרים — הוא יונק שנושם אוויר וגדול יותר מכל חיה יבשתית!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-12',
+    category: 'שפה ותרבות',
+    emoji: '📚',
+    question: 'מי היה האיש שהוביל את החייאת השפה העברית המדוברת בארץ ישראל וחידש מילים כמו "גלידה", "מילון" ו"אופניים"?',
+    options: ['אליעזר בן-יהודה', 'בנימין זאב הרצל', 'חיים נחמן ביאליק', 'דוד בן-גוריון'],
+    correctIndex: 0,
+    explanation: 'אליעזר בן-יהודה חיבר את המילון העברי הגדול והחזיר את העברית להיות שפת הדיבור היומיומית בארץ!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-13',
+    category: 'מדע וטבע',
+    emoji: '🌊',
+    question: 'איזה גז מהווה את החלק הגדול ביותר (כ-78%) באוויר שאנחנו נושמים סביבנו?',
+    options: ['חנקן', 'חמצן', 'פחמן דו-חמצני', 'הליום'],
+    correctIndex: 0,
+    explanation: 'האוויר מורכב מכ-78% חנקן וכ-21% חמצן — והשילוב המדויק הזה מאפשר חיים בטוחים על פני הארץ!',
+    coins: 15,
+  },
+  {
+    id: 'gk6-14',
+    category: 'לוגיקה וחידות',
+    emoji: '⏱️',
+    question: 'לכמה חודשים בשנה הלועזית יש 28 ימים?',
+    options: ['לכל 12 החודשים!', 'רק לפברואר', 'ל-6 חודשים', 'ל-4 חודשים'],
+    correctIndex: 0,
+    explanation: 'טריק לוגי קלאסי: לפברואר יש בדיוק 28 (או 29), אבל לכל 12 החודשים יש לפחות 28 ימים!',
+    coins: 15,
+  },
+];
+
+/**
+ * Rotates daily across General Knowledge (Science, Space, Geography, Inventions, Body, Logic)
+ * interleaved harmoniously with Jewish Heritage & Values, calibrated to each child's age!
+ */
+export function getTodaysRiddle(isKindergarten: boolean, childGrade = 4): DailyRiddle {
   const dayNum = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
-  const pool = isKindergarten ? DAILY_RIDDLES_KINDER : DAILY_RIDDLES_OLDER;
-  return pool[dayNum % pool.length];
+  if (isKindergarten) {
+    return DAILY_RIDDLES_KINDER[dayNum % DAILY_RIDDLES_KINDER.length];
+  }
+  const gkPool = childGrade >= 6 ? DAILY_RIDDLES_GRADE6_GK : DAILY_RIDDLES_GRADE4_GK;
+  // Interleave: 3 general-knowledge days + 1 heritage/values day so every day feels fresh & varied!
+  const combined: DailyRiddle[] = [];
+  const maxLen = Math.max(gkPool.length, DAILY_RIDDLES_OLDER.length);
+  let heritageIdx = 0;
+  for (let i = 0; i < maxLen; i++) {
+    if (i < gkPool.length) combined.push(gkPool[i]);
+    if (i % 3 === 2 && heritageIdx < DAILY_RIDDLES_OLDER.length) {
+      combined.push(DAILY_RIDDLES_OLDER[heritageIdx++]);
+    }
+  }
+  // Offset Eliav & Hodaya slightly so they don't always get identical category on the same day
+  const offset = childGrade >= 6 ? 0 : 1;
+  return combined[(dayNum + offset) % combined.length];
 }
+

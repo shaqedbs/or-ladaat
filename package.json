@@ -1,6 +1,6 @@
 {
   "name": "or-ladaat",
-  "version": "2.4.2",
+  "version": "3.0.0",
   "description": "אור לדעת — אפליקציית למידה מותאמת אישית לאליאב, הודיה ותהילה",
   "private": true,
   "type": "module",
@@ -31,7 +31,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build-resources/icon.ico"
@@ -49,6 +51,7 @@
   "dependencies": {
     "@capacitor/android": "^7.4.0",
     "@capacitor/core": "^7.4.0",
+    "html2canvas": "^1.4.1",
     "lucide-react": "^1.85.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

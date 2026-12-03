@@ -1,0 +1,1155 @@
+import type { CurriculumTopic, GradeLevel, Question } from '../types';
+
+/**
+ * Official Israeli Ministry of Education (משרד החינוך — ממ״ד) Grades 3 & 7 Full Expansion Topics!
+ * Ensures COMPLETE Grade 3 -> Grade 7 coverage across Math, Geometry, and English
+ * so children can fill ANY gap from Grade 3 or self-study ahead through Grade 7!
+ */
+export const EXPANDED_CURRICULUM_TOPICS: CurriculumTopic[] = [
+  // ==================== GRADE 3 MATH ====================
+  {
+    id: 'math-place-value-3',
+    subject: 'math',
+    grade: 3,
+    strand: 'numbers',
+    strandLabel: 'מספרים ומבנה עשרוני',
+    title: 'מבנה עשרוני ומספרים עד 10,000 (כיתה ג׳)',
+    shortDesc: 'אחדות, עשרות, מאות ואלפים, פירוק למבנה עשרוני והשוואת מספרים',
+    keywords: ['מבנה עשרוני', 'אלפים', 'מאות', 'עשרות', 'אחדות', 'כיתה ג', 'ערך ספרה'],
+    icon: '🔢',
+    summary: {
+      title: 'מבנה עשרוני עד 10,000 — איך קוראים ומפרקים מספרים?',
+      rules: [
+        {
+          heading: 'כל מקום במספר שווה פי 10 מהמקום שמימינו!',
+          body: 'קוראים מקומות מימין לשמאל: אחדות ← עשרות ← מאות ← אלפים. הספרה 4 במקום המאות שווה 400, ובמקום האלפים שווה 4,000!',
+          example: '3,452 = 3,000 + 400 + 50 + 2',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'השוואת מספרים גדולים',
+          body: 'קודם בודקים למי יש יותר ספרות. אם לשניהם אותו מספר ספרות — משווים משמאל לימין (מהאלפים אל האחדות)!',
+          example: '4,290 > 4,199 (כי במאות: 2 > 1)',
+        },
+        {
+          heading: 'עיגול לעשרת או מאה קרובה',
+          body: 'מסתכלים על הספרה שמימין: אם היא 0–4 נשארים במקום (מעגלים למטה); אם היא 5–9 עולים ב-1 (מעגלים למעלה)!',
+          example: '368 ≈ 370 (לעשרת קרובה), 368 ≈ 400 (למאה קרובה)',
+        },
+      ],
+      tip: 'כדי לקרוא מספר גדול בקלות, תמיד שמים פסיק אחרי 3 ספרות מימין: 5,204 = חמשת אלפים מאתיים וארבע!',
+    },
+  },
+  {
+    id: 'math-frac-basic-3',
+    subject: 'math',
+    grade: 3,
+    strand: 'fractions',
+    strandLabel: 'שברים יסודיים',
+    title: 'שברים פשוטים — הכרות ראשונה (חצי, רבע, שליש)',
+    shortDesc: 'מהו שבר, מהו מונה ומהו מכנה, וזיהוי חלק משלם בצורות ובעיות',
+    keywords: ['חצי', 'רבע', 'שליש', 'שבר', 'מונה', 'מכנה', 'כיתה ג'],
+    icon: '🍕',
+    summary: {
+      title: 'הכרות ראשונה עם שברים — כמו פיצה חתוכה שווה!',
+      rules: [
+        {
+          heading: 'מה מספר לנו המכנה (המספר שלמטה)?',
+          body: 'המכנה (למטה מתחת לקו) אומר לכמה חלקים שווים בדיוק חילקנו את השלם! למשל ב-3/4 חילקנו פיצה ל-4 משולשים שווים.',
+          example: 'פיצה של 4 חלקים שווים ← המכנה הוא 4',
+        },
+        {
+          heading: 'מה מספר לנו המונה (המספר שלמעלה)?',
+          body: 'המונה (למעלה מעל הקו) סופר כמה חלקים לקחנו או צבענו! למשל ב-3/4 לקחנו 3 חלקים מתוך 4.',
+          example: '1/2 = חצי, 1/4 = רבע, 3/4 = שלושה רבעים',
+        },
+        {
+          heading: 'מתי שבר שווה ל-1 שלם?',
+          body: 'כשהמונה והמכנה שווים זה לזה (לקחנו את כל החלקים!), קיבלנו שלם מלא אחד!',
+          example: '2/2 = 1,  4/4 = 1,  3/3 = 1',
+          exampleDir: 'ltr',
+        },
+      ],
+      tip: 'זוכרים בקלות: מונה = מונה/סופר למעלה; מכנה = מכין את השלם למטה!',
+    },
+  },
+
+  // ==================== GRADE 3 GEOMETRY ====================
+  {
+    id: 'geo-perimeter-3',
+    subject: 'geometry',
+    grade: 3,
+    strand: 'geometry',
+    strandLabel: 'מדידות והיקף',
+    title: 'מדידת אורך והיקף מצולעים (כיתה ג׳)',
+    shortDesc: 'חישוב היקף של משולש, ריבוע, מלבן ומצולעים על ידי חיבור כל הצלעות',
+    keywords: ['היקף', 'אורך', 'סנטימטר', 'מטר', 'מצולע', 'גדר', 'כיתה ג'],
+    icon: '📏',
+    summary: {
+      title: 'מהו היקף? דמיינו שאנחנו מקיפים גינה בגדר!',
+      rules: [
+        {
+          heading: 'היקף = סכום אורכי כל הצלעות מסביב',
+          body: 'כדי למצוא היקף של כל צורה (משולש, ריבוע, מלבן או מחומש), פשוט הולכים מסביב לצורה ומחברים את כל הצלעות!',
+          example: 'משולש עם צלעות 4, 5, 6 ס״מ: 4 + 5 + 6 = 15 ס״מ',
+        },
+        {
+          heading: 'קיצור דרך לריבוע (כל 4 הצלעות שוות!)',
+          body: 'בגלל שבריבוע כל 4 הצלעות שוות, אפשר לכפול צלע אחת ב-4!',
+          example: 'ריבוע בצלע 7 ס״מ: 7 × 4 = 28 ס״מ',
+        },
+        {
+          heading: 'יחידות אורך בסיסיות',
+          body: 'בכל 1 מטר יש 100 סנטימטרים, ובכל 1 סנטימטר יש 10 מילימטרים.',
+          example: '1 מטר = 100 ס״מ',
+        },
+      ],
+      tip: 'היקף הוא תמיד קו מסביב (בס״מ או במטרים) — בדיוק כמו חוט שמקיף את הצורה!',
+    },
+  },
+
+  // ==================== GRADE 3 ENGLISH ====================
+  {
+    id: 'eng-basics-3',
+    subject: 'english',
+    grade: 3,
+    strand: 'vocab',
+    strandLabel: 'ראשית אנגלית (כיתה ג׳)',
+    title: 'מילים ראשונות ומשפטי I am / This is (כיתה ג׳)',
+    shortDesc: 'צבעים, מספרים, חיות, משפחה ובניית משפטים ראשונים באנגלית',
+    keywords: ['כיתה ג', 'צבעים', 'מספרים', 'i am', 'this is', 'מילים ראשונות'],
+    icon: '🌈',
+    summary: {
+      title: 'המשפטים הראשונים שלי באנגלית (כיתה ג׳)',
+      rules: [
+        {
+          heading: 'להציג את עצמי: I am ...',
+          body: 'כשאנחנו מספרים על עצמנו אומרים I am (אני...). למשל: I am happy (אני שמח/ה), I am nine (אני בן/בת 9).',
+          example: 'Hello! I am Dan. I am happy.',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'להצביע על משהו קרוב: This is a ...',
+          body: 'כשמראים חפץ או חיה אחת אומרים This is a... (זה/זאת...). לפני אותיות ניקוד (a, e, i, o, u) אומרים an!',
+          example: 'This is a red ball. / This is an apple.',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'יש לי: I have ...',
+          body: 'כדי לספר מה יש לי אומרים I have (יש לי). למשל: I have a blue bag (יש לי תיק כחול).',
+          example: 'I have two books and a pen.',
+          exampleDir: 'ltr',
+        },
+      ],
+      tip: 'באנגלית הצבע תמיד בא לפני השם! אומרים "a blue pen" (כחול עט) ולא "a pen blue"!',
+    },
+  },
+
+  // ==================== GRADE 7 MATH & ALGEBRA (חטיבת ביניים!) ====================
+  {
+    id: 'math-integers-7',
+    subject: 'math',
+    grade: 7,
+    strand: 'algebra',
+    strandLabel: 'מספרים מכוונים (כיתה ז׳)',
+    title: 'מספרים מכוונים — חיוביים, שליליים וציר המספרים (כיתה ז׳)',
+    shortDesc: 'הבנת מספרים מתחת לאפס, חיבור, חיסור, כפל וחילוק במספרים מכוונים',
+    keywords: ['מספרים מכוונים', 'מספרים שליליים', 'מינוס', 'ציר המספרים', 'ערך מוחלט', 'כיתה ז'],
+    icon: '🌡️',
+    summary: {
+      title: 'מספרים מכוונים (כיתה ז׳) — כמו מעלית ומד-חום!',
+      rules: [
+        {
+          heading: 'מהו מספר שלילי? חשבו על קומות מתחת לאפס או טמפרטורה!',
+          body: 'על ציר המספרים, כל מה שמימין ל-0 הוא חיובי (+) וכל מה שמשמאל ל-0 הוא שלילי (-). ככל שמספר נמצא יותר ימינה — הוא גדול יותר! לכן -2 גדול מ-(-8)!',
+          example: '-8 < -2 < 0 < 3',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'חיבור וחיסור על ציר המספרים',
+          body: 'חיבור מספר חיובי = הולכים ימינה. חיסור (או חיבור שלילי) = הולכים שמאלה. ושני מינוסים צמודים הופכים לפלוס!',
+          example: '-5 + 8 = 3  |  4 - (-3) = 4 + 3 = 7',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'כלל הסימנים בכפל ובחילוק',
+          body: 'סימנים שווים (פלוס×פלוס או מינוס×מינוס) נותנים תמיד פלוס (+)! סימנים שונים (פלוס×מינוס) נותנים תמיד מינוס (-)!',
+          example: '(-4) × (-3) = 12  |  (-6) × 5 = -30',
+          exampleDir: 'ltr',
+        },
+      ],
+      tip: 'במעלית: אם אנחנו בקומה 3- ועולים 5 קומות למעלה, נגיע לקומה 2! (-3 + 5 = 2)',
+    },
+  },
+  {
+    id: 'math-algebra-expr-7',
+    subject: 'math',
+    grade: 7,
+    strand: 'algebra',
+    strandLabel: 'אלגברה — ביטויים (כיתה ז׳)',
+    title: 'ביטויים אלגבריים, משתנים והצבה (כיתה ז׳)',
+    shortDesc: 'כתיבת ביטוי עם x, הצבת מספרים במקום משתנה וכינוס איברים דומים',
+    keywords: ['ביטוי אלגברי', 'משתנה', 'הצבה', 'כינוס איברים דומים', 'אלגברה', 'חוק הפילוג', 'כיתה ז'],
+    icon: '🔤',
+    summary: {
+      title: 'אלגברה מההתחלה — מה זה בעצם x?',
+      rules: [
+        {
+          heading: 'משתנה (x) הוא פשוט "קופסה מסתורית" שמחכה למספר!',
+          body: 'במקום לכתוב "מספר כלשהו כפול 3 ועוד 5", כותבים בקיצור 3x + 5. כשאין סימן בין מספר לאות, תמיד יש שם כפל מוסתר: 3x פירושו 3 × x!',
+          example: 'אם x = 4, אז 3x + 5 = 3 × 4 + 5 = 17',
+        },
+        {
+          heading: 'כינוס איברים דומים — מחברים רק "מאותה משפחה"!',
+          body: 'אפשר לחבר x-ים רק עם x-ים ומספרים רגילים רק עם מספרים רגילים (כמו תפוחים עם תפוחים ובננות עם בננות!).',
+          example: '4x + 3 + 2x + 5 = 6x + 8',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'חוק הפילוג (פתיחת סוגריים)',
+          body: 'כאשר מספר כופל סוגריים, הוא כופל כל אחד מהאיברים שבתוך הסוגריים!',
+          example: '3(x + 4) = 3x + 12',
+          exampleDir: 'ltr',
+        },
+      ],
+      tip: 'זכרו: 5x + 2 לעולם לא הופך ל-7x! ה-2 הוא בלי x ולכן הוא שייך למשפחה נפרדת.',
+    },
+  },
+  {
+    id: 'math-equations-7',
+    subject: 'math',
+    grade: 7,
+    strand: 'algebra',
+    strandLabel: 'אלגברה — משוואות (כיתה ז׳)',
+    title: 'פתרון משוואות ממעלה ראשונה — שיטת המאזניים (כיתה ז׳)',
+    shortDesc: 'בידוד הנעלם x בשלב אחד ובשני שלבים, משוואות עם סוגריים ובדיקת הפתרון',
+    keywords: ['משוואה', 'משוואות', 'נעלם', 'בידוד נעלם', 'מאזניים', 'כיתה ז'],
+    icon: '⚖️',
+    summary: {
+      title: 'משוואה = מאזניים מאוזנים! שומרים על שוויון בשני האגפים',
+      rules: [
+        {
+          heading: 'חוק הזהב של המאזניים',
+          body: 'כל פעולה שעושים בצד אחד של המשוואה — חייבים לעשות בדיוק את אותה פעולה בצד השני, כדי שהמאזניים יישארו מאוזנים!',
+          example: 'x + 7 = 15  ← מפחיתים 7 משני הצדדים ←  x = 8',
+        },
+        {
+          heading: 'משוואה בשני שלבים: קודם חיבור/חיסור, אחר כך חילוק!',
+          body: 'כדי לבודד את x ב-3x + 4 = 19: קודם מעבירים את ה-4 (מפחיתים 4 משני הצדדים: 3x = 15), ואז מחלקים ב-3 ומקבלים x = 5!',
+          example: '3x + 4 = 19  →  3x = 15  →  x = 5',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'תמיד אפשר לבדוק את התשובה לבד ב-100%!',
+          body: 'מציבים את ה-x שמצאנו חזרה במשוואה המקורית. אם שני הצדדים שווים — הפתרון מושלם!',
+          example: 'בדיקה ל-x = 5: 3 × 5 + 4 = 15 + 4 = 19 ✓',
+        },
+      ],
+      tip: 'משוואה עם סוגריים? קודם פותחים סוגריים בעזרת חוק הפילוג, ואז פותרים כרגיל!',
+    },
+  },
+  {
+    id: 'math-coords-7',
+    subject: 'math',
+    grade: 7,
+    strand: 'algebra',
+    strandLabel: 'מערכת צירים וגרפים (כיתה ז׳)',
+    title: 'מערכת צירים, קואורדינטות ורביעים (כיתה ז׳)',
+    shortDesc: 'קריאת נקודות (x, y), ציר X האופקי, ציר Y האנכי וזיהוי ארבעת הרביעים',
+    keywords: ['מערכת צירים', 'קואורדינטות', 'נקודה', 'רביע', 'ציר x', 'ציר y', 'ראשית הצירים', 'כיתה ז'],
+    icon: '🗺️',
+    summary: {
+      title: 'מערכת צירים — כמו מפת אוצר עם כתובת מדויקת (x, y)!',
+      rules: [
+        {
+          heading: 'תמיד קודם הולכים אופקית (x), ואז עולים/יורדים (y)!',
+          body: 'בזוג המספרים (x, y): המספר השמאלי x אומר כמה לזוז ימינה (+) או שמאלה (-), והמספר הימני y אומר כמה לעלות למעלה (+) או לרדת למטה (-)!',
+          example: 'הנקודה (3, 5): 3 צעדים ימינה, 5 צעדים למעלה',
+        },
+        {
+          heading: 'ראשית הצירים היא (0, 0)',
+          body: 'נקודת המפגש של ציר ה-x וציר ה-y נקראת ראשית הצירים. נקודה על ציר ה-x תמיד יש לה y = 0 (כמו (4, 0)).',
+          example: 'על ציר x: (6, 0)  |  על ציר y: (0, -3)',
+        },
+        {
+          heading: 'ארבעת הרביעים',
+          body: 'רביע I (ימין למעלה): (+, +) | רביע II (שמאל למעלה): (-, +) | רביע III (שמאל למטה): (-, -) | רביע IV (ימין למטה): (+, -).',
+          example: '(-4, 2) נמצאת ברביע II (שמאל למעלה)',
+        },
+      ],
+      tip: 'טריק לזכירה: קודם נכנסים לבניין (הולכים ימינה/שמאלה = x), ורק אחר כך עולים במעלית (למעלה/למטה = y)!',
+    },
+  },
+
+  // ==================== GRADE 7 GEOMETRY ====================
+  {
+    id: 'geo-angles-parallel-7',
+    subject: 'geometry',
+    grade: 7,
+    strand: 'geometry',
+    strandLabel: 'גאומטריה — זוויות (כיתה ז׳)',
+    title: 'זוויות צמודות, קודקודיות וזוויות בין מקבילים (כיתה ז׳)',
+    shortDesc: 'חישוב זוויות משלימות ל-180°, זוויות קודקודיות שוות, מתחלפות ומתאימות',
+    keywords: ['זוויות צמודות', 'זוויות קודקודיות', 'זוויות מתחלפות', 'זוויות מתאימות', 'מקבילים', 'כיתה ז'],
+    icon: '📐',
+    summary: {
+      title: 'חוקי הזהב של הזוויות (כיתה ז׳)',
+      rules: [
+        {
+          heading: 'זוויות צמודות (על קו ישר) = סכומן תמיד 180°!',
+          body: 'שתי זוויות שנשענות יחד על אותו קו ישר יוצרות זווית שטוחה של 180°. כדי למצוא את הזווית השנייה פשוט מחסרים מ-180°!',
+          example: 'אם זווית אחת 65°, הצמודה לה היא: 180° - 65° = 115°',
+        },
+        {
+          heading: 'זוויות קודקודיות (צורת X) — תמיד שוות זו לזו!',
+          body: 'כששני ישרים נחתכים כמו מספריים (X), הזוויות שמול זו לזו (קודקודיות) שוות בדיוק!',
+          example: 'אם הזווית העליונה 50°, גם הזווית התחתונה שמולה היא 50°',
+        },
+        {
+          heading: 'זוויות בין ישרים מקבילים (מתאימות ומתחלפות)',
+          body: 'כשישר חותך שני ישרים מקבילים: זוויות מתאימות (אותה פינה, צורת F) שוות! זוויות מתחלפות (צורת Z) שוות! וזוויות חד-צדדיות סכומן 180°.',
+          example: 'זווית מתאימה ל-72° בין מקבילים היא בדיוק 72°!',
+        },
+      ],
+      tip: 'ראיתם קו ישר? תמיד חשבו 180°! ראיתם צורת X? הזוויות שממול שוות!',
+    },
+  },
+  {
+    id: 'geo-polygons-area-7',
+    subject: 'geometry',
+    grade: 7,
+    strand: 'geometry',
+    strandLabel: 'גאומטריה — מצולעים ושטחים (כיתה ז׳)',
+    title: 'משולשים מיוחדים, שטח טרפז ומצולעים מורכבים (כיתה ז׳)',
+    shortDesc: 'זוויות בסיס במשולש שווה-שוקיים, נוסחת שטח טרפז ופירוק צורות מורכבות',
+    keywords: ['טרפז', 'שטח טרפז', 'שווה שוקיים', 'שווה צלעות', 'צורה מורכבת', 'כיתה ז'],
+    icon: '🔷',
+    summary: {
+      title: 'משולשים מיוחדים ושטח טרפז (כיתה ז׳)',
+      rules: [
+        {
+          heading: 'משולש שווה-שוקיים: זוויות הבסיס תמיד שוות!',
+          body: 'אם זווית הראש היא 40°, נשארו 140° לשתי זוויות הבסיס יחד (180° - 40°), וכל אחת מהן שווה 70°!',
+          example: 'זווית ראש 40° ← כל זווית בסיס: (180° - 40°) ÷ 2 = 70°',
+        },
+        {
+          heading: 'נוסחת שטח טרפז',
+          body: 'מחברים את שני הבסיסים המקבילים (בסיס עליון + בסיס תחתון), כופלים בגובה, ומחלקים ב-2!',
+          example: 'בסיסים 6 ו-10, גובה 4: ((6 + 10) × 4) ÷ 2 = 32 סמ״ר',
+        },
+        {
+          heading: 'צורה מורכבת (צורת L או בית)',
+          body: 'מחלקים את הצורה המורכבת בעזרת קו דמיוני לשני מלבנים או מלבן ומשולש, מחשבים כל שטח בנפרד ומחברים!',
+          example: 'שטח כולל = שטח מלבן א׳ + שטח מלבן ב׳',
+        },
+      ],
+      tip: 'שטח טרפז קל לזכור: ממוצע הבסיסים × הגובה!',
+    },
+  },
+
+  // ==================== GRADE 7 ENGLISH (CEFR A2) ====================
+  {
+    id: 'eng-past-prog-7',
+    subject: 'english',
+    grade: 7,
+    strand: 'grammar',
+    strandLabel: 'דקדוק אנגלית (כיתה ז׳)',
+    title: 'Past Progressive (עבר ממושך) מול Past Simple (כיתה ז׳)',
+    shortDesc: 'שימוש ב-was / were + V-ing לתיאור פעולה ממושכת בעבר וחיבור עם when / while',
+    keywords: ['past progressive', 'was', 'were', 'while', 'when', 'עבר ממושך', 'כיתה ז'],
+    icon: '⏱️',
+    summary: {
+      title: 'Past Progressive — מה היה באמצע לקרות בעבר?',
+      rules: [
+        {
+          heading: 'המבנה: was / were + פועל עם ing',
+          body: 'עם I / He / She / It משתמשים ב-was. עם You / We / They משתמשים ב-were! ואז מוסיפים לפועל ing.',
+          example: 'I was reading a book. / They were playing chess.',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'פעולה ארוכה (Past Progressive) שנקטעה בפעולה קצרה (Past Simple)!',
+          body: 'דמיינו סרט שמתנגן ברקע (was/were + ing) ופתאום קורה משהו קצר (Past Simple)! אחרי while לרוב יבוא Past Progressive, ואחרי when לרוב Past Simple.',
+          example: 'I was studying when my friend called.',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'שלילה ושאלה',
+          body: 'בשלילה מוסיפים not (wasn’t / weren’t). בשאלה מעבירים את Was / Were לתחילת המשפט!',
+          example: 'Were you sleeping at 9 PM? — No, I wasn’t.',
+          exampleDir: 'ltr',
+        },
+      ],
+      tip: 'טריק מנצח: While = בזמן ש... (פעולה ארוכה עם ing), When = כאשר... (פעולה פתאומית קצרה)!',
+    },
+  },
+  {
+    id: 'eng-modals-cond-7',
+    subject: 'english',
+    grade: 7,
+    strand: 'grammar',
+    strandLabel: 'דקדוק אנגלית (כיתה ז׳)',
+    title: 'Modals (should / must / have to) ותנאי ראשון (First Conditional — כיתה ז׳)',
+    shortDesc: 'מתן עצות, חובה ואפשרות באנגלית + משפטי תנאי: If + Present, will...',
+    keywords: ['modals', 'should', 'must', 'have to', 'conditional', 'if', 'תנאי ראשון', 'כיתה ז'],
+    icon: '💡',
+    summary: {
+      title: 'Modals ומשפטי תנאי ראשון (כיתה ז׳)',
+      rules: [
+        {
+          heading: 'פועלי מודל (Modals) — תמיד אחריהם פועל בסיסי (V1) נקי!',
+          body: 'should = כדאי (עצה), must / have to = חייב (חובה), might / could = אולי/יכול. לעולם לא מוסיפים s או ing אחרי modal!',
+          example: 'You should drink water. / He must finish his homework.',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'משפט תנאי ראשון (First Conditional): אם יקרה X, אז יקרה Y!',
+          body: 'בחלק של ה-If כותבים תמיד Present Simple (לעולם לא will אחרי If!), ובחלק של התוצאה כותבים will + פועל בסיסי (V1)!',
+          example: 'If it rains tomorrow, we will stay inside.',
+          exampleDir: 'ltr',
+        },
+        {
+          heading: 'מתי משתמשים ב-has to לעומת have to?',
+          body: 'עם He / She / It אומרים has to; עם I / You / We / They אומרים have to.',
+          example: 'She has to wake up early. / We have to study.',
+          exampleDir: 'ltr',
+        },
+      ],
+      tip: 'כלל ברזל במבחנים: אחרי If במשפט תנאי ראשון — אף פעם לא כותבים will! (If you study, you will succeed).',
+    },
+  },
+];
+
+function randInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function pick<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function qid(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Procedural question generator for all 12 official MoE Grade 3 & Grade 7 expansion topics!
+ */
+export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel): Question | null {
+  switch (topicId) {
+    case 'math-place-value-3': {
+      const th = randInt(1, 9);
+      const hu = randInt(1, 9);
+      const te = randInt(0, 9);
+      const on = randInt(1, 9);
+      const num = th * 1000 + hu * 100 + te * 10 + on;
+      const variant = randInt(0, 2);
+      if (variant === 0) {
+        const askPlace = pick([
+          { label: 'המאות', digit: hu, val: hu * 100 },
+          { label: 'האלפים', digit: th, val: th * 1000 },
+        ]);
+        const ans = String(askPlace.val);
+        const opts = shuffle(
+          Array.from(new Set([ans, String(askPlace.digit), String(askPlace.digit * 10), String(askPlace.val * 10 === 0 ? 100 : askPlace.val === askPlace.digit * 100 ? askPlace.digit * 1000 : askPlace.digit * 100)]))
+        ).slice(0, 4);
+        return {
+          id: qid('mpv3'),
+          topicId,
+          subject: 'math',
+          grade: 3,
+          strand: 'numbers',
+          kind: 'multiple-choice',
+          promptHe: `מהו הערך של הספרה ${askPlace.digit} (במקום ${askPlace.label}) במספר ${num.toLocaleString('en-US')}?`,
+          stimulus: num.toLocaleString('en-US'),
+          stimulusDir: 'ltr',
+          options: opts,
+          correctAnswer: ans,
+          hints: [
+            `ספרו מימין לשמאל: אחדות, עשרות, מאות, אלפים.`,
+            `במקום ${askPlace.label} כופלים את הספרה ב-${askPlace.label === 'המאות' ? '100' : '1,000'}.`,
+          ],
+          explanationSteps: [
+            `פירוק המספר: ${num.toLocaleString('en-US')} = ${th * 1000} + ${hu * 100} + ${te * 10} + ${on}`,
+            `לכן הספרה ${askPlace.digit} במקום ${askPlace.label} שווה ${ans}!`,
+          ],
+        };
+      }
+      if (variant === 1) {
+        const expanded = `${th * 1000} + ${hu * 100} + ${te * 10} + ${on}`;
+        return {
+          id: qid('mpv3b'),
+          topicId,
+          subject: 'math',
+          grade: 3,
+          strand: 'numbers',
+          kind: 'numeric-input',
+          promptHe: 'איזה מספר מתקבל מהפירוק העשרוני הבא?',
+          stimulus: `${expanded} = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(num),
+          acceptedAnswers: [num.toLocaleString('en-US')],
+          hints: [
+            'כתבו כל ספרה במקום המתאים לה: אלפים, מאות, עשרות ואחדות.',
+            `המספר מתחיל ב-${th} אלפים ו-${hu} מאות.`,
+          ],
+          explanationSteps: [
+            `מחברים כל מקום בנפרד: ${expanded} = ${num}`,
+          ],
+        };
+      }
+      const roundBase = randInt(12, 89) * 10 + pick([2, 3, 7, 8]);
+      const rounded = Math.round(roundBase / 10) * 10;
+      const opts = shuffle([String(rounded), String(rounded + 10), String(rounded - 10), String(Math.round(roundBase / 100) * 100)]);
+      return {
+        id: qid('mpv3c'),
+        topicId,
+        subject: 'math',
+        grade: 3,
+        strand: 'numbers',
+        kind: 'multiple-choice',
+        promptHe: `עגלו את המספר ${roundBase} לעשרת הקרובה:`,
+        stimulus: `${roundBase} ≈ ?`,
+        stimulusDir: 'ltr',
+        options: Array.from(new Set(opts)).slice(0, 4),
+        correctAnswer: String(rounded),
+        hints: [
+          'הסתכלו על ספרת האחדות (הספרה הימנית ביותר).',
+          'אם ספרת האחדות היא 5 ומעלה עולים לעשרת הבאה; אם היא 4 ומטה נשארים בעשרת הנוכחית.',
+        ],
+        explanationSteps: [
+          `ספרת האחדות ב-${roundBase} היא ${roundBase % 10}.`,
+          `לכן בעיגול לעשרת הקרובה: ${roundBase} ≈ ${rounded}.`,
+        ],
+      };
+    }
+
+    case 'math-frac-basic-3': {
+      const den = pick([2, 3, 4, 5, 6, 8]);
+      const num = randInt(1, den - 1);
+      const ans = `${num}/${den}`;
+      const distractors = new Set<string>([ans]);
+      while (distractors.size < 4) {
+        const d2 = pick([2, 3, 4, 5, 6, 8]);
+        const n2 = randInt(1, d2);
+        distractors.add(`${n2}/${d2}`);
+      }
+      return {
+        id: qid('mfb3'),
+        topicId,
+        subject: 'math',
+        grade: 3,
+        strand: 'fractions',
+        kind: 'multiple-choice',
+        promptHe: `איזה שבר מתאר את החלק הצבוע באיור (${num} חלקים צבועים מתוך ${den} חלקים שווים)?`,
+        diagram: { type: 'fraction-pie', data: { num, den } },
+        options: shuffle(Array.from(distractors)),
+        correctAnswer: ans,
+        hints: [
+          'ספרו כמה חלקים שווים יש בכל העיגול — זהו המכנה (למטה).',
+          'ספרו כמה חלקים צבועים — זהו המונה (למעלה).',
+        ],
+        explanationSteps: [
+          `בסך הכל השלם מחולק ל-${den} חלקים שווים (מכנה = ${den}).`,
+          `מתוכם צבועים ${num} חלקים (מונה = ${num}).`,
+          `לכן השבר הוא: ${ans}`,
+        ],
+      };
+    }
+
+    case 'geo-perimeter-3': {
+      const variant = randInt(0, 1);
+      if (variant === 0) {
+        const a = randInt(4, 12);
+        const b = randInt(5, 13);
+        const c = randInt(Math.max(4, Math.abs(a - b) + 2), a + b - 2);
+        const p = a + b + c;
+        return {
+          id: qid('gp3'),
+          topicId,
+          subject: 'geometry',
+          grade: 3,
+          strand: 'geometry',
+          kind: 'numeric-input',
+          promptHe: `אורכי צלעותיו של משולש הם ${a} ס״מ, ${b} ס״מ ו-${c} ס״מ. מהו ההיקף של המשולש (בס״מ)?`,
+          stimulus: `${a} + ${b} + ${c} = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(p),
+          hints: [
+            'היקף של מצולע הוא סכום כל הצלעות שמקיפות אותו.',
+            'חברו את שלושת המספרים יחד.',
+          ],
+          explanationSteps: [
+            `מחברים את כל שלוש הצלעות: ${a} + ${b} + ${c} = ${p} ס״מ.`,
+          ],
+        };
+      }
+      const side = randInt(4, 15);
+      const p = side * 4;
+      return {
+        id: qid('gp3b'),
+        topicId,
+        subject: 'geometry',
+        grade: 3,
+        strand: 'geometry',
+        kind: 'numeric-input',
+        promptHe: `אורך צלע של ריבוע הוא ${side} ס״מ. מהו ההיקף של הריבוע (בס״מ)?`,
+        diagram: { type: 'rect-grid', data: { width: side, height: side, unit: 'ס״מ' } },
+        correctAnswer: String(p),
+        hints: [
+          'לריבוע יש 4 צלעות שוות בדיוק!',
+          'כפלו את אורך הצלע ב-4 (או חברו אותה 4 פעמים).',
+        ],
+        explanationSteps: [
+          `היקף ריבוע = 4 × צלע: 4 × ${side} = ${p} ס״מ.`,
+        ],
+      };
+    }
+
+    case 'eng-basics-3': {
+      const bank = [
+        {
+          promptHe: 'השלימו את המשפט הראשון באנגלית (אני שמח/ה):',
+          stimulus: 'I ___ happy today!',
+          options: ['am', 'is', 'are', 'have'],
+          ans: 'am',
+          audio: 'I am happy today!',
+          exp: 'אחרי I (אני) תמיד משתמשים ב-am!',
+        },
+        {
+          promptHe: 'השלימו נכון (זה תפוח אדום — שימו לב לאות הראשונה של apple!):',
+          stimulus: 'This is ___ apple.',
+          options: ['an', 'a', 'are', 'am'],
+          ans: 'an',
+          audio: 'This is an apple.',
+          exp: 'לפני מילה שמתחילה בצליל ניקוד (a, e, i, o, u) כותבים an!',
+        },
+        {
+          promptHe: 'איך אומרים באנגלית "יש לי תיק כחול"?',
+          stimulus: 'I ___ a blue bag.',
+          options: ['have', 'am', 'is', 'this'],
+          ans: 'have',
+          audio: 'I have a blue bag.',
+          exp: 'I have פירושו "יש לי"!',
+        },
+        {
+          promptHe: 'איזה צבע הוא "yellow"?',
+          stimulus: 'The sun is yellow ☀️',
+          options: ['צהוב', 'כחול', 'ירוק', 'אדום'],
+          ans: 'צהוב',
+          audio: 'The sun is yellow.',
+          exp: 'yellow = צהוב!',
+        },
+        {
+          promptHe: 'איך אומרים "חתול שחור" באנגלית (שימו לב לסדר המילים!)?',
+          stimulus: 'This is a ___ .',
+          options: ['black cat', 'cat black', 'cat is black', 'red dog'],
+          ans: 'black cat',
+          audio: 'This is a black cat.',
+          exp: 'באנגלית הצבע תמיד מגיע לפני שם העצם: black cat!',
+        },
+      ];
+      const item = pick(bank);
+      return {
+        id: qid('eb3'),
+        topicId,
+        subject: 'english',
+        grade: 3,
+        strand: 'vocab',
+        kind: 'multiple-choice',
+        promptHe: item.promptHe,
+        stimulus: item.stimulus,
+        stimulusDir: 'ltr',
+        audioText: item.audio,
+        options: shuffle(item.options),
+        correctAnswer: item.ans,
+        hints: ['קראו את המשפט בקול ובדקו איזו מילה מתאימה.', 'זכרו: I am, This is a/an, I have.'],
+        explanationSteps: [item.exp],
+      };
+    }
+
+    case 'math-integers-7': {
+      const variant = randInt(0, 2);
+      if (variant === 0) {
+        const a = -randInt(2, 12);
+        const b = randInt(3, 15);
+        const ans = a + b;
+        return {
+          id: qid('mi7a'),
+          topicId,
+          subject: 'math',
+          grade: 7,
+          strand: 'algebra',
+          kind: 'numeric-input',
+          promptHe: 'חשבו בעזרת ציר המספרים (מספרים מכוונים):',
+          stimulus: `${a} + ${b} = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(ans),
+          hints: [
+            `מתחילים ב-${a} על ציר המספרים והולכים ${b} צעדים ימינה.`,
+            'חשבו על מעלית: יורדים לקומה שלילית ואז עולים למעלה!',
+          ],
+          explanationSteps: [
+            `מתחילים ב-${a} וזזים ${b} ימינה על ציר המספרים:`,
+            `${a} + ${b} = ${ans}`,
+          ],
+        };
+      }
+      if (variant === 1) {
+        const a = randInt(-9, 9) || 4;
+        const b = randInt(2, 9);
+        const ans = a + b;
+        return {
+          id: qid('mi7b'),
+          topicId,
+          subject: 'math',
+          grade: 7,
+          strand: 'algebra',
+          kind: 'numeric-input',
+          promptHe: 'פתרו את תרגיל החיסור במספרים מכוונים (זכרו מה קורה לשני מינוסים צמודים!):',
+          stimulus: `${a} - (-${b}) = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(ans),
+          hints: [
+            'חיסור של מספר שלילי הופך לחיבור (+)!',
+            `החליפו את - (-${b}) ב- + ${b}.`,
+          ],
+          explanationSteps: [
+            `שני מינוסים צמודים הופכים לפלוס: ${a} - (-${b}) = ${a} + ${b}`,
+            `מחשבים: ${a} + ${b} = ${ans}`,
+          ],
+        };
+      }
+      const a = -randInt(2, 8);
+      const b = pick([-1, 1]) * randInt(2, 7);
+      const ans = a * b;
+      return {
+        id: qid('mi7c'),
+        topicId,
+        subject: 'math',
+        grade: 7,
+        strand: 'algebra',
+        kind: 'numeric-input',
+        promptHe: 'חשבו את המכפלה במספרים מכוונים (שימו לב לכלל הסימנים!):',
+        stimulus: `(${a}) × (${b}) = ?`,
+        stimulusDir: 'ltr',
+        correctAnswer: String(ans),
+        hints: [
+          'קודם קובעים את הסימן: שווים → פלוס (+), שונים → מינוס (-).',
+          `אחר כך כופלים את המספרים הרגילים: ${Math.abs(a)} × ${Math.abs(b)}.`,
+        ],
+        explanationSteps: [
+          `כלל הסימנים: ${b < 0 ? 'מינוס כפול מינוס = פלוס (+)' : 'מינוס כפול פלוס = מינוס (-)'}.`,
+          `(${a}) × (${b}) = ${ans}`,
+        ],
+      };
+    }
+
+    case 'math-algebra-expr-7': {
+      const variant = randInt(0, 1);
+      if (variant === 0) {
+        const a = randInt(2, 6);
+        const b = randInt(1, 12);
+        const xVal = randInt(2, 8);
+        const ans = a * xVal + b;
+        return {
+          id: qid('mae7a'),
+          topicId,
+          subject: 'math',
+          grade: 7,
+          strand: 'algebra',
+          kind: 'numeric-input',
+          promptHe: `חשבו את ערך הביטוי האלגברי כאשר x = ${xVal}:`,
+          stimulus: `${a}x + ${b} = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(ans),
+          hints: [
+            `זכרו: ${a}x פירושו ${a} × x.`,
+            `הציבו ${xVal} במקום x ובצעו קודם את הכפל ורק אחר כך את החיבור.`,
+          ],
+          explanationSteps: [
+            `מציבים x = ${xVal}: ${a} × ${xVal} + ${b}`,
+            `כפל לפני חיבור: ${a * xVal} + ${b} = ${ans}`,
+          ],
+        };
+      }
+      const a = randInt(2, 6);
+      const c = randInt(2, 5);
+      const b = randInt(1, 7);
+      const d = randInt(2, 8);
+      const ans = `${a + c}x + ${b + d}`;
+      const opts = shuffle([
+        ans,
+        `${a + c + b + d}x`,
+        `${a + c}x + ${Math.abs(b - d) + 1}`,
+        `${a * c}x + ${b + d}`,
+      ]);
+      return {
+        id: qid('mae7b'),
+        topicId,
+        subject: 'math',
+        grade: 7,
+        strand: 'algebra',
+        kind: 'multiple-choice',
+        promptHe: 'כנסו איברים דומים ופַּשְּׁטוּ את הביטוי האלגברי:',
+        stimulus: `${a}x + ${b} + ${c}x + ${d}`,
+        stimulusDir: 'ltr',
+        options: Array.from(new Set(opts)).slice(0, 4),
+        correctAnswer: ans,
+        hints: [
+          'מחברים x-ים רק עם x-ים, ומספרים רגילים רק עם מספרים רגילים!',
+          `חברו: ${a}x + ${c}x, ובנפרד ${b} + ${d}.`,
+        ],
+        explanationSteps: [
+          `מכנסים את איברי ה-x: ${a}x + ${c}x = ${a + c}x`,
+          `מכנסים את המספרים החופשיים: ${b} + ${d} = ${b + d}`,
+          `הביטוי המפושט: ${ans}`,
+        ],
+      };
+    }
+
+    case 'math-equations-7': {
+      const variant = randInt(0, 1);
+      if (variant === 0) {
+        const a = randInt(2, 6);
+        const x = randInt(2, 9);
+        const b = randInt(3, 15);
+        const rhs = a * x + b;
+        return {
+          id: qid('meq7a'),
+          topicId,
+          subject: 'math',
+          grade: 7,
+          strand: 'algebra',
+          kind: 'numeric-input',
+          promptHe: 'פתרו את המשוואה ומצאו מה שווה x:',
+          stimulus: `${a}x + ${b} = ${rhs}`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(x),
+          acceptedAnswers: [`x=${x}`, `x = ${x}`],
+          hints: [
+            `שלב 1 (מאזניים): הפחיתו ${b} משני אגפי המשוואה.`,
+            `שלב 2: חלקו את מה שקיבלתם ב-${a} כדי לבודד את x.`,
+          ],
+          explanationSteps: [
+            `מפחיתים ${b} משני האגפים: ${a}x = ${rhs} - ${b} = ${a * x}`,
+            `מחלקים ב-${a}: x = ${a * x} ÷ ${a} = ${x}`,
+            `בדיקה: ${a} × ${x} + ${b} = ${rhs} ✓`,
+          ],
+        };
+      }
+      const a = randInt(2, 5);
+      const b = randInt(2, 6);
+      const x = randInt(2, 8);
+      const rhs = a * (x + b);
+      return {
+        id: qid('meq7b'),
+        topicId,
+        subject: 'math',
+        grade: 7,
+        strand: 'algebra',
+        kind: 'numeric-input',
+        promptHe: 'פתרו את המשוואה עם סוגריים (מצאו את x):',
+        stimulus: `${a}(x + ${b}) = ${rhs}`,
+        stimulusDir: 'ltr',
+        correctAnswer: String(x),
+        acceptedAnswers: [`x=${x}`, `x = ${x}`],
+        hints: [
+          `אפשר לפתוח סוגריים בחוק הפילוג (${a}x + ${a * b} = ${rhs}) או לחלק מיד את שני האגפים ב-${a}!`,
+          `אחרי חלוקה ב-${a} נשאר: x + ${b} = ${x + b}.`,
+        ],
+        explanationSteps: [
+          `מחלקים את שני האגפים ב-${a}: x + ${b} = ${rhs} ÷ ${a} = ${x + b}`,
+          `מפחיתים ${b} משני האגפים: x = ${x + b} - ${b} = ${x}`,
+          `בדיקה: ${a} × (${x} + ${b}) = ${a} × ${x + b} = ${rhs} ✓`,
+        ],
+      };
+    }
+
+    case 'math-coords-7': {
+      const quad = pick([
+        { name: 'רביע I (ימין למעלה)', sx: 1, sy: 1 },
+        { name: 'רביע II (שמאל למעלה)', sx: -1, sy: 1 },
+        { name: 'רביע III (שמאל למטה)', sx: -1, sy: -1 },
+        { name: 'רביע IV (ימין למטה)', sx: 1, sy: -1 },
+      ]);
+      const x = quad.sx * randInt(1, 8);
+      const y = quad.sy * randInt(1, 8);
+      return {
+        id: qid('mc7'),
+        topicId,
+        subject: 'math',
+        grade: 7,
+        strand: 'algebra',
+        kind: 'multiple-choice',
+        promptHe: `באיזה רביע במערכת הצירים נמצאת הנקודה (${x}, ${y})?`,
+        stimulus: `(${x}, ${y})`,
+        stimulusDir: 'ltr',
+        options: [
+          'רביע I (ימין למעלה)',
+          'רביע II (שמאל למעלה)',
+          'רביע III (שמאל למטה)',
+          'רביע IV (ימין למטה)',
+        ],
+        correctAnswer: quad.name,
+        hints: [
+          `המספר הראשון הוא x (${x > 0 ? 'חיובי = ימינה' : 'שלילי = שמאלה'}).`,
+          `המספר השני הוא y (${y > 0 ? 'חיובי = למעלה' : 'שלילי = למטה'}).`,
+        ],
+        explanationSteps: [
+          `בנקודה (${x}, ${y}): x = ${x} (${x > 0 ? 'ימינה' : 'שמאלה'}) ו-y = ${y} (${y > 0 ? 'למעלה' : 'למטה'}).`,
+          `לכן הנקודה נמצאת ב${quad.name}!`,
+        ],
+      };
+    }
+
+    case 'geo-angles-parallel-7': {
+      const variant = randInt(0, 2);
+      if (variant === 0) {
+        const a = randInt(35, 145);
+        const adj = 180 - a;
+        return {
+          id: qid('gap7a'),
+          topicId,
+          subject: 'geometry',
+          grade: 7,
+          strand: 'geometry',
+          kind: 'numeric-input',
+          promptHe: `שתי זוויות צמודות מונחות על קו ישר. אם זווית אחת היא ${a}°, מהו גודל הזווית הצמודה לה (במעלות)?`,
+          stimulus: `180° - ${a}° = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(adj),
+          acceptedAnswers: [`${adj}°`],
+          hints: [
+            'סכום שתי זוויות צמודות על קו ישר הוא תמיד 180°.',
+            `חסרו ${a}° מ-180°.`,
+          ],
+          explanationSteps: [
+            `זוויות צמודות משלימות יחד ל-180°:`,
+            `180° - ${a}° = ${adj}°`,
+          ],
+        };
+      }
+      if (variant === 1) {
+        const a = randInt(40, 130);
+        return {
+          id: qid('gap7b'),
+          topicId,
+          subject: 'geometry',
+          grade: 7,
+          strand: 'geometry',
+          kind: 'numeric-input',
+          promptHe: `שני ישרים נחתכים בצורת X. אחת הזוויות היא ${a}°. מהו גודל הזווית הקודקודית שמולה (במעלות)?`,
+          stimulus: `α = ${a}° → β = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(a),
+          acceptedAnswers: [`${a}°`],
+          hints: [
+            'זוויות קודקודיות נמצאות בדיוק זו מול זו בחיתוך שני ישרים.',
+            'זוויות קודקודיות תמיד שוות בדיוק!',
+          ],
+          explanationSteps: [
+            `זוויות קודקודיות תמיד שוות זו לזו, ולכן הזווית שמולה היא בדיוק ${a}°!`,
+          ],
+        };
+      }
+      const a = randInt(45, 135);
+      const kind = pick(['מתאימות', 'מתחלפות']);
+      return {
+        id: qid('gap7c'),
+        topicId,
+        subject: 'geometry',
+        grade: 7,
+        strand: 'geometry',
+        kind: 'numeric-input',
+        promptHe: `ישר חותך שני ישרים מקבילים ויוצר זווית של ${a}°. מהו גודל הזווית ה${kind === 'מתאימות' ? 'מתאימה' : 'מתחלפת'} לה (במעלות)?`,
+        stimulus: `a ∥ b, α = ${a}° → β = ?`,
+        stimulusDir: 'ltr',
+        correctAnswer: String(a),
+        acceptedAnswers: [`${a}°`],
+        hints: [
+          'בין ישרים מקבילים, זוויות מתאימות (צורת F) וזוויות מתחלפות (צורת Z) שוות זו לזו!',
+          `אין צורך לחסר — שתי הזוויות שוות בדיוק.`,
+        ],
+        explanationSteps: [
+          `בין שני ישרים מקבילים, זוויות ${kind} תמיד שוות — לכן β = ${a}°!`,
+        ],
+      };
+    }
+
+    case 'geo-polygons-area-7': {
+      const variant = randInt(0, 1);
+      if (variant === 0) {
+        const b1 = randInt(4, 10);
+        const b2 = b1 + randInt(2, 8);
+        const h = pick([4, 6, 8, 10]);
+        const area = ((b1 + b2) * h) / 2;
+        return {
+          id: qid('gpa7a'),
+          topicId,
+          subject: 'geometry',
+          grade: 7,
+          strand: 'geometry',
+          kind: 'numeric-input',
+          promptHe: `בסיסי טרפז הם ${b1} ס״מ ו-${b2} ס״מ, וגובה הטרפז הוא ${h} ס״מ. מהו שטח הטרפז (בסמ״ר)?`,
+          stimulus: `((${b1} + ${b2}) × ${h}) ÷ 2 = ?`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(area),
+          hints: [
+            'נוסחת שטח טרפז: (סכום הבסיסים × הגובה) חלקי 2.',
+            `קודם חברו את שני הבסיסים: ${b1} + ${b2} = ${b1 + b2}.`,
+          ],
+          explanationSteps: [
+            `סכום הבסיסים: ${b1} + ${b2} = ${b1 + b2}`,
+            `כופלים בגובה: ${b1 + b2} × ${h} = ${(b1 + b2) * h}`,
+            `מחלקים ב-2: ${(b1 + b2) * h} ÷ 2 = ${area} סמ״ר`,
+          ],
+        };
+      }
+      const topAngle = pick([20, 30, 40, 50, 70, 80, 100]);
+      const baseAngle = (180 - topAngle) / 2;
+      return {
+        id: qid('gpa7b'),
+        topicId,
+        subject: 'geometry',
+        grade: 7,
+        strand: 'geometry',
+        kind: 'numeric-input',
+        promptHe: `במשולש שווה-שוקיים זווית הראש היא ${topAngle}°. מהו גודל כל אחת מזוויות הבסיס (במעלות)?`,
+        stimulus: `(180° - ${topAngle}°) ÷ 2 = ?`,
+        stimulusDir: 'ltr',
+        correctAnswer: String(baseAngle),
+        acceptedAnswers: [`${baseAngle}°`],
+        hints: [
+          'סכום הזוויות במשולש הוא 180°, ובמשולש שווה-שוקיים שתי זוויות הבסיס שוות!',
+          `חסרו ${topAngle}° מ-180° וחלקו ב-2.`,
+        ],
+        explanationSteps: [
+          `לשתי זוויות הבסיס יחד נשאר: 180° - ${topAngle}° = ${180 - topAngle}°`,
+          `מחלקים ב-2 כי הן שוות: ${180 - topAngle}° ÷ 2 = ${baseAngle}°`,
+        ],
+      };
+    }
+
+    case 'eng-past-prog-7': {
+      const items = [
+        {
+          promptHe: 'השלימו נכון ב-Past Progressive (פעולה ממושכת בעבר):',
+          stimulus: 'I ___ studying when my friend called.',
+          options: ['was', 'were', 'am', 'is'],
+          ans: 'was',
+          audio: 'I was studying when my friend called.',
+          exp: 'עם I בעבר ממושך משתמשים ב-was + V-ing.',
+        },
+        {
+          promptHe: 'השלימו את המשפט בעבר ממושך (They):',
+          stimulus: 'They ___ walking in Jerusalem while it started to rain.',
+          options: ['were', 'was', 'are', 'did'],
+          ans: 'were',
+          audio: 'They were walking in Jerusalem while it started to rain.',
+          exp: 'עם They / We / You משתמשים תמיד ב-were!',
+        },
+        {
+          promptHe: 'בחרו את צורת הפועל הנכונה אחרי while (פעולה ממושכת):',
+          stimulus: 'While Dan was ___ his bike, he saw his teacher.',
+          options: ['riding', 'rode', 'ride', 'rides'],
+          ans: 'riding',
+          audio: 'While Dan was riding his bike, he saw his teacher.',
+          exp: 'ב-Past Progressive הפועל שאחרי was/were תמיד מקבל ing (riding)!',
+        },
+        {
+          promptHe: 'השלימו את הפעולה הקצרה שנקטעה באמצע (Past Simple):',
+          stimulus: 'We were eating dinner when the phone ___.',
+          options: ['rang', 'was ringing', 'ring', 'ringing'],
+          ans: 'rang',
+          audio: 'We were eating dinner when the phone rang.',
+          exp: 'אחרי when בפעולה פתאומית קצרה משתמשים ב-Past Simple (rang)!',
+        },
+      ];
+      const it = pick(items);
+      return {
+        id: qid('epp7'),
+        topicId,
+        subject: 'english',
+        grade: 7,
+        strand: 'grammar',
+        kind: 'multiple-choice',
+        promptHe: it.promptHe,
+        stimulus: it.stimulus,
+        stimulusDir: 'ltr',
+        audioText: it.audio,
+        options: shuffle(it.options),
+        correctAnswer: it.ans,
+        hints: ['בדקו מי הגוף במשפט (I/He/She → was, You/We/They → were).', 'פעולה ממושכת = was/were + ing; פעולה פתאומית קצרה = Past Simple.'],
+        explanationSteps: [it.exp],
+      };
+    }
+
+    case 'eng-modals-cond-7': {
+      const items = [
+        {
+          promptHe: 'השלימו את משפט התנאי הראשון (First Conditional — שימו לב לכלל של If!):',
+          stimulus: 'If you ___ hard, you will succeed!',
+          options: ['study', 'will study', 'studied', 'studying'],
+          ans: 'study',
+          audio: 'If you study hard, you will succeed!',
+          exp: 'כלל ברזל: בחלק של ה-If משתמשים ב-Present Simple (study) — לעולם לא will!',
+        },
+        {
+          promptHe: 'השלימו את התוצאה במשפט תנאי ראשון:',
+          stimulus: 'If it rains tomorrow, we ___ stay at home.',
+          options: ['will', 'are', 'were', 'did'],
+          ans: 'will',
+          audio: 'If it rains tomorrow, we will stay at home.',
+          exp: 'בחלק התוצאה של תנאי ראשון משתמשים ב-will + V1!',
+        },
+        {
+          promptHe: 'בחרו את ה-Modal המתאים למתן עצה טובה ("כדאי לך"):',
+          stimulus: 'You look tired. You ___ get some rest.',
+          options: ['should', 'are', 'have', 'was'],
+          ans: 'should',
+          audio: 'You look tired. You should get some rest.',
+          exp: 'should משמש למתן עצה ידידותית ("כדאי / מומלץ").',
+        },
+        {
+          promptHe: 'בחרו את צורת הפועל הנכונה אחרי Modal (must):',
+          stimulus: 'Students must ___ their homework before class.',
+          options: ['finish', 'finishing', 'finished', 'to finish'],
+          ans: 'finish',
+          audio: 'Students must finish their homework before class.',
+          exp: 'אחרי Modal (must / should / can) תמיד מגיע פועל בסיסי נקי (V1) בלי to ובלי ing!',
+        },
+      ];
+      const it = pick(items);
+      return {
+        id: qid('emc7'),
+        topicId,
+        subject: 'english',
+        grade: 7,
+        strand: 'grammar',
+        kind: 'multiple-choice',
+        promptHe: it.promptHe,
+        stimulus: it.stimulus,
+        stimulusDir: 'ltr',
+        audioText: it.audio,
+        options: shuffle(it.options),
+        correctAnswer: it.ans,
+        hints: ['זכרו: אחרי Modal תמיד פועל בסיסי נקי (V1).', 'במשפט תנאי ראשון: If + Present Simple, will + V1!'],
+        explanationSteps: [it.exp],
+      };
+    }
+
+    default:
+      void grade;
+      return null;
+  }
+}

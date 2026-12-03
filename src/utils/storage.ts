@@ -96,6 +96,7 @@ function createInitialProfile(
     worldEffect: 'none',
     unlockedEffects: ['none'],
     baseStations: {},
+    gameUpgrades: { magnet: 0, shield: 0, speed: 0, multiplier: 0 },
     worldHighScore: 0,
     worldMiniGameDateIso: null,
     reassessmentDismissedVer: {},
@@ -130,7 +131,7 @@ export function createInitialAppState(): AppState {
   const now = new Date();
   const defaultSchoolYearStart = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
   return {
-    version: 5,
+    version: 6,
     profiles: {
       eliav: createInitialProfile('eliav', 'אליאב', 6, 'male'),
       hodaya: createInitialProfile('hodaya', 'הודיה', 4, 'female'),
@@ -146,6 +147,9 @@ export function createInitialAppState(): AppState {
       hebrewSpeechRate: 0.78,
       englishVoiceName: '',
       hebrewVoiceName: '',
+      voiceProfile: 'female-warm',
+      externalTtsProvider: 'builtin',
+      externalTtsApiKey: '',
       speechMicEnabled: true,
       schoolYearStartYear: defaultSchoolYearStart,
       geminiApiKey: '',
@@ -296,6 +300,20 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
     unlockedScenes: Array.isArray(raw.unlockedScenes) ? raw.unlockedScenes : fallback.unlockedScenes,
     unlockedEffects: Array.isArray(raw.unlockedEffects) ? raw.unlockedEffects : fallback.unlockedEffects,
     baseStations: raw.baseStations && typeof raw.baseStations === 'object' ? { ...raw.baseStations } : {},
+    gameUpgrades: {
+      magnet: typeof raw.gameUpgrades?.magnet === 'number' ? raw.gameUpgrades.magnet : 0,
+      shield: typeof raw.gameUpgrades?.shield === 'number' ? raw.gameUpgrades.shield : 0,
+      speed: typeof raw.gameUpgrades?.speed === 'number' ? raw.gameUpgrades.speed : 0,
+      multiplier: typeof raw.gameUpgrades?.multiplier === 'number' ? raw.gameUpgrades.multiplier : 0,
+    },
+    savedPractice:
+      raw.savedPractice && typeof raw.savedPractice === 'object' && Array.isArray(raw.savedPractice.questions)
+        ? raw.savedPractice
+        : undefined,
+    savedLesson:
+      raw.savedLesson && typeof raw.savedLesson === 'object' && raw.savedLesson.topicId
+        ? raw.savedLesson
+        : undefined,
     worldHighScore: typeof raw.worldHighScore === 'number' ? raw.worldHighScore : 0,
     worldMiniGameDateIso: raw.worldMiniGameDateIso ?? null,
     reassessmentDismissedVer:
@@ -338,12 +356,16 @@ function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): U
     topicId: raw.topicId,
     topicTitle: raw.topicTitle,
     questionSnapshot: raw.questionSnapshot,
+    screenshotDataUrl:
+      typeof raw.screenshotDataUrl === 'string' && raw.screenshotDataUrl.startsWith('data:image/')
+        ? raw.screenshotDataUrl
+        : undefined,
     category:
       raw.category === 'question-unclear' || raw.category === 'audio-mic' || raw.category === 'idea'
         ? raw.category
         : 'bug',
     message: String(raw.message),
-    appVersion: raw.appVersion || '2.4.0',
+    appVersion: raw.appVersion || '3.0.0',
     platform: raw.platform || 'Web',
     viewport: raw.viewport || '',
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
@@ -366,12 +388,16 @@ function mergeFeedbackReports(
     if (!clean) continue;
     const prev = map.get(clean.id);
     if (!prev || (clean.updatedAt || 0) >= (prev.updatedAt || 0)) {
-      map.set(clean.id, clean);
+      map.set(clean.id, {
+        ...clean,
+        screenshotDataUrl: clean.screenshotDataUrl || prev?.screenshotDataUrl,
+      });
     }
   }
   return Array.from(map.values())
     .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, 120);
+    .slice(0, 120)
+    .map((rep, idx) => (idx < 25 ? rep : { ...rep, screenshotDataUrl: undefined }));
 }
 
 /**
@@ -430,6 +456,9 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
   const mergedSettings = {
     ...chosenBase,
     geminiApiKey: chosenBase.geminiApiKey || rSet.geminiApiKey || lSet.geminiApiKey || '',
+    externalTtsApiKey: chosenBase.externalTtsApiKey || rSet.externalTtsApiKey || lSet.externalTtsApiKey || '',
+    voiceProfile: chosenBase.voiceProfile || defaults.settings.voiceProfile,
+    externalTtsProvider: chosenBase.externalTtsProvider || 'builtin',
     sync:
       lSet.sync && lSet.sync.provider !== 'none'
         ? { ...rSet.sync, ...lSet.sync }
@@ -439,7 +468,7 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
   };
 
   return {
-    version: Math.max(5, local.version || 1, remote.version || 1),
+    version: Math.max(6, local.version || 1, remote.version || 1),
     profiles: mergedProfiles,
     exams: mergedExams,
     feedbackReports: mergeFeedbackReports(local.feedbackReports, remote.feedbackReports),
@@ -504,6 +533,13 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     baseStations[sid] = Math.max(baseStations[sid] || 0, typeof lvl === 'number' ? lvl : 0);
   }
 
+  const gameUpgrades = {
+    magnet: Math.max(local.gameUpgrades?.magnet || 0, remote.gameUpgrades?.magnet || 0),
+    shield: Math.max(local.gameUpgrades?.shield || 0, remote.gameUpgrades?.shield || 0),
+    speed: Math.max(local.gameUpgrades?.speed || 0, remote.gameUpgrades?.speed || 0),
+    multiplier: Math.max(local.gameUpgrades?.multiplier || 0, remote.gameUpgrades?.multiplier || 0),
+  };
+
   // Merge diagnostics per subject safely (ALWAYS sanitized against Firebase-stripped empty arrays!)
   const mergeDiag = (sub: Subject): DiagnosticState => {
     const ld = sanitizeDiagnostic(local.diagnostics?.[sub], sub, local.grade);
@@ -532,7 +568,7 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 30);
 
-  // Merge companion pet taking higher XP & newer pet selection
+  // Merge companion pet taking higher growth points & newer pet selection
   const basePet = newer.pet || local.pet || remote.pet;
   const mergedPet = basePet
     ? {
@@ -584,6 +620,9 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     worldScene: newer.worldScene || local.worldScene || fallback.worldScene || 'israel-day',
     worldEffect: newer.worldEffect || local.worldEffect || 'none',
     baseStations,
+    gameUpgrades,
+    savedPractice: newer.savedPractice,
+    savedLesson: newer.savedLesson,
     worldHighScore: Math.max(local.worldHighScore || 0, remote.worldHighScore || 0),
     worldMiniGameDateIso: pickLatestIso(local.worldMiniGameDateIso, remote.worldMiniGameDateIso),
     pet: mergedPet,

@@ -13,13 +13,129 @@
  *   - Hebrew nikud/phonetic pronunciation fixes (for Tehila!)
  */
 
+import type { ExternalTtsProvider, VoiceProfileId } from '../types';
+import { prepareAccurateHebrewForTTS } from './hebrewSpeechDict';
 import { getNativeSpeechPlugin } from './nativeSpeechBridge';
+
+export interface VoiceProfileDef {
+  id: VoiceProfileId;
+  gender: 'female' | 'male';
+  styleIndex: 0 | 1 | 2;
+  nameHe: string;
+  descHe: string;
+  emoji: string;
+  pitchHe: number;
+  pitchEn: number;
+  rateMult: number;
+  googleCloudHe: string;
+  googleCloudEn: string;
+  openAiVoice: string;
+}
+
+/**
+ * 6 Distinct Curated Narrator Voices — 3 Female + 3 Male!
+ * Each profile picks gender-matched system/Android voices AND applies distinct
+ * natural pitch & pacing shaping (and maps to distinct neural voices when external TTS is enabled).
+ */
+export const VOICE_PROFILES: VoiceProfileDef[] = [
+  {
+    id: 'female-warm',
+    gender: 'female',
+    styleIndex: 0,
+    nameHe: 'יעל — מורה חמה וברורה',
+    descHe: 'קול נשי טבעי, חם וברור (ברירת מחדל)',
+    emoji: '👩‍🏫',
+    pitchHe: 1.03,
+    pitchEn: 1.02,
+    rateMult: 1.0,
+    googleCloudHe: 'he-IL-Wavenet-A',
+    googleCloudEn: 'en-US-Neural2-F',
+    openAiVoice: 'nova',
+  },
+  {
+    id: 'female-cheerful',
+    gender: 'female',
+    styleIndex: 1,
+    nameHe: 'נועה — קול שמח וקצבי',
+    descHe: 'קול נשי רענן, שמח ואנרגטי — נהדר לתהילה ולהודיה!',
+    emoji: '🌸',
+    pitchHe: 1.18,
+    pitchEn: 1.14,
+    rateMult: 1.04,
+    googleCloudHe: 'he-IL-Wavenet-C',
+    googleCloudEn: 'en-US-Neural2-C',
+    openAiVoice: 'shimmer',
+  },
+  {
+    id: 'female-calm',
+    gender: 'female',
+    styleIndex: 2,
+    nameHe: 'תמר — קול רגוע וסבלני',
+    descHe: 'קול נשי רך, רגוע ואיטי מעט להסברים ואנגלית',
+    emoji: '🕊️',
+    pitchHe: 0.94,
+    pitchEn: 0.95,
+    rateMult: 0.91,
+    googleCloudHe: 'he-IL-Standard-A',
+    googleCloudEn: 'en-US-Neural2-E',
+    openAiVoice: 'coral',
+  },
+  {
+    id: 'male-teacher',
+    gender: 'male',
+    styleIndex: 0,
+    nameHe: 'דניאל — מורה ברור וידידותי',
+    descHe: 'קול גברי צלול, מאוזן ונעים ללימוד והסברים',
+    emoji: '👨‍🏫',
+    pitchHe: 0.82,
+    pitchEn: 0.85,
+    rateMult: 1.0,
+    googleCloudHe: 'he-IL-Wavenet-B',
+    googleCloudEn: 'en-US-Neural2-D',
+    openAiVoice: 'echo',
+  },
+  {
+    id: 'male-energetic',
+    gender: 'male',
+    styleIndex: 1,
+    nameHe: 'איתמר — קול נמרץ ומאתגר',
+    descHe: 'קול גברי קצבי ומעודד — נהדר לאליאב ולמשימות!',
+    emoji: '🚀',
+    pitchHe: 0.92,
+    pitchEn: 0.94,
+    rateMult: 1.06,
+    googleCloudHe: 'he-IL-Wavenet-D',
+    googleCloudEn: 'en-US-Neural2-J',
+    openAiVoice: 'ash',
+  },
+  {
+    id: 'male-storyteller',
+    gender: 'male',
+    styleIndex: 2,
+    nameHe: 'יונתן — קול עמוק ורגוע',
+    descHe: 'קול גברי עמוק, איטי וברור במיוחד לסיפורים והסברים',
+    emoji: '📖',
+    pitchHe: 0.72,
+    pitchEn: 0.76,
+    rateMult: 0.9,
+    googleCloudHe: 'he-IL-Standard-B',
+    googleCloudEn: 'en-US-Neural2-A',
+    openAiVoice: 'onyx',
+  },
+];
+
+export function getVoiceProfileDef(id?: VoiceProfileId): VoiceProfileDef {
+  return VOICE_PROFILES.find((v) => v.id === id) || VOICE_PROFILES[0];
+}
 
 export interface SpeechRuntimeConfig {
   englishRate: number;
   hebrewRate: number;
   englishVoiceName: string;
   hebrewVoiceName: string;
+  voiceProfile: VoiceProfileId;
+  externalTtsProvider: ExternalTtsProvider;
+  externalTtsApiKey: string;
 }
 
 export interface TtsDiagnosticStatus {
@@ -42,6 +158,9 @@ let speechConfig: SpeechRuntimeConfig = {
   hebrewRate: 0.78,
   englishVoiceName: '',
   hebrewVoiceName: '',
+  voiceProfile: 'female-warm',
+  externalTtsProvider: 'builtin',
+  externalTtsApiKey: '',
 };
 
 let speechSessionId = 0;
@@ -95,6 +214,9 @@ export function configureSpeechSettings(partial: Partial<SpeechRuntimeConfig>): 
     ...(partial.hebrewRate !== undefined ? { hebrewRate: Math.max(0.5, Math.min(1.0, partial.hebrewRate)) } : {}),
     ...(partial.englishVoiceName !== undefined ? { englishVoiceName: partial.englishVoiceName } : {}),
     ...(partial.hebrewVoiceName !== undefined ? { hebrewVoiceName: partial.hebrewVoiceName } : {}),
+    ...(partial.voiceProfile !== undefined ? { voiceProfile: partial.voiceProfile } : {}),
+    ...(partial.externalTtsProvider !== undefined ? { externalTtsProvider: partial.externalTtsProvider } : {}),
+    ...(partial.externalTtsApiKey !== undefined ? { externalTtsApiKey: partial.externalTtsApiKey } : {}),
   };
 }
 
@@ -482,8 +604,9 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
     stopSpeaking();
     const mySession = speechSessionId;
 
-    const baseRate = speechConfig.englishRate || 0.74;
-    const rate = slow ? Math.max(0.38, Math.min(0.52, baseRate * 0.62)) : baseRate;
+    const profile = getVoiceProfileDef(speechConfig.voiceProfile);
+    const baseRate = (speechConfig.englishRate || 0.74) * profile.rateMult;
+    const rate = slow ? Math.max(0.38, Math.min(0.54, baseRate * 0.62)) : Math.max(0.45, Math.min(1.08, baseRate));
     const blankPauseMs = slow ? 1100 : 850;
 
     // Build sequential speech + blank-pause steps
@@ -522,6 +645,45 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
     setSpeakingState(true);
     const native = getNativeTtsPlugin();
 
+    // 0. OPTIONAL EXTERNAL NEURAL TTS (Google Cloud Neural2 / OpenAI TTS)
+    if (speechConfig.externalTtsProvider !== 'builtin' && speechConfig.externalTtsApiKey.trim()) {
+      void (async () => {
+        try {
+          for (const step of steps) {
+            if (mySession !== speechSessionId) return;
+            if (step.type === 'blank-pause') {
+              await new Promise<void>((res) => {
+                const tid = window.setTimeout(res, step.pauseMs || blankPauseMs);
+                pendingSpeechTimers.push(tid);
+              });
+              continue;
+            }
+            const ok = await playExternalNeuralTts(step.text || '', accent, rate, profile, mySession);
+            if (!ok && mySession === speechSessionId) {
+              // Seamless fallback to local engine
+              if (native?.speakText) {
+                await native.speakText({
+                  text: step.text || '',
+                  lang: accent,
+                  rate,
+                  pitch: profile.pitchEn,
+                  voiceName: speechConfig.englishVoiceName || '',
+                  voiceGender: profile.gender,
+                  voiceStyle: profile.styleIndex,
+                });
+              } else {
+                const chosen = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile);
+                await speakSingleWebUtterance(step.text || '', accent, rate, profile.pitchEn, chosen, mySession);
+              }
+            }
+          }
+        } finally {
+          if (mySession === speechSessionId) setSpeakingState(false);
+        }
+      })();
+      return true;
+    }
+
     // 1. NATIVE ANDROID APK PATH (bypasses silent Android WebView speechSynthesis!)
     if (native?.speakText) {
       void (async () => {
@@ -539,8 +701,10 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
               text: step.text || '',
               lang: accent,
               rate,
-              pitch: 1.0,
+              pitch: profile.pitchEn,
               voiceName: speechConfig.englishVoiceName || '',
+              voiceGender: profile.gender,
+              voiceStyle: profile.styleIndex,
             });
             if (res?.stopped || mySession !== speechSessionId) return;
           }
@@ -551,19 +715,8 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
       return true;
     }
 
-    // 2. WEB / WINDOWS ELECTRON PATH (with automatic silent-failure MP3 fallback)
-    const voices = 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
-    const chosenVoice =
-      (speechConfig.englishVoiceName
-        ? voices.find((v) => v.name === speechConfig.englishVoiceName)
-        : undefined) ||
-      voices.find(
-        (v) =>
-          v.lang.toLowerCase().startsWith(accent.toLowerCase()) &&
-          /google|natural|aria|jenny|samantha|daniel/i.test(v.name)
-      ) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase())) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+    // 2. WEB / WINDOWS ELECTRON PATH (gender-matched voice + automatic silent-failure MP3 fallback)
+    const chosenVoice = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile);
 
     void (async () => {
       try {
@@ -576,7 +729,7 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
             });
             continue;
           }
-          await speakSingleWebUtterance(step.text || '', accent, rate, 1.0, chosenVoice, mySession);
+          await speakSingleWebUtterance(step.text || '', accent, rate, profile.pitchEn, chosenVoice, mySession);
         }
       } finally {
         if (mySession === speechSessionId) setSpeakingState(false);
@@ -590,94 +743,135 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
   }
 }
 
-/**
- * Precision Hebrew TTS preprocessor — fixes Android & Windows Hebrew mispronunciations!
- */
-const SINGLE_LETTER_SPOKEN: Record<string, string> = {
-  א: 'אָלֶף',
-  ב: 'בֵּת',
-  ג: 'גִּימֶל',
-  ד: 'דָּאלֶת',
-  ה: 'הֵיי',
-  ו: 'וָאו',
-  ז: 'זַיִן',
-  ח: 'חֵת',
-  ט: 'טֵת',
-  י: 'יוֹד',
-  כ: 'כַּף',
-  ל: 'לָאמֶד',
-  מ: 'מֵם',
-  נ: 'נוּן',
-  ס: 'סָאמֶךְ',
-  ע: 'עַיִן',
-  פ: 'פֵּיי',
-  צ: 'צָאדִי',
-  ק: 'קוֹף',
-  ר: 'רֵישׁ',
-  ש: 'שִׁין',
-  ת: 'תָּאו',
-  ך: 'כַּף סוֹפִית',
-  ם: 'מֵם סוֹפִית',
-  ן: 'נוּן סוֹפִית',
-  ף: 'פֵּיי סוֹפִית',
-  ץ: 'צָאדִי סוֹפִית',
-};
-
-const HEBREW_TTS_FIXES: [RegExp, string][] = [
-  [/א[׳']\s*[–-]\s*ת[׳']/g, 'מֵאָלֶף עַד תָּאו'],
-  [/האות\s+בית\b/g, 'הָאוֹת בֵּת'],
-  [/האות\s+דלת\b/g, 'הָאוֹת דָּאלֶת'],
-  [/האות\s+הא\b/g, 'הָאוֹת הֵיי'],
-  [/האות\s+וו\b/g, 'הָאוֹת וָאו'],
-  [/האות\s+חית\b/g, 'הָאוֹת חֵת'],
-  [/האות\s+טית\b/g, 'הָאוֹת טֵת'],
-  [/האות\s+למד\b/g, 'הָאוֹת לָאמֶד'],
-  [/האות\s+סמך\b/g, 'הָאוֹת סָאמֶךְ'],
-  [/האות\s+פא\b/g, 'הָאוֹת פֵּיי'],
-  [/האות\s+צדי\b/g, 'הָאוֹת צָאדִי'],
-  [/האות\s+תו\b/g, 'הָאוֹת תָּאו'],
-  [/(^|[\s"״(])ספר(?=[\s"״.,!?)]|$)/g, '$1סֵפֶר'],
-  [/(^|[\s"״(])חלה(?=[\s"״.,!?)]|$)/g, '$1חַלָּה'],
-  [/(^|[\s"״(])פרח(?=[\s"״.,!?)]|$)/g, '$1פֶּרַח'],
-  [/(^|[\s"״(])שבת(?=[\s"״.,!?)]|$)/g, '$1שַׁבָּת'],
-  [/(^|[\s"״(])דג(?=[\s"״.,!?)]|$)/g, '$1דָּג'],
-  [/(^|[\s"״(])גן(?=[\s"״.,!?)]|$)/g, '$1גַּן'],
-  [/(^|[\s"״(])נר(?=[\s"״.,!?)]|$)/g, '$1נֵר'],
-  [/(^|[\s"״(])לב(?=[\s"״.,!?)]|$)/g, '$1לֵב'],
-  [/(^|[\s"״(])עץ(?=[\s"״.,!?)]|$)/g, '$1עֵץ'],
-  [/(^|[\s"״(])מלך(?=[\s"״.,!?)]|$)/g, '$1מֶלֶךְ'],
-  [/(^|[\s"״(])כלב(?=[\s"״.,!?)]|$)/g, '$1כֶּלֶב'],
-  [/(^|[\s"״(])תהילה(?=[\s"״.,!?)]|$)/g, '$1תְּהִילָּה'],
-  [/(^|[\s"״(])אליאב(?=[\s"״.,!?)]|$)/g, '$1אֱלִיאָב'],
-  [/(^|[\s"״(])הודיה(?=[\s"״.,!?)]|$)/g, '$1הוֹדָיָה'],
-  [/\s*\+\s*/g, ' וְעוֹד '],
-  [/\s*=\s*/g, ' שָׁוֶה '],
-  [/[→←↓↑•·|]/g, ', '],
-  [/\s*—\s*/g, ', '],
-  [/["״]/g, ''],
-];
-
-export function prepareHebrewForTTS(raw: string): string {
-  let clean = raw.replace(/\p{Extended_Pictographic}/gu, '').replace(/\uFE0F/g, '').trim();
-  if (!clean) return '';
-
-  const bare = clean.replace(/[\u0591-\u05C7]/g, '');
-  if (clean.length === 1 && SINGLE_LETTER_SPOKEN[clean]) {
-    return `הָאוֹת ${SINGLE_LETTER_SPOKEN[clean]}`;
-  }
-  if (bare.length === 1 && clean.length > 1) {
-    return clean;
+function pickWebVoiceForProfile(
+  langPrefix: 'he' | 'en',
+  preferredLang: string,
+  explicitName: string,
+  profile: VoiceProfileDef
+): SpeechSynthesisVoice | undefined {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
+  const voices = window.speechSynthesis.getVoices();
+  if (explicitName) {
+    const exact = voices.find((v) => v.name === explicitName);
+    if (exact) return exact;
   }
 
-  clean = clean.replace(/א[׳']\s*[–-]\s*ת[׳']/g, 'מֵאָלֶף עַד תָּאו');
-  clean = clean.replace(/([א-ת])[׳']/g, (_m: string, ch: string) => SINGLE_LETTER_SPOKEN[ch] || ch);
-  for (const [pattern, replacement] of HEBREW_TTS_FIXES) {
-    clean = clean.replace(pattern, replacement);
-  }
-  return clean.replace(/\s+/g, ' ').trim();
+  const matching = voices.filter((v) => {
+    const l = v.lang.toLowerCase();
+    return langPrefix === 'he' ? l.startsWith('he') || l.startsWith('iw') : l.startsWith('en');
+  });
+  if (matching.length === 0) return undefined;
+
+  const maleRe = /\b(avri|asaf|david|daniel|guy|mark|george|ryan|chris|male|hed|hec|iom|tpd)\b/i;
+  const femaleRe = /\b(hila|carmit|zira|aria|jenny|samantha|hazel|susan|female|heb|hee|sfg|tpf)\b/i;
+
+  const genderPool = matching.filter((v) =>
+    profile.gender === 'male'
+      ? maleRe.test(v.name) && !femaleRe.test(v.name)
+      : femaleRe.test(v.name) && !maleRe.test(v.name)
+  );
+  const accentPool =
+    langPrefix === 'en'
+      ? (genderPool.length > 0 ? genderPool : matching).filter((v) =>
+          v.lang.toLowerCase().startsWith(preferredLang.toLowerCase())
+        )
+      : genderPool;
+
+  const pool = accentPool.length > 0 ? accentPool : genderPool.length > 0 ? genderPool : matching;
+  return pool[profile.styleIndex % pool.length] || pool[0];
 }
 
-/** Speak clear, accurate, child-paced Hebrew audio (Android Native TTS + MediaPlayer fallback + Web Speech!) */
+/** Optional External High-Precision Neural TTS (Google Cloud Wavenet Hebrew / OpenAI TTS) */
+async function playExternalNeuralTts(
+  text: string,
+  lang: string,
+  rate: number,
+  profile: VoiceProfileDef,
+  mySession: number
+): Promise<boolean> {
+  const apiKey = speechConfig.externalTtsApiKey.trim();
+  if (!apiKey || mySession !== speechSessionId) return false;
+
+  try {
+    let audioSrc = '';
+    let revokeUrl = false;
+
+    if (speechConfig.externalTtsProvider === 'google-cloud') {
+      const isHe = lang.toLowerCase().startsWith('he') || lang.toLowerCase().startsWith('iw');
+      const voiceName = isHe ? profile.googleCloudHe : profile.googleCloudEn;
+      const resp = await fetch(
+        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            input: { text },
+            voice: {
+              languageCode: isHe ? 'he-IL' : lang,
+              name: voiceName,
+              ssmlGender: profile.gender === 'male' ? 'MALE' : 'FEMALE',
+            },
+            audioConfig: {
+              audioEncoding: 'MP3',
+              speakingRate: Math.max(0.6, Math.min(1.25, rate + 0.12)),
+            },
+          }),
+        }
+      );
+      if (!resp.ok || mySession !== speechSessionId) return false;
+      const data = (await resp.json()) as { audioContent?: string };
+      if (!data.audioContent) return false;
+      audioSrc = `data:audio/mp3;base64,${data.audioContent}`;
+    } else if (speechConfig.externalTtsProvider === 'openai') {
+      const resp = await fetch('https://api.openai.com/v1/audio/speech', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'tts-1',
+          voice: profile.openAiVoice,
+          input: text,
+          speed: Math.max(0.7, Math.min(1.2, rate + 0.14)),
+        }),
+      });
+      if (!resp.ok || mySession !== speechSessionId) return false;
+      const blob = await resp.blob();
+      audioSrc = URL.createObjectURL(blob);
+      revokeUrl = true;
+    } else {
+      return false;
+    }
+
+    if (mySession !== speechSessionId) {
+      if (revokeUrl) URL.revokeObjectURL(audioSrc);
+      return false;
+    }
+
+    return await new Promise<boolean>((resolve) => {
+      const audio = new Audio(audioSrc);
+      audio.volume = 1.0;
+      activeWebFallbackAudio = audio;
+      const done = (ok: boolean) => {
+        if (activeWebFallbackAudio === audio) activeWebFallbackAudio = null;
+        if (revokeUrl) URL.revokeObjectURL(audioSrc);
+        resolve(ok);
+      };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      audio.play().catch(() => done(false));
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function prepareHebrewForTTS(raw: string): string {
+  return prepareAccurateHebrewForTTS(raw);
+}
+
+/** Speak clear, accurate, child-paced Hebrew audio (with Niqqud enrichment, 6 voice styles & Android/Windows support!) */
 export function speakHebrew(text: string, slow = false): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -685,11 +879,40 @@ export function speakHebrew(text: string, slow = false): boolean {
     if (!clean) return false;
     stopSpeaking();
     const mySession = speechSessionId;
-    const baseRate = speechConfig.hebrewRate || 0.78;
-    const rate = slow ? Math.max(0.45, Math.min(0.6, baseRate * 0.7)) : baseRate;
+    const profile = getVoiceProfileDef(speechConfig.voiceProfile);
+    const baseRate = (speechConfig.hebrewRate || 0.78) * profile.rateMult;
+    const rate = slow ? Math.max(0.45, Math.min(0.62, baseRate * 0.72)) : Math.max(0.5, Math.min(1.1, baseRate));
 
     setSpeakingState(true);
     const native = getNativeTtsPlugin();
+
+    // 0. OPTIONAL EXTERNAL HIGH-PRECISION NEURAL HEBREW TTS (Google Cloud Wavenet / OpenAI)
+    if (speechConfig.externalTtsProvider !== 'builtin' && speechConfig.externalTtsApiKey.trim()) {
+      void (async () => {
+        try {
+          const ok = await playExternalNeuralTts(clean, 'he-IL', rate, profile, mySession);
+          if (!ok && mySession === speechSessionId) {
+            if (native?.speakText) {
+              await native.speakText({
+                text: clean,
+                lang: 'he-IL',
+                rate,
+                pitch: profile.pitchHe,
+                voiceName: speechConfig.hebrewVoiceName || '',
+                voiceGender: profile.gender,
+                voiceStyle: profile.styleIndex,
+              });
+            } else {
+              const preferred = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile);
+              await speakSingleWebUtterance(clean, 'he-IL', rate, profile.pitchHe, preferred, mySession);
+            }
+          }
+        } finally {
+          if (mySession === speechSessionId) setSpeakingState(false);
+        }
+      })();
+      return true;
+    }
 
     // 1. NATIVE ANDROID APK PATH (bypasses silent Android WebView speechSynthesis!)
     if (native?.speakText) {
@@ -698,8 +921,10 @@ export function speakHebrew(text: string, slow = false): boolean {
           text: clean,
           lang: 'he-IL',
           rate,
-          pitch: 1.03,
+          pitch: profile.pitchHe,
           voiceName: speechConfig.hebrewVoiceName || '',
+          voiceGender: profile.gender,
+          voiceStyle: profile.styleIndex,
         })
         .catch(() => {})
         .finally(() => {
@@ -708,21 +933,10 @@ export function speakHebrew(text: string, slow = false): boolean {
       return true;
     }
 
-    // 2. WEB / WINDOWS ELECTRON PATH (with automatic silent-failure MP3 fallback)
-    const voices = 'speechSynthesis' in window ? window.speechSynthesis.getVoices() : [];
-    const preferred =
-      (speechConfig.hebrewVoiceName
-        ? voices.find((v) => v.name === speechConfig.hebrewVoiceName)
-        : undefined) ||
-      voices.find(
-        (v) =>
-          (v.lang.toLowerCase().startsWith('he') || v.lang.toLowerCase().startsWith('iw')) &&
-          /google|hila|avri|carmit|natural/i.test(v.name)
-      ) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('he')) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('iw'));
+    // 2. WEB / WINDOWS ELECTRON PATH (gender-matched voice + automatic silent-failure MP3 fallback)
+    const preferred = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile);
 
-    void speakSingleWebUtterance(clean, 'he-IL', rate, 1.03, preferred, mySession).finally(() => {
+    void speakSingleWebUtterance(clean, 'he-IL', rate, profile.pitchHe, preferred, mySession).finally(() => {
       if (mySession === speechSessionId) setSpeakingState(false);
     });
     return true;

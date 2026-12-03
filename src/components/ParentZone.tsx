@@ -25,6 +25,7 @@ import {
   Trash2,
   Upload,
   Volume2,
+  X,
 } from 'lucide-react';
 import { getTopicsBySubject } from '../data/curriculum';
 import { createExamPlan, matchTopicsFromSyllabus, parseTeacherVocabList } from '../engine/examPrep';
@@ -33,13 +34,16 @@ import type {
   ChildId,
   CloudProvider,
   ExamPlan,
+  ExternalTtsProvider,
   FeedbackCategory,
   FeedbackStatus,
   GradeLevel,
   Subject,
   SyncStatus,
   UserFeedbackReport,
+  VoiceProfileId,
 } from '../types';
+import { registerBackHandler } from '../utils/backNavigation';
 import {
   formatHebrewDate,
   g,
@@ -64,6 +68,7 @@ import {
   openDeviceTtsSettings,
   speakEnglish,
   speakHebrew,
+  VOICE_PROFILES,
   type TtsDiagnosticStatus,
 } from '../utils/sound';
 import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
@@ -98,6 +103,16 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [tab, setTab] = useState<ParentTab>('reports');
   const [reportChild, setReportChild] = useState<ChildId>('eliav');
   const [expandedMockId, setExpandedMockId] = useState<string | null>(null);
+  const [zoomedShot, setZoomedShot] = useState<{ src: string; title: string } | null>(null);
+  const [extTtsKeyDraft, setExtTtsKeyDraft] = useState(state.settings.externalTtsApiKey || '');
+
+  useEffect(() => {
+    if (!zoomedShot) return;
+    return registerBackHandler(() => {
+      setZoomedShot(null);
+      return true;
+    });
+  }, [zoomedShot]);
 
   const activeSchoolYearStart = state.settings.schoolYearStartYear ?? getDefaultSchoolYearStartYear();
   const schoolYearInfo = useMemo(() => getSchoolYearInfo(activeSchoolYearStart), [activeSchoolYearStart]);
@@ -592,6 +607,9 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
         `תשובה נכונה במערכת: ${r.questionSnapshot.correctAnswer}`
       );
     }
+    if (r.screenshotDataUrl) {
+      lines.push(`📸 צילום מסך מצורף לדיווח (ניתן להורדה מאזור ההורים → דיווחי ילדים)`);
+    }
     return lines.filter(Boolean).join('\n');
   };
 
@@ -662,8 +680,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 <div>
                   <h2>📩 דיווחים, שגיאות והצעות מהילדים ({feedbackReports.length})</h2>
                   <p className="muted-note">
-                    כל דיווח שהילדים שולחים מכל מסך באפליקציה נשמר כאן ומסתנכרן אוטומטית דרך הענן — כולל המסך המדויק והשאלה שהייתה מולם!
-                    בלחיצה אחת אפשר להעתיק דוח מסודר ולשלוח אליי לתיקון מיידי.
+                    כל דיווח שהילדים שולחים מכל מסך באפליקציה נשמר כאן ומסתנכרן אוטומטית דרך הענן — כולל צילום מסך אוטומטי, המסך המדויק והשאלה שהייתה מולם!
                   </p>
                 </div>
                 {feedbackReports.some((r) => r.status !== 'resolved') && (
@@ -688,7 +705,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 <div style={{ fontSize: '2.3rem', marginBottom: 8 }}>📭</div>
                 <h3>עדיין אין דיווחים מהילדים</h3>
                 <p className="muted-note">
-                  בכל מסך באפליקציה מופיע כפתור קטן &ldquo;🛠️ דווח שגיאה / הצעה&rdquo;. ברגע שאחד הילדים ילחץ וישלח הודעה, היא תופיע כאן מיד עם כל הפרטים!
+                  בכל מסך באפליקציה מופיע למעלה כפתור קבוע &ldquo;🛠️ דווח שגיאה / הצעה&rdquo;. ברגע שאחד הילדים ילחץ וישלח הודעה, היא תופיע כאן מיד עם צילום מסך וכל הפרטים!
                 </p>
               </section>
             ) : (
@@ -737,6 +754,38 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                       </div>
 
                       <div className="parent-report-msg">&ldquo;{rep.message}&rdquo;</div>
+
+                      {rep.screenshotDataUrl && (
+                        <div className="parent-report-shot-box">
+                          <div className="parent-report-shot-head">
+                            <span>📸 צילום מסך שצולם אוטומטית ברגע הדיווח (לחצו להגדלה):</span>
+                            <a
+                              href={rep.screenshotDataUrl}
+                              download={`or-ladaat-report-${rep.id}.jpg`}
+                              className="btn btn-soft btn-xs"
+                            >
+                              <Download size={14} /> הורד צילום מסך
+                            </a>
+                          </div>
+                          <button
+                            type="button"
+                            className="report-shot-zoom-btn"
+                            onClick={() =>
+                              setZoomedShot({
+                                src: rep.screenshotDataUrl!,
+                                title: `${rep.childName} — ${rep.screenLabel}`,
+                              })
+                            }
+                            title="הגדל צילום מסך"
+                          >
+                            <img
+                              src={rep.screenshotDataUrl}
+                              alt={`צילום מסך מתוך ${rep.screenLabel}`}
+                              className="parent-report-shot-img"
+                            />
+                          </button>
+                        </div>
+                      )}
 
                       {rep.questionSnapshot && (
                         <div className="parent-report-qsnap">
@@ -853,7 +902,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   </div>
                 ) : (
                   <div className="kpi-box">
-                    <span>נקודות ניסיון (XP)</span>
+                    <span>נקודות צמיחה</span>
                     <strong>⭐ {child.xp || 0}</strong>
                   </div>
                 )}
@@ -1755,11 +1804,141 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 {micTestResult && <div className="info-banner" style={{ marginTop: 8 }}>{micTestResult}</div>}
               </div>
 
+              {/* 6 CURATED NARRATOR VOICES (3 FEMALE + 3 MALE) + ACCURATE HEBREW ENGINE */}
+              <div className="voice-profiles-section" style={{ marginTop: 14 }}>
+                <div className="section-intro-row" style={{ marginBottom: 8 }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>🎙️ בחירת קול הקריינות (3 קולות נקבה · 3 קולות זכר)</h3>
+                    <p className="muted-note" style={{ margin: '2px 0 0' }}>
+                      כולל מנוע ניקוד והגייה אוטומטי מובנה לעברית (קורא נכון שברים כמו 3/4 = &ldquo;שלושה רבעים&rdquo;, מילים ללא ניקוד ומונחי בית ספר).
+                    </p>
+                  </div>
+                  <StopSpeechButton size="sm" label="עצור השמעה" />
+                </div>
+
+                {(['female', 'male'] as const).map((gKind) => (
+                  <div key={gKind} className="voice-gender-group">
+                    <div className="voice-gender-title">
+                      {gKind === 'female' ? '👩 קולות קריינות — נקבה (3 סגנונות)' : '👨 קולות קריינות — זכר (3 סגנונות)'}
+                    </div>
+                    <div className="voice-profiles-grid">
+                      {VOICE_PROFILES.filter((vp) => vp.gender === gKind).map((vp) => {
+                        const isSelected = (state.settings.voiceProfile || 'female-warm') === vp.id;
+                        return (
+                          <div
+                            key={vp.id}
+                            className={`voice-profile-card ${isSelected ? 'active' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              className="voice-profile-select-btn"
+                              onClick={() => {
+                                configureSpeechSettings({ voiceProfile: vp.id });
+                                onUpdateState((prev) => ({
+                                  ...prev,
+                                  settings: {
+                                    ...prev.settings,
+                                    voiceProfile: vp.id as VoiceProfileId,
+                                    updatedAt: Date.now(),
+                                  },
+                                }));
+                              }}
+                            >
+                              <span className="voice-profile-emoji">{vp.emoji}</span>
+                              <div className="voice-profile-text">
+                                <strong>{vp.nameHe}</strong>
+                                <small>{vp.descHe}</small>
+                              </div>
+                              {isSelected && <span className="voice-active-pill">✓ פעיל</span>}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-soft btn-xs voice-preview-btn"
+                              onClick={() => {
+                                configureSpeechSettings({ voiceProfile: vp.id });
+                                speakHebrew(
+                                  'שלום! נלמד יחד חשבון: 3/4 ועוד 1/4 שווה 1 שלם. כל הכבוד על ההתמדה!',
+                                  false
+                                );
+                              }}
+                            >
+                              🔊 נסה קול זה
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* OPTIONAL EXTERNAL NEURAL HEBREW TTS (GOOGLE CLOUD WAVENET / OPENAI) */}
+              <div className="speech-tune-box" style={{ marginTop: 14 }}>
+                <strong>☁️ מנוע קריינות עברי מתקדם (אופציונלי — איכות אולפן)</strong>
+                <p className="muted-note" style={{ margin: '4px 0 10px' }}>
+                  ברירת המחדל היא המנוע החינמי המובנה (עובד גם אופליין עם מילון ניקוד עברי אוטומטי). אם תרצו קול עברי אנושי מדויק ברמת אולפן, ניתן לחבר מפתח API של Google Cloud TTS (כ-1,000,000 תווים חינם בחודש!) או OpenAI TTS.
+                </p>
+                <div className="form-grid-2">
+                  <label className="field-label">
+                    מנוע קריינות
+                    <select
+                      className="text-input"
+                      value={state.settings.externalTtsProvider || 'builtin'}
+                      onChange={(e) => {
+                        const prov = e.target.value as ExternalTtsProvider;
+                        configureSpeechSettings({ externalTtsProvider: prov });
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, externalTtsProvider: prov, updatedAt: Date.now() },
+                        }));
+                      }}
+                    >
+                      <option value="builtin">מנוע מובנה + ניקוד אוטומטי (חינם ואופליין — מומלץ)</option>
+                      <option value="google-cloud">Google Cloud Neural/Wavenet (עברית מדויקת במיוחד)</option>
+                      <option value="openai">OpenAI TTS (קולות אולפן טבעיים)</option>
+                    </select>
+                  </label>
+
+                  {(state.settings.externalTtsProvider || 'builtin') !== 'builtin' && (
+                    <label className="field-label">
+                      מפתח API ({state.settings.externalTtsProvider === 'google-cloud' ? 'Google Cloud TTS' : 'OpenAI'})
+                      <div className="chip-row" style={{ marginTop: 4 }}>
+                        <input
+                          type="password"
+                          dir="ltr"
+                          className="text-input"
+                          style={{ flex: 1 }}
+                          placeholder={state.settings.externalTtsProvider === 'google-cloud' ? 'AIzaSy...' : 'sk-...'}
+                          value={extTtsKeyDraft}
+                          onChange={(e) => setExtTtsKeyDraft(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            const clean = extTtsKeyDraft.trim();
+                            configureSpeechSettings({ externalTtsApiKey: clean });
+                            onUpdateState((prev) => ({
+                              ...prev,
+                              settings: { ...prev.settings, externalTtsApiKey: clean, updatedAt: Date.now() },
+                            }));
+                            setCopiedMsg(clean ? 'מפתח מנוע הקריינות נשמר!' : 'מפתח הקריינות נוקה (חוזר למנוע המובנה).');
+                            setTimeout(() => setCopiedMsg(''), 2500);
+                          }}
+                        >
+                          שמור מפתח
+                        </button>
+                      </div>
+                    </label>
+                  )}
+                </div>
+              </div>
+
               <div className="form-grid-2" style={{ marginTop: 12 }}>
 
                 {enVoices.length > 0 && (
                   <label className="field-label">
-                    קול אנגלית במכשיר (אופציונלי)
+                    קול אנגלית ספציפי במכשיר (אופציונלי)
                     <select
                       className="text-input"
                       value={state.settings.englishVoiceName || ''}
@@ -1771,7 +1950,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                         }));
                       }}
                     >
-                      <option value="">אוטומטי (מומלץ)</option>
+                      <option value="">אוטומטי לפי הקול שנבחר למעלה (מומלץ)</option>
                       {enVoices.map((v) => (
                         <option key={v.name} value={v.name}>
                           {v.name} ({v.lang})
@@ -1783,7 +1962,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
 
                 {heVoices.length > 0 && (
                   <label className="field-label">
-                    קול עברית במכשיר (לתהילה)
+                    קול עברית ספציפי במכשיר (אופציונלי)
                     <select
                       className="text-input"
                       value={state.settings.hebrewVoiceName || ''}
@@ -1795,7 +1974,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                         }));
                       }}
                     >
-                      <option value="">אוטומטי (מומלץ)</option>
+                      <option value="">אוטומטי לפי הקול שנבחר למעלה (מומלץ)</option>
                       {heVoices.map((v) => (
                         <option key={v.name} value={v.name}>
                           {v.name} ({v.lang})
@@ -2075,6 +2254,34 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
           </section>
         )}
       </main>
+
+      {zoomedShot && (
+        <div className="modal-backdrop report-modal-backdrop" onClick={() => setZoomedShot(null)}>
+          <div className="modal-card screenshot-zoom-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="modal-header">
+              <div className="modal-title-row">
+                <span className="topic-emoji-lg">📸</span>
+                <div>
+                  <div className="eyebrow-tag">צילום מסך מדיווח ילד</div>
+                  <h3>{zoomedShot.title}</h3>
+                </div>
+              </div>
+              <button type="button" className="icon-pill" onClick={() => setZoomedShot(null)} aria-label="סגור">
+                <X size={20} />
+              </button>
+            </div>
+            <img src={zoomedShot.src} alt={zoomedShot.title} className="screenshot-zoom-full" />
+            <div className="modal-actions">
+              <a href={zoomedShot.src} download="or-ladaat-screenshot.jpg" className="btn btn-primary btn-sm">
+                <Download size={15} /> הורד תמונה
+              </a>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => setZoomedShot(null)}>
+                סגור
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

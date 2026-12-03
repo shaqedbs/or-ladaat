@@ -2944,8 +2944,8 @@ p {
 }
 
 .daily-challenge-card {
-  border: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border-soft));
-  background: linear-gradient(155deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 7%, var(--surface)) 100%);
+  border: 2px solid #f59e0b;
+  background: linear-gradient(155deg, var(--surface) 0%, #fffbeb 100%);
 }
 
 .riddle-head {
@@ -2968,7 +2968,7 @@ p {
 }
 
 .riddle-cat-pill.accent {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: rgba(224, 146, 27, 0.16);
   color: var(--accent-text, #9a5b00);
 }
 
@@ -3029,7 +3029,7 @@ p {
 
 .review-strip {
   margin-bottom: 18px;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 35%, var(--border-soft));
+  border: 1.5px solid rgba(20, 91, 130, 0.35);
 }
 
 /* Interactive World Scenes, Effects, Drag/Drop & Companion Pet */
@@ -6869,7 +6869,7 @@ select.text-input {
    v2.4.2 — Friendly Exit Confirmation Modal (Android & Mobile Back Guard)
    ============================================================================ */
 .exit-confirm-backdrop {
-  z-index: 1200;
+  z-index: 1350;
 }
 
 .exit-confirm-modal {
@@ -6945,3 +6945,1038 @@ select.text-input {
   background: #ffe4e6;
   border-color: #fda4af;
 }
+
+/* ============================================================================
+   v3.0.0 — 2-STAGE SUBJECT CHOOSER, STACKED VERTICAL FRACTIONS, STICKY REPORT
+   BAR + AUTO-SCREENSHOT, ANIMATED LESSONS & CONCEPT TUTOR, 60s CANVAS GAME,
+   GAME-LINKED UPGRADES, AND 6-VOICE NARRATOR PICKER
+   ============================================================================ */
+
+/* --- 1. Sticky Always-Visible Top Utility & Report Bar (NEVER hides content!) --- */
+.app-utility-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1200;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 2px 10px rgba(15, 39, 60, 0.06);
+}
+
+.modal-backdrop {
+  padding-top: calc(var(--space-4) + 46px);
+  z-index: 1050;
+}
+
+.report-modal-backdrop {
+  z-index: 1300;
+  padding-top: var(--space-4);
+}
+
+/* --- 2. True School-Textbook Stacked Vertical Fractions --- */
+.math-mixed-frac {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  direction: ltr;
+  unicode-bidi: isolate;
+  vertical-align: middle;
+}
+
+.math-mixed-whole {
+  font-weight: 800;
+  line-height: 1;
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  direction: ltr;
+  unicode-bidi: isolate;
+  line-height: 1.05;
+  margin-inline: 3px;
+  padding-block: 1px;
+}
+
+.math-frac-num,
+.math-frac-den {
+  display: block;
+  text-align: center;
+  font-size: 0.86em;
+  font-weight: 800;
+  padding-inline: 5px;
+  line-height: 1.12;
+}
+
+.math-frac-num {
+  padding-bottom: 2px;
+}
+
+.math-frac-den {
+  padding-top: 2px;
+}
+
+.math-frac-bar {
+  display: block;
+  width: 100%;
+  min-width: 1.25em;
+  height: 2px;
+  background: currentColor;
+  border-radius: 999px;
+}
+
+/* Ensure fraction options and stimuli breathe generously */
+.stimulus-box .math-frac {
+  font-size: 1.04em;
+  margin-inline: 5px;
+}
+
+.option-btn .math-frac {
+  margin-inline: 3px;
+}
+
+/* --- 3. Stage 1: BIG 3-Subject Chooser Landing + Prominent World/Shop Card --- */
+.subject-chooser-hero {
+  background: linear-gradient(155deg, #ffffff 0%, var(--primary-soft) 100%);
+  border: 2px solid var(--border-soft);
+  border-radius: var(--radius-xl);
+  padding: 22px 20px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-md);
+}
+
+.subject-chooser-head {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.subject-chooser-head h2 {
+  margin: 0 0 4px;
+  font-size: 1.5rem;
+  color: var(--ink);
+}
+
+.subject-chooser-head p {
+  margin: 0;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.subject-chooser-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.subject-big-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: right;
+  gap: 10px;
+  padding: 20px 18px;
+  border-radius: var(--radius-xl);
+  border: 2.5px solid var(--border-soft);
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  box-shadow: 0 8px 22px rgba(15, 42, 66, 0.07);
+  min-height: 196px;
+}
+
+.subject-big-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 30px rgba(15, 42, 66, 0.14);
+}
+
+.subject-big-card.sub-card-math {
+  border-color: #93c5fd;
+  background: linear-gradient(160deg, #ffffff 0%, #eff6ff 100%);
+}
+
+.subject-big-card.sub-card-geometry {
+  border-color: #6ee7b7;
+  background: linear-gradient(160deg, #ffffff 0%, #ecfdf5 100%);
+}
+
+.subject-big-card.sub-card-english {
+  border-color: #fcd34d;
+  background: linear-gradient(160deg, #ffffff 0%, #fffbeb 100%);
+}
+
+.subject-big-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subject-big-emoji {
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+.subject-big-card h3 {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.subject-big-card p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.subject-big-foot {
+  margin-top: auto;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(15, 42, 66, 0.14);
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Resume Saved Practice / Lesson Banner */
+.resume-saved-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 2px solid #f59e0b;
+}
+
+.resume-saved-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.resume-saved-info strong {
+  display: block;
+  font-size: 1.02rem;
+  color: #78350f;
+}
+
+.resume-saved-info p {
+  margin: 2px 0 0;
+  font-size: 0.88rem;
+  color: #451a03;
+}
+
+/* Daily Riddle Category Pill */
+.riddle-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+  margin-inline-start: 6px;
+}
+
+.riddle-cat-pill.accent {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* BIG Prominent Personal World, 60-Second Game & Shop Banner below Riddle */
+.world-landing-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 22px 24px;
+  margin-top: 18px;
+  border-radius: var(--radius-xl);
+  border: 2.5px solid #c084fc;
+  background: linear-gradient(135deg, #1e1b4b 0%, #312e81 48%, #0f4c75 100%);
+  color: #ffffff;
+  text-align: right;
+  box-shadow: 0 14px 32px rgba(30, 27, 75, 0.24);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.world-landing-banner.game-ready {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, #14532d 0%, #0f4c75 52%, #4c1d95 100%);
+}
+
+.world-landing-banner:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 36px rgba(30, 27, 75, 0.32);
+}
+
+.world-landing-content {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.world-landing-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.world-landing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.world-landing-pill.coins {
+  background: rgba(251, 191, 36, 0.28);
+  color: #fde68a;
+}
+
+.world-landing-content h2 {
+  margin: 0;
+  font-size: 1.45rem;
+  color: #ffffff;
+}
+
+.world-landing-content p {
+  margin: 0;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.88);
+  line-height: 1.45;
+}
+
+.world-landing-goal-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.world-landing-goal-label {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.world-landing-cta {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.world-enter-big-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 14px 24px;
+  border-radius: 999px;
+  border: 2px solid #fde68a;
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  color: #1e1b4b;
+  font-weight: 900;
+  font-size: 1.04rem;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(251, 191, 36, 0.42);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.world-enter-big-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(251, 191, 36, 0.54);
+}
+
+/* --- 4. Stage 2: BIG Prominent Top Banner for the OTHER TWO Subjects --- */
+.other-subjects-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, #f8fafc 0%, var(--primary-soft) 100%);
+  border: 2px solid rgba(20, 91, 130, 0.24);
+  box-shadow: var(--shadow-sm);
+}
+
+.active-subject-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.active-subject-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--primary-dark, #0f3f5c);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid rgba(20, 91, 130, 0.22);
+}
+
+.other-subjects-switch-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.other-subjects-label {
+  font-size: 0.88rem;
+  font-weight: 900;
+  color: var(--primary-dark, #0f3f5c);
+  white-space: nowrap;
+}
+
+.other-subjects-btns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.other-subject-pill {
+  flex: 1 1 170px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  min-height: 48px;
+  border-radius: 16px;
+  border: 2px solid var(--border-soft);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 42, 66, 0.08);
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.other-subject-pill:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.other-subject-pill.other-math {
+  border-color: #60a5fa;
+}
+
+.other-subject-pill.other-geometry {
+  border-color: #34d399;
+}
+
+.other-subject-pill.other-english {
+  border-color: #fbbf24;
+}
+
+/* --- 5. Animated Visual Lesson Mini-Clip + Interactive Concept Tutor --- */
+.lesson-clip-box {
+  background: linear-gradient(155deg, #f0f9ff 0%, #ffffff 100%);
+  border: 2px solid rgba(20, 91, 130, 0.24);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lesson-clip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lesson-clip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.lesson-clip-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lesson-clip-stage {
+  width: 100%;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1.5px solid var(--border-soft);
+  padding: 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.lesson-clip-svg {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  display: block;
+}
+
+.clip-anim-pop {
+  animation: clipPop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center;
+}
+
+.clip-smooth-move {
+  transition: transform 0.55s ease, cx 0.55s ease, cy 0.55s ease, x 0.55s ease, width 0.55s ease;
+}
+
+@keyframes clipPop {
+  0% {
+    opacity: 0.2;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.lesson-clip-caption {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink);
+  text-align: center;
+}
+
+.lesson-clip-formula {
+  text-align: center;
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary-dark, #0f3f5c);
+  font-weight: 900;
+  font-size: 1.05rem;
+}
+
+.lesson-clip-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lesson-clip-dots button {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: none;
+  background: #cbd5e1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.lesson-clip-dots button.active {
+  background: var(--primary);
+  transform: scale(1.25);
+}
+
+/* Interactive Concept Glossary Tutor inside every Guided Lesson */
+.lesson-concept-tutor {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #fffbeb 0%, #fef9c3 100%);
+  border: 2px solid #f59e0b;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.concept-tutor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.concept-tutor-head strong {
+  font-size: 0.96rem;
+  color: #78350f;
+}
+
+.concept-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.concept-chip-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1.5px solid #fcd34d;
+  background: #ffffff;
+  color: #78350f;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.concept-chip-btn:hover,
+.concept-chip-btn.active {
+  background: #b45309;
+  border-color: #92400e;
+  color: #ffffff;
+}
+
+.concept-ask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.concept-ask-row .text-input {
+  flex: 1 1 200px;
+}
+
+.concept-answer-box {
+  background: #ffffff;
+  border: 1.5px solid #f59e0b;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.concept-answer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.concept-answer-example {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #f0f9ff;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+/* --- 6. 60-Second Interactive Canvas Game, Daily Goal Lock & Upgrades --- */
+.world-canvas-game-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #0b1628;
+  border-radius: var(--radius-lg);
+  position: relative;
+}
+
+.canvas-game-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.canvas-hud-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.arcade-pill.shield {
+  background: rgba(59, 130, 246, 0.25);
+  color: #bfdbfe;
+  border: 1px solid rgba(96, 165, 250, 0.55);
+}
+
+.arcade-pill.mult {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+
+.world-arcade-canvas {
+  width: 100%;
+  display: block;
+  border-radius: 14px;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.35);
+}
+
+.canvas-companion-toast {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.94);
+  color: #1e1b4b;
+  font-size: 0.85rem;
+  font-weight: 900;
+  pointer-events: none;
+  z-index: 6;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+.canvas-controls-hint {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.canvas-perk-pill {
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.world-arcade-strip.locked {
+  background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%);
+  border: 2px solid #f59e0b;
+}
+
+.world-arcade-strip.unlocked {
+  background: linear-gradient(135deg, #ecfdf5 0%, #e0f2fe 100%);
+  border: 2px solid #10b981;
+}
+
+.arcade-strip-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.locked-goal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.game-locked-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.game-locked-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-lg);
+  background: #fffbeb;
+  border: 2px solid #f59e0b;
+  color: #78350f;
+  font-weight: 800;
+}
+
+.game-upgrades-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+
+.hero-active-perk-chip,
+.hero-game-perk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.companion-role-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f0f9ff;
+  border: 1.5px solid #bae6fd;
+  color: #0c4a6e;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+
+.hud-play-btn.is-locked-game {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+}
+
+/* --- 7. 6-Voice Narrator Picker (3 Female + 3 Male) --- */
+.voice-profiles-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border-soft);
+}
+
+.voice-gender-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-gender-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: var(--primary-dark, #0f3f5c);
+}
+
+.voice-profiles-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.voice-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 2px solid var(--border-soft);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.voice-profile-card.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 6px 16px rgba(20, 91, 130, 0.14);
+}
+
+.voice-profile-select-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  background: transparent;
+  border: none;
+  text-align: right;
+  padding: 0;
+  cursor: pointer;
+  color: var(--ink);
+  width: 100%;
+}
+
+.voice-profile-emoji {
+  font-size: 1.65rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.voice-profile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-profile-text strong {
+  font-size: 0.88rem;
+  line-height: 1.25;
+}
+
+.voice-profile-text small {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.voice-active-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.voice-preview-btn {
+  align-self: flex-start;
+}
+
+/* --- 8. Auto-Captured Screenshot Preview in Report Modal & Parent Inbox --- */
+.report-screenshot-preview-box,
+.parent-report-shot-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid var(--border-soft);
+}
+
+.report-screenshot-head,
+.parent-report-shot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--primary-dark, #0f3f5c);
+}
+
+.report-screenshot-thumb {
+  width: 100%;
+  max-height: 170px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: #ffffff;
+}
+
+.report-shot-zoom-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.parent-report-shot-img {
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-soft);
+  background: #ffffff;
+}
+
+.screenshot-zoom-modal {
+  max-width: min(920px, calc(100vw - 24px));
+}
+
+.screenshot-zoom-full {
+  width: 100%;
+  max-height: 68dvh;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-soft);
+  background: #f8fafc;
+  margin-bottom: 12px;
+}
+
+/* --- 9. Responsive Breakpoints for ALL v3.0.0 Components (320px–4K Zero Overflow) --- */
+@media (max-width: 900px) {
+  .subject-chooser-grid,
+  .voice-profiles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .subject-chooser-grid,
+  .voice-profiles-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .subject-big-card {
+    min-height: 148px;
+    padding: 16px;
+  }
+  .world-landing-banner {
+    padding: 18px 16px;
+  }
+  .world-landing-cta {
+    width: 100%;
+    justify-content: center;
+  }
+  .other-subjects-banner {
+    padding: 12px;
+  }
+  .other-subject-pill {
+    flex: 1 1 130px;
+    font-size: 0.92rem;
+    padding: 9px 12px;
+  }
+  .canvas-companion-toast {
+    font-size: 0.76rem;
+    max-width: calc(100% - 20px);
+    white-space: normal;
+    text-align: center;
+  }
+}
+

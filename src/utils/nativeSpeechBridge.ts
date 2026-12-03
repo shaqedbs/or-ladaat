@@ -8,6 +8,8 @@ export interface OrLaDaatSpeechPluginInterface {
     rate: number;
     pitch: number;
     voiceName?: string;
+    voiceGender?: 'female' | 'male';
+    voiceStyle?: number;
   }) => Promise<{
     ok: boolean;
     stopped?: boolean;
