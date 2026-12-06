@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v13';
+const CACHE_NAME = 'or-ladaat-v14';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -54,8 +54,13 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Never cache cloud sync, external AI API, or Whisper speech model CDN requests
+  // Never cache cloud sync, external AI API, update checks, or Whisper speech model CDN requests
   if (
+    url.pathname.endsWith('/version.json') ||
+    url.pathname === '/version.json' ||
+    url.hostname.includes('api.github.com') ||
+    url.hostname.includes('github.com') ||
+    url.hostname.includes('drive.google.com') ||
     url.hostname.includes('firebaseio.com') ||
     url.hostname.includes('firebasedatabase.app') ||
     url.hostname.includes('supabase.co') ||
