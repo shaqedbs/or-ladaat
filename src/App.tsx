@@ -35,11 +35,13 @@ import {
   registerBackHandler,
   requestAppExit,
 } from './utils/backNavigation';
+import { UpdateModal } from './components/UpdateModal';
+import { checkForAppUpdate, type UpdateCheckResult } from './utils/appUpdater';
 import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, getDefaultVoiceForChild, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '3.1.1';
+const APP_VERSION = '3.2.0';
 
 type Screen =
   | { name: 'welcome' }
@@ -78,12 +80,34 @@ export const App: React.FC = () => {
   const [screen, setScreen] = useState<Screen>({ name: 'welcome' });
   const [activeQuestionSnap, setActiveQuestionSnap] = useState<QuestionReportSnapshot | undefined>(undefined);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     state.settings.sync.provider === 'none' ? 'unconfigured' : 'idle'
   );
   const [syncMessage, setSyncMessage] = useState('');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const runUpdateCheck = useCallback(async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForAppUpdate(APP_VERSION);
+      setUpdateInfo(res);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, []);
+
+  // Silent non-blocking update check shortly after startup (only when online)
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const timer = window.setTimeout(() => {
+      void runUpdateCheck();
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [runUpdateCheck]);
 
   const stateRef = useRef(state);
   const screenRef = useRef(screen);
@@ -628,8 +652,12 @@ export const App: React.FC = () => {
     return (
       <ParentZone
         state={state}
+        appVersion={APP_VERSION}
         syncStatus={syncStatus}
         syncMessage={syncMessage}
+        updateInfo={updateInfo}
+        checkingUpdate={checkingUpdate}
+        onCheckForUpdate={runUpdateCheck}
         onUpdateState={updateState}
         onTriggerSync={runCloudSync}
         onClose={() => setScreen(screen.returnTo === 'welcome' ? { name: 'welcome' } : { name: 'hub' })}
@@ -644,6 +672,8 @@ export const App: React.FC = () => {
         state={state}
         syncStatus={syncStatus}
         canInstallPwa={Boolean(installPrompt)}
+        updateInfo={updateInfo}
+        checkingUpdate={checkingUpdate}
         onSelectChild={(id) => {
           playSound('click', state.settings.soundEnabled);
           setActiveChildId(id);
@@ -655,6 +685,7 @@ export const App: React.FC = () => {
         onToggleSound={toggleSound}
         onTriggerSync={runCloudSync}
         onInstallPwa={handleInstallPwa}
+        onOpenUpdateModal={() => setShowUpdateModal(true)}
       />
     );
   }
@@ -1133,6 +1164,15 @@ export const App: React.FC = () => {
       />
       <div className="app-screen-body">{renderScreen()}</div>
       <FloatingStopSpeechBar />
+      {showUpdateModal && (
+        <UpdateModal
+          currentVersion={APP_VERSION}
+          updateInfo={updateInfo}
+          checking={checkingUpdate}
+          onCheckNow={runUpdateCheck}
+          onClose={() => setShowUpdateModal(false)}
+        />
+      )}
       {showExitConfirm && (
         <ExitConfirmModal
           onStay={() => setShowExitConfirm(false)}

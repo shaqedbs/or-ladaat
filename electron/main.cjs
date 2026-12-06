@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -204,6 +204,158 @@ async function fetchModelCached(url) {
   }
 }
 
+const APPROVED_UPDATE_HOSTS = [
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+  'shaqedbs.github.io',
+  'drive.google.com',
+  'drive.usercontent.google.com',
+  'googleusercontent.com',
+  'aistudio.google.com',
+];
+
+function isApprovedExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return APPROVED_UPDATE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+}
+
+async function downloadAndRunUpdate(sender, payload) {
+  const url = String(payload?.url || '').trim();
+  const rawName = String(payload?.fileName || 'OrLaDaat-Setup-Windows-x64.exe').trim();
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || 'OrLaDaat-Update.exe';
+  const autoLaunch = payload?.autoLaunch !== false;
+
+  if (!isApprovedExternalUrl(url)) {
+    return { ok: false, status: 'invalid_url', error: 'כתובת ההורדה אינה מאושרת.' };
+  }
+
+  const sendProgress = (stage, percent, downloadedBytes, totalBytes) => {
+    try {
+      if (sender && !sender.isDestroyed()) {
+        sender.send('orladaat:update-progress', { stage, percent, downloadedBytes, totalBytes });
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  let destDir;
+  try {
+    destDir = app.getPath('downloads');
+    fs.mkdirSync(destDir, { recursive: true });
+  } catch {
+    destDir = os.tmpdir();
+  }
+  const destPath = path.join(destDir, safeName);
+  const tmpPath = `${destPath}.part`;
+
+  try {
+    sendProgress('connecting', 0, 0, 0);
+    const resp = await fetch(url, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'OrLaDaat-Desktop-Updater/1.0' },
+    });
+    if (!resp.ok) {
+      return { ok: false, status: 'error', error: `שגיאת הורדה (${resp.status})` };
+    }
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      return { ok: false, status: 'html_fallback', error: 'הקישור דורש אישור הורדה בדפדפן.' };
+    }
+
+    const totalBytes = Number(resp.headers.get('content-length') || 0);
+    const reader = resp.body && typeof resp.body.getReader === 'function' ? resp.body.getReader() : null;
+    if (!reader) {
+      return { ok: false, status: 'error', error: 'זרם הורדה לא זמין.' };
+    }
+
+    const outStream = fs.createWriteStream(tmpPath);
+    let downloaded = 0;
+    let checkedHeader = false;
+    let lastEmit = 0;
+    const expectExe = safeName.toLowerCase().endsWith('.exe');
+    const expectApk = safeName.toLowerCase().endsWith('.apk');
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.length === 0) continue;
+        const buf = Buffer.from(value);
+        if (!checkedHeader && buf.length >= 4) {
+          checkedHeader = true;
+          if (expectExe && !(buf[0] === 0x4d && buf[1] === 0x5a)) {
+            outStream.destroy();
+            try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+            return { ok: false, status: 'html_fallback', error: 'הקישור החזיר עמוד דפדפן — נפתח בדפדפן להורדה.' };
+          }
+          if (expectApk && !(buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04)) {
+            outStream.destroy();
+            try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+            return { ok: false, status: 'html_fallback', error: 'הקישור החזיר עמוד דפדפן — נפתח בדפדפן להורדה.' };
+          }
+        }
+        outStream.write(buf);
+        downloaded += buf.length;
+        const now = Date.now();
+        if (now - lastEmit >= 160) {
+          lastEmit = now;
+          const pct = totalBytes > 0 ? Math.min(99, Math.round((downloaded * 100) / totalBytes)) : -1;
+          sendProgress('downloading', pct, downloaded, totalBytes);
+        }
+      }
+      await new Promise((resolve, reject) => {
+        outStream.end((err) => (err ? reject(err) : resolve()));
+      });
+    } catch (streamErr) {
+      outStream.destroy();
+      try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+      throw streamErr;
+    }
+
+    sendProgress('verifying', 100, downloaded, Math.max(downloaded, totalBytes));
+    try {
+      if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+    } catch {
+      // ignore
+    }
+    fs.renameSync(tmpPath, destPath);
+
+    if (autoLaunch && expectExe && process.platform === 'win32') {
+      sendProgress('installing', 100, downloaded, Math.max(downloaded, totalBytes));
+      const openErr = await shell.openPath(destPath);
+      if (openErr) {
+        shell.showItemInFolder(destPath);
+        return { ok: true, status: 'downloaded', savedPath: destPath };
+      }
+      // Give the NSIS wizard a brief moment to appear, then exit smoothly so files aren't locked during update
+      setTimeout(() => {
+        try {
+          app.quit();
+        } catch {
+          // ignore
+        }
+      }, 1500);
+      return { ok: true, status: 'installer_launched', savedPath: destPath };
+    }
+
+    shell.showItemInFolder(destPath);
+    return { ok: true, status: 'downloaded', savedPath: destPath };
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+    return { ok: false, status: 'error', error: String(err && err.message ? err.message : err) };
+  }
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -221,6 +373,14 @@ function createWindow() {
     },
   });
 
+  // Open target="_blank" links cleanly in the user's system browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isApprovedExternalUrl(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
   // Grant microphone permissions seamlessly (both request & check handlers!) for English Speaking Studio
   const allowedPerms = new Set(['media', 'audioCapture', 'microphone', 'notifications']);
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
@@ -236,6 +396,12 @@ function createWindow() {
 app.whenReady().then(() => {
   ipcMain.handle('orladaat:recognize-wav', (_ev, payload) => recognizeWavWindowsSapi(payload || {}));
   ipcMain.handle('orladaat:fetch-model-cached', (_ev, url) => fetchModelCached(url));
+  ipcMain.handle('orladaat:download-update', (ev, payload) => downloadAndRunUpdate(ev.sender, payload || {}));
+  ipcMain.handle('orladaat:open-external-url', async (_ev, url) => {
+    if (!isApprovedExternalUrl(url)) return { ok: false };
+    await shell.openExternal(String(url).trim());
+    return { ok: true };
+  });
   ipcMain.handle('orladaat:exit-app', () => {
     app.quit();
   });

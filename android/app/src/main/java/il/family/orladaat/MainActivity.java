@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(OrLaDaatSpeechPlugin.class);
+        registerPlugin(OrLaDaatUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Route hardware volume keys to Media stream (used by TTS & sound effects)

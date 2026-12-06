@@ -74,15 +74,21 @@ import {
   VOICE_PROFILES,
   type TtsDiagnosticStatus,
 } from '../utils/sound';
+import type { UpdateCheckResult } from '../utils/appUpdater';
 import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
 import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
+import { UpdateCenterPanel } from './UpdateModal';
 
 interface ParentZoneProps {
   state: AppState;
+  appVersion: string;
   syncStatus: SyncStatus;
   syncMessage: string;
+  updateInfo: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  onCheckForUpdate: () => Promise<void>;
   onUpdateState: (updater: (prev: AppState) => AppState) => void;
   onTriggerSync: () => Promise<void>;
   onClose: () => void;
@@ -93,8 +99,12 @@ type ParentTab = 'reports' | 'feedback' | 'exams' | 'goals' | 'sync' | 'ai';
 
 export const ParentZone: React.FC<ParentZoneProps> = ({
   state,
+  appVersion,
   syncStatus,
   syncMessage,
+  updateInfo,
+  checkingUpdate,
+  onCheckForUpdate,
   onUpdateState,
   onTriggerSync,
   onClose,
@@ -1408,9 +1418,24 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
           </div>
         )}
 
-        {/* TAB 3: GOALS, GRADE PROMOTION, PARENT GIFTS & SPEECH SETTINGS */}
+        {/* TAB 3: GOALS, APP UPDATES, GRADE PROMOTION, PARENT GIFTS & SPEECH SETTINGS */}
         {tab === 'goals' && (
           <div className="games-stack">
+            {/* IN-APP UPDATE CENTER (GITHUB RELEASES + GOOGLE DRIVE) */}
+            <section className="card-panel">
+              <h2>🔄 עדכוני אפליקציה (GitHub ו-Google Drive)</h2>
+              <p className="muted-note">
+                בדקו בלחיצה אחת אם יצאה גרסה חדשה ל-Android או ל-Windows, והורידו והתקינו את קובץ העדכון ישירות מתוך האפליקציה (כל ההתקדמות והנתונים נשמרים!).
+              </p>
+              <UpdateCenterPanel
+                currentVersion={appVersion}
+                updateInfo={updateInfo}
+                checking={checkingUpdate}
+                onCheckNow={onCheckForUpdate}
+                compact
+              />
+            </section>
+
             {/* FIXED MOBILE-FRIENDLY DAILY GOALS */}
             <section className="card-panel">
               <h2>🎯 יעד תרגילים יומי לכל ילד (נוח למגע בנייד!)</h2>

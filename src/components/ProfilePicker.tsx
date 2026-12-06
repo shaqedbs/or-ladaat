@@ -1,6 +1,7 @@
 import React from 'react';
-import { Cloud, CloudOff, Download, Lock, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Cloud, CloudDownload, CloudOff, Download, Lock, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import type { AppState, ChildId, SyncStatus } from '../types';
+import type { UpdateCheckResult } from '../utils/appUpdater';
 import { daysUntil, getChildRank, getDailyQuote, gradeLabel } from '../utils/hebrew';
 import { speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
@@ -10,26 +11,33 @@ interface ProfilePickerProps {
   state: AppState;
   syncStatus: SyncStatus;
   canInstallPwa: boolean;
+  updateInfo?: UpdateCheckResult | null;
+  checkingUpdate?: boolean;
   onSelectChild: (id: ChildId) => void;
   onOpenParent: () => void;
   onToggleSound: () => void;
   onTriggerSync: () => void;
   onInstallPwa: () => void;
+  onOpenUpdateModal?: () => void;
 }
 
 export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   state,
   syncStatus,
   canInstallPwa,
+  updateInfo,
+  checkingUpdate,
   onSelectChild,
   onOpenParent,
   onToggleSound,
   onTriggerSync,
   onInstallPwa,
+  onOpenUpdateModal,
 }) => {
   const quote = getDailyQuote();
   const children: ChildId[] = ['eliav', 'hodaya', 'tehila'];
   const unreadReportsCount = (state.feedbackReports || []).filter((r) => r.status === 'new').length;
+  const hasUpdate = Boolean(updateInfo?.ok && updateInfo.hasUpdate);
 
   const renderSyncBadge = () => {
     if (syncStatus === 'syncing') {
@@ -85,6 +93,24 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
               <Download size={16} /> התקן אפליקציה
             </button>
           )}
+          {onOpenUpdateModal && (
+            <button
+              type="button"
+              className={`btn btn-sm ${hasUpdate ? 'btn-update-available' : 'btn-soft'}`}
+              onClick={onOpenUpdateModal}
+              title="בדיקה והורדת עדכון אפליקציה מ-GitHub או Google Drive"
+            >
+              {hasUpdate ? (
+                <>
+                  <CloudDownload size={15} /> עדכון חדש <span dir="ltr">v{updateInfo?.latestVersion}</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={14} className={checkingUpdate ? 'spin' : ''} /> עדכונים
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             className="icon-pill"
@@ -102,6 +128,17 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
       </header>
 
       <main className="welcome-main">
+        {hasUpdate && onOpenUpdateModal && (
+          <div className="welcome-update-strip" role="status">
+            <span>
+              🎉 זמין עדכון חדש לאור לדעת (<strong dir="ltr">v{updateInfo?.latestVersion}</strong>) ב-GitHub וב-Google Drive!
+            </span>
+            <button type="button" className="btn btn-accent btn-xs" onClick={onOpenUpdateModal}>
+              <CloudDownload size={14} /> הורד והתקן עכשיו
+            </button>
+          </div>
+        )}
+
         <div className="welcome-hero-copy">
           <h1>שלום! מי מתחיל ללמוד עכשיו?</h1>
           <p>בחרו את התמונה והשם שלכם וצאו למסע למידה שמח, רגוע ומותאם בדיוק בשבילכם.</p>
