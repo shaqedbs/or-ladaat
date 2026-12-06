@@ -2311,13 +2311,13 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
 
               <label className="field-label">
                 <span>
-                  Gemini API Key (מתחיל ב-<code dir="ltr">AIzaSy...</code> · נשמר מקומית ומסתנכרן בין המכשירים שלכם)
+                  Gemini API Key (מתחיל ב-<code dir="ltr">AQ.</code> או <code dir="ltr">AIzaSy...</code> · נשמר מקומית ומסתנכרן בין המכשירים שלכם)
                 </span>
                 <input
                   type="password"
                   dir="ltr"
                   className="text-input"
-                  placeholder="AIzaSy..."
+                  placeholder="AQ.Ab8RN6... או AIzaSy..."
                   value={geminiKey}
                   onChange={(e) => {
                     setGeminiKey(e.target.value);
@@ -2450,7 +2450,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   לוחצים על הכפתור הכחול <strong>Create API key</strong> (יצירת מפתח API — השכבה החינמית של Google AI Studio מספיקה בהחלט לשימוש משפחתי!).
                 </li>
                 <li>
-                  מעתיקים את המפתח שנוצר — ודאו שהוא מתחיל באותיות <code dir="ltr">AIzaSy...</code> (שימו לב: מפתח שמתחיל ב-<code dir="ltr">sk-</code> הוא של OpenAI ולא של Gemini).
+                  מעתיקים את המפתח שנוצר — ודאו שהוא מתחיל באותיות <code dir="ltr">AQ.</code> או <code dir="ltr">AIzaSy...</code> (שימו לב: מפתח שמתחיל ב-<code dir="ltr">sk-</code> הוא של OpenAI ולא של Gemini).
                 </li>
                 <li>
                   מדביקים בתיבה למעלה, לוחצים <strong>💾 שמור מפתח AI</strong> ואז <strong>🧪 בדוק חיבור Gemini AI עכשיו!</strong> — כשמופיע <strong>✅ החיבור עובד מצוין</strong>, ה-AI פעיל בכל המכשירים המסונכרנים!

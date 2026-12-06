@@ -3,11 +3,16 @@ import type { ChildProfile, GradeLevel, Question, Subject } from '../types';
 import { gradeLabel, subjectLabel } from '../utils/hebrew';
 
 const GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
+  'gemini-3.6-flash',
+  'gemini-3.1-flash-lite',
   'gemini-2.5-flash',
-  'gemini-2.0-flash',
   'gemini-2.5-flash-lite',
-  'gemini-1.5-flash',
 ] as const;
+
+let cachedWorkingModel: { keyFingerprint: string; model: string } | null = null;
 
 export interface GeminiTestResult {
   ok: boolean;
@@ -25,13 +30,17 @@ export interface AiSpeakingItem {
   minGrade: number;
 }
 
+function keyFingerprint(cleanKey: string): string {
+  return `${cleanKey.slice(0, 10)}:${cleanKey.length}`;
+}
+
 function validateGeminiKeyFormat(rawKey: string): string | null {
   const key = rawKey.trim();
   if (!key) {
-    return 'לא הוזן מפתח API. הדביקו מפתח חינמי מ-Google AI Studio (מתחיל ב-AIzaSy...).';
+    return 'לא הוזן מפתח API. הדביקו מפתח חינמי מ-Google AI Studio (מתחיל ב-AQ. או AIzaSy...).';
   }
   if (key.startsWith('sk-')) {
-    return 'נראה שהדבקתם מפתח OpenAI (מתחיל ב-sk-). עבור תרגול וניתוח AI יש להדביק מפתח חינמי של Google Gemini מ-aistudio.google.com/apikey (מתחיל ב-AIzaSy...).';
+    return 'נראה שהדבקתם מפתח OpenAI (מתחיל ב-sk-). עבור תרגול וניתוח AI יש להדביק מפתח חינמי של Google Gemini מ-aistudio.google.com/apikey (מתחיל ב-AQ. או AIzaSy...).';
   }
   if (key.length < 20) {
     return 'המפתח קצר מדי — ודאו שהעתקתם את המפתח המלא מ-Google AI Studio בלי רווחים חסרים.';
@@ -45,6 +54,71 @@ function stripJsonFences(text: string): string {
   return (fenced ? fenced[1] : trimmed).trim();
 }
 
+async function postGeminiModel(
+  cleanKey: string,
+  model: string,
+  body: Record<string, unknown>,
+  useHeaderAuth = false
+): Promise<Response> {
+  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent`;
+  const url = useHeaderAuth ? baseUrl : `${baseUrl}?key=${encodeURIComponent(cleanKey)}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (useHeaderAuth) {
+    headers['x-goog-api-key'] = cleanKey;
+  }
+  return fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+/** Dynamically discover active text-generation models available on this account so the app stays working even as Google rotates models! */
+async function discoverAccountGeminiModels(cleanKey: string, exclude: Set<string>): Promise<string[]> {
+  try {
+    let res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(cleanKey)}`
+    );
+    if (res.status === 401 || res.status === 403) {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+        headers: { 'x-goog-api-key': cleanKey },
+      });
+    }
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    const blockedRe =
+      /(tts|image|imagen|veo|embed|live|transcribe|robotics|aqa|audio|computer-use|deep-research|vision|bisect|learnlm)/i;
+
+    const candidates = (data.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((id) => id && !exclude.has(id) && !blockedRe.test(id) && /^(gemini|gemma)-/i.test(id));
+
+    const scoreModel = (id: string): number => {
+      let s = 0;
+      if (/flash/i.test(id)) s += 50;
+      if (/lite/i.test(id)) s += 15;
+      if (/hydrogen/i.test(id)) s += 45;
+      if (/gemini-4/i.test(id)) s += 30;
+      else if (/gemini-3\.8/i.test(id)) s += 38;
+      else if (/gemini-3\.5/i.test(id)) s += 34;
+      else if (/gemini-3/i.test(id)) s += 26;
+      else if (/gemma/i.test(id)) s += 10;
+      if (/preview|exp/i.test(id)) s -= 8;
+      if (/pro|argon|carbon|neon|ultra/i.test(id)) s -= 25;
+      return s;
+    };
+
+    return candidates.sort((a, b) => scoreModel(b) - scoreModel(a)).slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
 async function callGeminiWithMeta(
   apiKey: string,
   prompt: string,
@@ -54,26 +128,42 @@ async function callGeminiWithMeta(
   if (keyErr) throw new Error(keyErr);
 
   const cleanKey = apiKey.trim();
-  let lastError = 'לא הצלחנו להתחבר לשרתי Gemini כרגע.';
+  const fp = keyFingerprint(cleanKey);
+  const initialQueue: string[] = [];
+  if (cachedWorkingModel && cachedWorkingModel.keyFingerprint === fp) {
+    initialQueue.push(cachedWorkingModel.model);
+  }
+  for (const m of GEMINI_MODELS) {
+    if (!initialQueue.includes(m)) initialQueue.push(m);
+  }
 
-  for (const model of GEMINI_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      cleanKey
-    )}`;
+  const tried = new Set<string>();
+  let discoveredOnce = false;
+  let lastError = 'לא הצלחנו להתחבר לשרתי Gemini כרגע.';
+  let idx = 0;
+
+  while (idx < initialQueue.length) {
+    const model = initialQueue[idx++];
+    if (tried.has(model)) continue;
+    tried.add(model);
+
     const body: Record<string, unknown> = {
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: expectJson
-        ? { temperature: 0.45, responseMimeType: 'application/json' }
-        : { temperature: 0.55 },
     };
+    if (expectJson) {
+      body.generationConfig = { responseMimeType: 'application/json' };
+    }
 
     let res: Response;
     try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      res = await postGeminiModel(cleanKey, model, body, false);
+      if (res.status === 401 || res.status === 403) {
+        // Retry once with x-goog-api-key header (recommended for newer AQ. keys)
+        const retryHeaderRes = await postGeminiModel(cleanKey, model, body, true);
+        if (retryHeaderRes.ok || retryHeaderRes.status !== res.status) {
+          res = retryHeaderRes;
+        }
+      }
     } catch {
       throw new Error('אין חיבור אינטרנט כרגע או שהגישה ל-generativelanguage.googleapis.com חסומה ברשת.');
     }
@@ -82,8 +172,13 @@ async function callGeminiWithMeta(
       const data = (await res.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
       };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (text.trim()) {
+      const text =
+        data.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || '')
+          .join('')
+          .trim() || '';
+      if (text) {
+        cachedWorkingModel = { keyFingerprint: fp, model };
         return { text, modelUsed: model };
       }
       lastError = 'התקבלה תשובה ריקה מהמודל — נסו שוב.';
@@ -109,16 +204,35 @@ async function callGeminiWithMeta(
           'יש להפעיל את Generative Language API בחשבון Google Cloud / AI Studio, או ליצור מפתח חדש ישירות ב-aistudio.google.com/apikey.'
         );
       }
+      if (/not found|not supported|unsupported/i.test(detail) && res.status === 400) {
+        lastError = `מודל ${model} אינו נתמך בבקשה זו — עובר למודל הבא...`;
+        continue;
+      }
       throw new Error(`שגיאת הרשאה (${res.status}): ${detail || 'בדקו שמפתח ה-Gemini תקין ופעיל.'}`);
     }
 
     if (res.status === 404) {
       lastError = `מודל ${model} לא זמין בחשבון זה — עובר למודל הבא...`;
+      if (idx >= initialQueue.length && !discoveredOnce) {
+        discoveredOnce = true;
+        const dynamicModels = await discoverAccountGeminiModels(cleanKey, tried);
+        initialQueue.push(...dynamicModels);
+      }
       continue;
     }
 
     if (res.status === 429) {
       lastError = 'חרגתם ממכסת הבקשות החינמית לדקה ב-Gemini — המתינו כדקה ונסו שוב.';
+      continue;
+    }
+
+    if (res.status === 503 || res.status === 500) {
+      lastError = `שרת המודל ${model} עמוס זמנית (${res.status}) — מנסה מודל חלופי...`;
+      if (idx >= initialQueue.length && !discoveredOnce) {
+        discoveredOnce = true;
+        const dynamicModels = await discoverAccountGeminiModels(cleanKey, tried);
+        initialQueue.push(...dynamicModels);
+      }
       continue;
     }
 

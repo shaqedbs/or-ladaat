@@ -39,7 +39,7 @@ import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, getDefaultVoiceForChild, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.1.1';
 
 type Screen =
   | { name: 'welcome' }
