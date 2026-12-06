@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { getTopicsBySubject } from '../data/curriculum';
 import { createExamPlan, matchTopicsFromSyllabus, parseTeacherVocabList } from '../engine/examPrep';
+import { testGeminiConnection, type GeminiTestResult } from '../engine/gemini';
 import type {
   AppState,
   ChildId,
@@ -62,10 +63,12 @@ import {
 import {
   configureSpeechSettings,
   getAvailableVoices,
+  getDefaultVoiceForChild,
   getSpeechPlatformLabel,
   getTtsDiagnostics,
   listenEnglishSpeech,
   openDeviceTtsSettings,
+  previewVoiceProfile,
   speakEnglish,
   speakHebrew,
   VOICE_PROFILES,
@@ -102,9 +105,12 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [pinError, setPinError] = useState('');
   const [tab, setTab] = useState<ParentTab>('reports');
   const [reportChild, setReportChild] = useState<ChildId>('eliav');
+  const [voiceEditChild, setVoiceEditChild] = useState<ChildId>('eliav');
   const [expandedMockId, setExpandedMockId] = useState<string | null>(null);
   const [zoomedShot, setZoomedShot] = useState<{ src: string; title: string } | null>(null);
   const [extTtsKeyDraft, setExtTtsKeyDraft] = useState(state.settings.externalTtsApiKey || '');
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<GeminiTestResult | null>(null);
 
   useEffect(() => {
     if (!zoomedShot) return;
@@ -1804,72 +1810,143 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 {micTestResult && <div className="info-banner" style={{ marginTop: 8 }}>{micTestResult}</div>}
               </div>
 
-              {/* 6 CURATED NARRATOR VOICES (3 FEMALE + 3 MALE) + ACCURATE HEBREW ENGINE */}
+              {/* 6 CURATED NARRATOR VOICES (3 FEMALE + 3 MALE) — INDIVIDUAL CHOICE FOR EACH CHILD! */}
               <div className="voice-profiles-section" style={{ marginTop: 14 }}>
                 <div className="section-intro-row" style={{ marginBottom: 8 }}>
                   <div>
-                    <h3 style={{ margin: 0 }}>🎙️ בחירת קול הקריינות (3 קולות נקבה · 3 קולות זכר)</h3>
+                    <h3 style={{ margin: 0 }}>🎙️ בחירת קול קריינות אישי לכל ילד (3 נקבה · 3 זכר)</h3>
                     <p className="muted-note" style={{ margin: '2px 0 0' }}>
-                      כולל מנוע ניקוד והגייה אוטומטי מובנה לעברית (קורא נכון שברים כמו 3/4 = &ldquo;שלושה רבעים&rdquo;, מילים ללא ניקוד ומונחי בית ספר).
+                      כל ילד יכול לבחור קול אישי גם ישירות מהמסך שלו! כאן תוכלו להגדיר או לבדוק את הקול של כל ילד בנפרד.
                     </p>
                   </div>
                   <StopSpeechButton size="sm" label="עצור השמעה" />
                 </div>
 
-                {(['female', 'male'] as const).map((gKind) => (
-                  <div key={gKind} className="voice-gender-group">
-                    <div className="voice-gender-title">
-                      {gKind === 'female' ? '👩 קולות קריינות — נקבה (3 סגנונות)' : '👨 קולות קריינות — זכר (3 סגנונות)'}
-                    </div>
-                    <div className="voice-profiles-grid">
-                      {VOICE_PROFILES.filter((vp) => vp.gender === gKind).map((vp) => {
-                        const isSelected = (state.settings.voiceProfile || 'female-warm') === vp.id;
-                        return (
-                          <div
-                            key={vp.id}
-                            className={`voice-profile-card ${isSelected ? 'active' : ''}`}
-                          >
-                            <button
-                              type="button"
-                              className="voice-profile-select-btn"
-                              onClick={() => {
-                                configureSpeechSettings({ voiceProfile: vp.id });
-                                onUpdateState((prev) => ({
-                                  ...prev,
-                                  settings: {
-                                    ...prev.settings,
-                                    voiceProfile: vp.id as VoiceProfileId,
-                                    updatedAt: Date.now(),
-                                  },
-                                }));
-                              }}
-                            >
-                              <span className="voice-profile-emoji">{vp.emoji}</span>
-                              <div className="voice-profile-text">
-                                <strong>{vp.nameHe}</strong>
-                                <small>{vp.descHe}</small>
-                              </div>
-                              {isSelected && <span className="voice-active-pill">✓ פעיל</span>}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-soft btn-xs voice-preview-btn"
-                              onClick={() => {
-                                configureSpeechSettings({ voiceProfile: vp.id });
-                                speakHebrew(
-                                  'שלום! נלמד יחד חשבון: 3/4 ועוד 1/4 שווה 1 שלם. כל הכבוד על ההתמדה!',
-                                  false
-                                );
-                              }}
-                            >
-                              🔊 נסה קול זה
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
+                {/* Per-child voice selector strip */}
+                <div className="voice-child-tabs" role="tablist" aria-label="בחירת ילד להגדרת קול">
+                  {(['eliav', 'hodaya', 'tehila'] as ChildId[]).map((cid) => {
+                    const prof = state.profiles[cid];
+                    const curVoiceId = prof.voiceProfile || state.settings.voiceProfile || getDefaultVoiceForChild(cid);
+                    const curDef = VOICE_PROFILES.find((v) => v.id === curVoiceId) || VOICE_PROFILES[0];
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        role="tab"
+                        aria-selected={voiceEditChild === cid}
+                        className={`voice-child-tab ${voiceEditChild === cid ? 'active' : ''}`}
+                        onClick={() => setVoiceEditChild(cid)}
+                      >
+                        <strong>{prof.name}</strong>
+                        <small>
+                          {curDef.emoji} {curDef.nameHe.split('—')[0].trim()}
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {ttsDiag && typeof ttsDiag.hebrewFemaleCount === 'number' && typeof ttsDiag.hebrewMaleCount === 'number' && (
+                  <div className="voice-diag-strip" style={{ marginBottom: 10 }}>
+                    <span>
+                      {ttsDiag.hebrewFemaleCount > 0 && ttsDiag.hebrewMaleCount > 0
+                        ? `✓ המערכת זיהתה ${ttsDiag.hebrewFemaleCount} קולות נקבה ו-${ttsDiag.hebrewMaleCount} קולות זכר בעברית במכשיר — מופרדים במדויק!`
+                        : `ℹ️ במכשיר מותקנים כרגע ${ttsDiag.hebrewVoiceCount || 0} קולות עברית (${ttsDiag.hebrewFemaleCount} נקבה, ${ttsDiag.hebrewMaleCount} זכר) — האפליקציה מתאימה אוטומטית גובה וקצב לכל דמות. להוספת קולות טבעיים נוספים לחצו למעלה על "הגדרות קול במכשיר".`}
+                    </span>
                   </div>
-                ))}
+                )}
+
+                {(['female', 'male'] as const).map((gKind) => {
+                  const targetChild = state.profiles[voiceEditChild];
+                  const activeForChild =
+                    targetChild.voiceProfile || state.settings.voiceProfile || getDefaultVoiceForChild(voiceEditChild);
+                  return (
+                    <div key={gKind} className="voice-gender-group">
+                      <div className="voice-gender-title">
+                        {gKind === 'female' ? '👩 קולות קריינות — נקבה (3 סגנונות שונים)' : '👨 קולות קריינות — זכר (3 סגנונות שונים)'}
+                      </div>
+                      <div className="voice-profiles-grid">
+                        {VOICE_PROFILES.filter((vp) => vp.gender === gKind).map((vp) => {
+                          const isSelected = activeForChild === vp.id;
+                          return (
+                            <div
+                              key={vp.id}
+                              className={`voice-profile-card ${isSelected ? 'active' : ''}`}
+                            >
+                              <button
+                                type="button"
+                                className="voice-profile-select-btn"
+                                onClick={() => {
+                                  // Clear any manual OS voice override so all 6 distinct voices truly shine!
+                                  configureSpeechSettings({
+                                    voiceProfile: vp.id,
+                                    hebrewVoiceName: '',
+                                    englishVoiceName: '',
+                                  });
+                                  onUpdateState((prev) => ({
+                                    ...prev,
+                                    profiles: {
+                                      ...prev.profiles,
+                                      [voiceEditChild]: {
+                                        ...prev.profiles[voiceEditChild],
+                                        voiceProfile: vp.id as VoiceProfileId,
+                                        updatedAt: Date.now(),
+                                      },
+                                    },
+                                    settings: {
+                                      ...prev.settings,
+                                      hebrewVoiceName: '',
+                                      englishVoiceName: '',
+                                      updatedAt: Date.now(),
+                                    },
+                                  }));
+                                  setCopiedMsg(`הקול "${vp.nameHe}" הוגדר עבור ${targetChild.name}!`);
+                                  setTimeout(() => setCopiedMsg(''), 2500);
+                                }}
+                              >
+                                <span className="voice-profile-emoji">{vp.emoji}</span>
+                                <div className="voice-profile-text">
+                                  <strong>{vp.nameHe}</strong>
+                                  <small>{vp.descHe}</small>
+                                </div>
+                                {isSelected && <span className="voice-active-pill">✓ פעיל ל{targetChild.name}</span>}
+                              </button>
+                              <div className="voice-preview-actions">
+                                <button
+                                  type="button"
+                                  className="btn btn-soft btn-xs voice-preview-btn"
+                                  onClick={() =>
+                                    previewVoiceProfile(
+                                      vp.id,
+                                      'he',
+                                      `שלום ${targetChild.name}! אני ${vp.nameHe.split('—')[0].trim()}. נלמד יחד: 3/4 ועוד 1/4 שווה 1 שלם!`
+                                    )
+                                  }
+                                >
+                                  🔊 נסה בעברית
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-soft btn-xs voice-preview-btn"
+                                  onClick={() =>
+                                    previewVoiceProfile(
+                                      vp.id,
+                                      'en',
+                                      'Hello! Let us practice English together today!',
+                                      state.settings.englishAccent
+                                    )
+                                  }
+                                >
+                                  🔊 English
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               {/* OPTIONAL EXTERNAL NEURAL HEBREW TTS (GOOGLE CLOUD WAVENET / OPENAI) */}
@@ -2216,42 +2293,171 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
           </div>
         )}
 
-        {/* TAB 5: OPTIONAL GEMINI AI */}
+        {/* TAB 5: OPTIONAL GEMINI AI — LIVE CONNECTION DIAGNOSTIC, ADAPTIVE PRACTICE & SETUP GUIDE */}
         {tab === 'ai' && (
-          <section className="card-panel">
-            <h2>✨ חיבור אופציונלי ל-Gemini AI</h2>
-            <p className="muted-note">
-              האפליקציה עובדת <strong>בצורה מלאה וחינמית גם בלי AI</strong> בעזרת מנוע השאלות הדינמי המובנה! אם תרצו להוסיף יכולת ניתוח חופשי של דפי מבחן ויצירת שאלות והסברים מותאמים אישית, אפשר להדביק כאן מפתח חינמי מ-Google AI Studio.
-            </p>
-            <label className="field-label">
-              Gemini API Key (נשמר בצורה מקומית ומסתנכרן בין המכשירים שלכם)
-              <input
-                type="password"
-                dir="ltr"
-                className="text-input"
-                placeholder="AIzaSy..."
-                value={geminiKey}
-                onChange={(e) => setGeminiKey(e.target.value)}
-              />
-            </label>
-            <div className="sync-action-row">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  onUpdateState((prev) => ({
-                    ...prev,
-                    settings: { ...prev.settings, geminiApiKey: geminiKey.trim(), updatedAt: Date.now() },
-                  }));
-                  setCopiedMsg(geminiKey.trim() ? 'מפתח ה-AI נשמר והופעל!' : 'חיבור ה-AI כובה (המנוע המובנה פעיל).');
-                  setTimeout(() => setCopiedMsg(''), 3000);
-                }}
-              >
-                שמור הגדרת AI
-              </button>
-            </div>
-            {copiedMsg && <div className="info-banner">{copiedMsg}</div>}
-          </section>
+          <div className="games-stack">
+            <section className="card-panel">
+              <div className="section-intro-row" style={{ marginBottom: 8 }}>
+                <div>
+                  <h2 style={{ margin: 0 }}>✨ חיבור חכם ל-Google Gemini AI</h2>
+                  <p className="muted-note" style={{ margin: '4px 0 0' }}>
+                    האפליקציה עובדת <strong>בצורה מלאה גם בלי AI</strong> בעזרת מאגר התרגילים הדינמי המובנה. חיבור מפתח חינמי מ-Google AI Studio פותח בנוסף <strong>תרגול חכם בהתאמה אישית</strong>, הרחבת אוצר מילים לדיבור והסברי מורה פרטי!
+                  </p>
+                </div>
+                <span className={`ai-status-pill ${state.settings.geminiApiKey?.trim() ? 'connected' : 'off'}`}>
+                  {state.settings.geminiApiKey?.trim() ? '🟢 מפתח שמור ומופעל' : '⚪ טרם חובר מפתח'}
+                </span>
+              </div>
+
+              <label className="field-label">
+                <span>
+                  Gemini API Key (מתחיל ב-<code dir="ltr">AIzaSy...</code> · נשמר מקומית ומסתנכרן בין המכשירים שלכם)
+                </span>
+                <input
+                  type="password"
+                  dir="ltr"
+                  className="text-input"
+                  placeholder="AIzaSy..."
+                  value={geminiKey}
+                  onChange={(e) => {
+                    setGeminiKey(e.target.value);
+                    setAiTestResult(null);
+                  }}
+                />
+              </label>
+
+              <div className="sync-action-row" style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const clean = geminiKey.trim();
+                    onUpdateState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, geminiApiKey: clean, updatedAt: Date.now() },
+                    }));
+                    setCopiedMsg(
+                      clean
+                        ? '✅ מפתח ה-AI נשמר! מומלץ ללחוץ עכשיו על "🧪 בדוק חיבור AI" כדי לוודא שהוא תקין ופעיל.'
+                        : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).'
+                    );
+                    setTimeout(() => setCopiedMsg(''), 4000);
+                  }}
+                >
+                  💾 שמור מפתח AI
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-accent"
+                  disabled={aiTesting}
+                  onClick={async () => {
+                    const keyToTest = geminiKey.trim() || state.settings.geminiApiKey?.trim() || '';
+                    setAiTesting(true);
+                    setAiTestResult(null);
+                    const res = await testGeminiConnection(keyToTest);
+                    setAiTestResult(res);
+                    setAiTesting(false);
+                    if (res.ok && keyToTest && keyToTest !== state.settings.geminiApiKey) {
+                      onUpdateState((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, geminiApiKey: keyToTest, updatedAt: Date.now() },
+                      }));
+                    }
+                  }}
+                >
+                  <Sparkles size={16} /> {aiTesting ? 'בודק חיבור מול Google Gemini...' : '🧪 בדוק חיבור Gemini AI עכשיו!'}
+                </button>
+              </div>
+
+              {copiedMsg && <div className="info-banner" style={{ marginTop: 10 }}>{copiedMsg}</div>}
+
+              {aiTestResult && (
+                <div className={`ai-test-result-box ${aiTestResult.ok ? 'ok' : 'err'}`} role="status">
+                  {aiTestResult.ok ? (
+                    <>
+                      <strong>✅ החיבור ל-Gemini AI עובד מצוין!</strong>
+                      <p style={{ margin: '4px 0' }}>
+                        מודל פעיל: <code dir="ltr">{aiTestResult.modelUsed}</code>
+                        {typeof aiTestResult.latencyMs === 'number' ? ` · זמן תגובה: ${aiTestResult.latencyMs}ms` : ''}
+                      </p>
+                      {aiTestResult.replyHe && <div className="ai-test-reply">💬 תשובת ה-AI: ״{aiTestResult.replyHe}״</div>}
+                    </>
+                  ) : (
+                    <>
+                      <strong>⚠️ החיבור ל-Gemini AI לא הצליח — כך מתקנים:</strong>
+                      <p style={{ margin: '4px 0 0' }}>{aiTestResult.errorHe}</p>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* WHERE AI SHOWS UP IN THE APP */}
+            <section className="card-panel">
+              <h3>🎯 איך חיבור ה-AI בא לידי ביטוי עבור אליאב, הודיה ותהילה?</h3>
+              <div className="ai-features-grid">
+                <div className="ai-feature-item">
+                  <span className="ai-feat-emoji">✨</span>
+                  <div>
+                    <strong>1. תרגול חכם בהתאמה אישית (חדש!)</strong>
+                    <p>
+                      בתוך כל מקצוע (חשבון, גאומטריה ואנגלית) מופיע כפתור <strong>&ldquo;✨ תרגול חכם עם AI&rdquo;</strong> — יוצר שאלות חדשות ומקוריות לפי הכיתה, הנקודות לחיזוק, ואפילו נושא שהילד מבקש (למשל: &ldquo;שברים עם כדורגל&rdquo;)!
+                    </p>
+                  </div>
+                </div>
+                <div className="ai-feature-item">
+                  <span className="ai-feat-emoji">🗣️</span>
+                  <div>
+                    <strong>2. מילים ומשפטים חדשים לדיבור באנגלית</strong>
+                    <p>
+                      בסטודיו הדיבור באנגלית, מעבר למאגר המובנה של 120+ מילים, אפשר ליצור בכל לחיצה מילים ומשפטים טריים ומותאמים לרמה בלי חזרות!
+                    </p>
+                  </div>
+                </div>
+                <div className="ai-feature-item">
+                  <span className="ai-feat-emoji">📝</span>
+                  <div>
+                    <strong>3. ניתוח דף מבחן ויצירת שאלות למבחן</strong>
+                    <p>
+                      במסך הכנה למבחנים — הדביקו את נושאי המבחן ולחצו &ldquo;נתח עם AI&rdquo; כדי לזהות נושאים ולקבל שאלות מותאמות במיוחד לחומר המבחן.
+                    </p>
+                  </div>
+                </div>
+                <div className="ai-feature-item">
+                  <span className="ai-feat-emoji">💡</span>
+                  <div>
+                    <strong>4. מורה פרטי אישי כשלוחצים &ldquo;לא הבנתי&rdquo;</strong>
+                    <p>
+                      אם הילד עדיין מתלבט אחרי ההסברים המובנים, ה-AI מנסח הסבר אישי, קצר ואמפטי עם דוגמה מהחיים בלשון זכר לאליאב ולשון נקבה לבנות.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 60-SECOND SETUP GUIDE */}
+            <section className="card-panel">
+              <h3>📖 מדריך מהיר (60 שניות) — איך מפיקים מפתח Gemini AI חינמי ותקין?</h3>
+              <ol className="ai-guide-steps">
+                <li>
+                  נכנסים מהדפדפן לכתובת{' '}
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" dir="ltr">
+                    aistudio.google.com/apikey
+                  </a>{' '}
+                  ומתחברים עם חשבון Google רגיל.
+                </li>
+                <li>
+                  לוחצים על הכפתור הכחול <strong>Create API key</strong> (יצירת מפתח API — השכבה החינמית של Google AI Studio מספיקה בהחלט לשימוש משפחתי!).
+                </li>
+                <li>
+                  מעתיקים את המפתח שנוצר — ודאו שהוא מתחיל באותיות <code dir="ltr">AIzaSy...</code> (שימו לב: מפתח שמתחיל ב-<code dir="ltr">sk-</code> הוא של OpenAI ולא של Gemini).
+                </li>
+                <li>
+                  מדביקים בתיבה למעלה, לוחצים <strong>💾 שמור מפתח AI</strong> ואז <strong>🧪 בדוק חיבור Gemini AI עכשיו!</strong> — כשמופיע <strong>✅ החיבור עובד מצוין</strong>, ה-AI פעיל בכל המכשירים המסונכרנים!
+                </li>
+              </ol>
+            </section>
+          </div>
         )}
       </main>
 

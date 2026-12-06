@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Home, Mic, MicOff, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { ENGLISH_VOCAB_LIST } from '../data/englishBank';
+import {
+  buildShuffledSpeakingDeck,
+  SPEAKING_CATEGORIES,
+  type SpeakingCategoryId,
+  type SpeakingPracticeItem,
+} from '../data/englishSpeakingBank';
 import { HEBREW_LETTERS, HEBREW_WORD_BANK, TRACING_SPECIAL_WORDS } from '../data/hebrewBank';
 import { generateQuestionForTopic } from '../engine/diagnostic';
+import { generateAiEnglishSpeakingWords } from '../engine/gemini';
 import type { ChildProfile, Question, Subject } from '../types';
 import { getQuestionFingerprint } from '../utils/antiRepeat';
 import { g, resolveGenderedHebrew } from '../utils/hebrew';
@@ -27,6 +34,7 @@ interface QuickGamesProps {
   soundEnabled: boolean;
   englishAccent: 'en-US' | 'en-GB';
   speechMicEnabled: boolean;
+  geminiApiKey?: string;
   onRecordMultiplication: (factKey: string, isCorrect: boolean) => void;
   onRecordTracedLetter: (text: string) => void;
   onRewardCoins: (coins: number, badgeId?: string) => void;
@@ -41,6 +49,7 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
   soundEnabled,
   englishAccent,
   speechMicEnabled,
+  geminiApiKey,
   onRecordMultiplication,
   onRecordTracedLetter,
   onRewardCoins,
@@ -119,6 +128,7 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
             soundEnabled={soundEnabled}
             englishAccent={englishAccent}
             speechMicEnabled={speechMicEnabled}
+            geminiApiKey={geminiApiKey}
             onReward={onRewardCoins}
           />
         )}
@@ -585,15 +595,16 @@ const MultiplicationGame: React.FC<{
 };
 
 /* =========================================================================
-   ENGLISH: WORD MATCH CARDS + SPEAKING STUDIO
+   ENGLISH: WORD MATCH CARDS + EXPANDED 126+ NON-REPEATING SPEAKING STUDIO
    ========================================================================= */
 const EnglishMiniGames: React.FC<{
   child: ChildProfile;
   soundEnabled: boolean;
   englishAccent: 'en-US' | 'en-GB';
   speechMicEnabled: boolean;
+  geminiApiKey?: string;
   onReward: (coins: number, badgeId?: string) => void;
-}> = ({ child, soundEnabled, englishAccent, speechMicEnabled, onReward }) => {
+}> = ({ child, soundEnabled, englishAccent, speechMicEnabled, geminiApiKey, onReward }) => {
   const [tab, setTab] = useState<'match' | 'speak'>('match');
 
   const pool = useMemo(() => {
@@ -614,7 +625,16 @@ const EnglishMiniGames: React.FC<{
   const [matchedEn, setMatchedEn] = useState<string[]>([]);
   const [wrongFlash, setWrongFlash] = useState<string | null>(null);
 
+  // Expanded 126+ non-repeating Speaking Studio state!
+  const [speakCategory, setSpeakCategory] = useState<SpeakingCategoryId>('all');
+  const [extraAiWords, setExtraAiWords] = useState<SpeakingPracticeItem[]>([]);
+  const [speakDeck, setSpeakDeck] = useState<SpeakingPracticeItem[]>(() =>
+    buildShuffledSpeakingDeck('all', child.grade)
+  );
   const [speakIdx, setSpeakIdx] = useState(0);
+  const [aiWordsBusy, setAiWordsBusy] = useState(false);
+  const [aiWordsMsg, setAiWordsMsg] = useState('');
+
   const [listening, setListening] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [micStatus, setMicStatus] = useState('');
@@ -629,8 +649,71 @@ const EnglishMiniGames: React.FC<{
     };
   }, []);
 
-  const speakList = useMemo(() => pool.slice(0, 14), [pool]);
-  const currentSpeak = speakList[speakIdx % speakList.length];
+  const switchSpeakingCategory = (cat: SpeakingCategoryId) => {
+    stopRef.current?.();
+    setSpeakCategory(cat);
+    setSpeakDeck(buildShuffledSpeakingDeck(cat, child.grade, extraAiWords));
+    setSpeakIdx(0);
+    setSpeakFeedback('');
+    setMicStatus('');
+    setRecordedUrl(null);
+    setAiWordsMsg('');
+  };
+
+  const handleNextSpeakingWord = () => {
+    stopRef.current?.();
+    setSpeakFeedback('');
+    setMicStatus('');
+    setRecordedUrl(null);
+    if (speakIdx + 1 >= speakDeck.length) {
+      // Finished the ENTIRE category without a single repeat -> reshuffle fresh cycle!
+      setSpeakDeck(buildShuffledSpeakingDeck(speakCategory, child.grade, extraAiWords));
+      setSpeakIdx(0);
+    } else {
+      setSpeakIdx((i) => i + 1);
+    }
+  };
+
+  const handleGenerateAiWords = async () => {
+    const key = geminiApiKey?.trim() || '';
+    if (!key) return;
+    setAiWordsBusy(true);
+    setAiWordsMsg('');
+    try {
+      const catInfo = SPEAKING_CATEGORIES.find((c) => c.id === speakCategory);
+      const fresh = await generateAiEnglishSpeakingWords({
+        apiKey: key,
+        grade: child.grade,
+        categoryLabel: catInfo?.label || 'מילים ושיחה יום-יומית',
+        existingWords: speakDeck.map((w) => w.en),
+        count: 8,
+      });
+      if (fresh.length === 0) {
+        setAiWordsMsg('לא התקבלו מילים חדשות הפעם — נסו שוב בעוד רגע.');
+      } else {
+        const mapped: SpeakingPracticeItem[] = fresh.map((f) => ({
+          en: f.en,
+          he: f.he,
+          sentence: f.en.includes(' ') ? f.en : `I can say "${f.en}" clearly in English!`,
+          category: 'ai-fresh',
+          minGrade: f.minGrade,
+          phoneticHintHe: f.phoneticHintHe,
+        }));
+        setExtraAiWords((prev) => [...mapped, ...prev]);
+        setSpeakDeck((prev) => [...mapped, ...prev]);
+        setSpeakIdx(0);
+        setSpeakFeedback('');
+        setAiWordsMsg(`✨ נוספו ${mapped.length} מילים ומשפטים חדשים במיוחד לרמה שלך!`);
+        playSound('celebrate', soundEnabled);
+      }
+    } catch (err) {
+      setAiWordsMsg(err instanceof Error ? err.message : 'שגיאה ביצירת מילים עם AI.');
+    } finally {
+      setAiWordsBusy(false);
+    }
+  };
+
+  const currentSpeak = speakDeck[speakIdx] || speakDeck[0];
 
   const handlePickHe = (enOfHe: string) => {
     if (!pickedEn || matchedEn.includes(enOfHe)) return;
@@ -651,6 +734,7 @@ const EnglishMiniGames: React.FC<{
   };
 
   const handleStartSpeak = () => {
+    if (!currentSpeak) return;
     if (listening) {
       stopRef.current?.();
       return;
@@ -686,8 +770,8 @@ const EnglishMiniGames: React.FC<{
           setSpeakFeedback(
             g(
               child,
-              `שמעתי "${res.transcript}" — הקשב שוב למילה "${currentSpeak.en}" ונסה לומר לאט וברור!`,
-              `שמעתי "${res.transcript}" — הקשיבי שוב למילה "${currentSpeak.en}" ונסי לומר לאט וברור!`
+              `שמעתי "${res.transcript}" — הקשב שוב ל-"${currentSpeak.en}" ונסה לומר לאט וברור!`,
+              `שמעתי "${res.transcript}" — הקשיבי שוב ל-"${currentSpeak.en}" ונסי לומר לאט וברור!`
             )
           );
         }
@@ -716,7 +800,7 @@ const EnglishMiniGames: React.FC<{
           className={`seg-btn ${tab === 'speak' ? 'active' : ''}`}
           onClick={() => setTab('speak')}
         >
-          🎙️ סטודיו דיבור והגייה
+          🎙️ סטודיו דיבור והגייה (126+ מילים!)
         </button>
       </div>
 
@@ -808,13 +892,51 @@ const EnglishMiniGames: React.FC<{
 
       {tab === 'speak' && currentSpeak && (
         <section className="card-panel speak-studio-card">
+          {/* Category Picker + Non-Repeating Progress Strip */}
+          <div className="speak-category-bar">
+            {SPEAKING_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`filter-pill ${speakCategory === cat.id ? 'active' : ''}`}
+                onClick={() => switchSpeakingCategory(cat.id)}
+              >
+                {cat.emoji} {cat.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="speak-deck-meta">
+            <span className="stat-chip">
+              🎯 כרטיס <strong>{speakIdx + 1}</strong> מתוך <strong>{speakDeck.length}</strong> (ללא חזרות!)
+            </span>
+            {currentSpeak.category === 'ai-fresh' && <span className="done-chip">✨ נוצר במיוחד ע״י AI</span>}
+            {geminiApiKey?.trim() && (
+              <button
+                type="button"
+                className="btn btn-soft btn-xs"
+                disabled={aiWordsBusy}
+                onClick={() => void handleGenerateAiWords()}
+              >
+                <Sparkles size={14} /> {aiWordsBusy ? 'יוצר מילים חדשות...' : '✨ הוסף עוד מילים חדשות עם AI'}
+              </button>
+            )}
+          </div>
+
+          {aiWordsMsg && <div className="info-banner" style={{ marginBottom: 8 }}>{aiWordsMsg}</div>}
+
           <div className="speak-word-en" dir="ltr">
             {currentSpeak.en}
           </div>
-          <div className="speak-word-he">{currentSpeak.he}</div>
-          <p className="speak-sentence" dir="ltr">
-            &ldquo;{currentSpeak.sentence}&rdquo;
-          </p>
+          <div className="speak-word-he">{resolveGenderedHebrew(currentSpeak.he, child)}</div>
+          {currentSpeak.phoneticHintHe && (
+            <div className="speak-phonetic-chip">💡 טיפ הגייה: {currentSpeak.phoneticHintHe}</div>
+          )}
+          {currentSpeak.sentence !== currentSpeak.en && (
+            <p className="speak-sentence" dir="ltr">
+              &ldquo;{currentSpeak.sentence}&rdquo;
+            </p>
+          )}
 
           <div className="audio-controls-bar">
             <button
@@ -822,7 +944,7 @@ const EnglishMiniGames: React.FC<{
               className="btn btn-soft"
               onClick={() => speakEnglish(currentSpeak.en, englishAccent, false)}
             >
-              <Volume2 size={18} /> השמע מילה
+              <Volume2 size={18} /> השמע
             </button>
             <button
               type="button"
@@ -831,13 +953,15 @@ const EnglishMiniGames: React.FC<{
             >
               🐢 לאט
             </button>
-            <button
-              type="button"
-              className="btn btn-soft"
-              onClick={() => speakEnglish(currentSpeak.sentence, englishAccent, false)}
-            >
-              <Volume2 size={18} /> השמע משפט
-            </button>
+            {currentSpeak.sentence !== currentSpeak.en && (
+              <button
+                type="button"
+                className="btn btn-soft"
+                onClick={() => speakEnglish(currentSpeak.sentence, englishAccent, false)}
+              >
+                <Volume2 size={18} /> השמע במשפט
+              </button>
+            )}
             <StopSpeechButton size="md" label="עצור הקראה" />
           </div>
 
@@ -883,26 +1007,25 @@ const EnglishMiniGames: React.FC<{
               </>
             ) : (
               <p className="muted-note">
-                {g(child, 'האזן למילה וחזור עליה בקול רם 3 פעמים!', 'האזיני למילה וחזרי עליה בקול רם 3 פעמים!')}
+                {g(child, 'האזן וחזור בקול רם 3 פעמים!', 'האזיני וחזרי בקול רם 3 פעמים!')}
               </p>
             )}
           </div>
 
           {speakFeedback && <div className="info-banner">{speakFeedback}</div>}
 
-          <button
-            type="button"
-            className="btn btn-soft"
-            onClick={() => {
-              stopRef.current?.();
-              setSpeakIdx((i) => i + 1);
-              setSpeakFeedback('');
-              setMicStatus('');
-              setRecordedUrl(null);
-            }}
-          >
-            למילה הבאה ←
-          </button>
+          <div className="speak-nav-row">
+            <button type="button" className="btn btn-primary" onClick={handleNextSpeakingWord}>
+              למילה הבאה ←
+            </button>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              onClick={() => switchSpeakingCategory(speakCategory)}
+            >
+              <RotateCcw size={15} /> ערבב מחדש
+            </button>
+          </div>
         </section>
       )}
     </div>

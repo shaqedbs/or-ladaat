@@ -249,6 +249,12 @@ export interface ChildProfile {
   themeId: ThemeId;
   avatarId: string;
   frameId: string;
+  /** Personal narrator voice chosen by/for this child (3 female + 3 male styles) */
+  voiceProfile?: VoiceProfileId;
+  /** Girls' collectible shaped Smileys & Stickers shop inventory, equipped profile smiley & world stage stickers */
+  unlockedSmileys?: string[];
+  activeSmileyId?: string;
+  placedSmileys?: { smileyId: string; x: number; y: number }[];
   coins: number;
   totalCoinsEarned: number;
   xp: number;

@@ -225,9 +225,11 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         String text = pending.getString("text", "");
         String lang = pending.getString("lang", "he-IL");
         float rate = pending.getFloat("rate", 0.8f);
+        float pitch = pending.getFloat("pitch", 1.0f);
+        String voiceGender = pending.getString("voiceGender", "female");
         int gen = speakGeneration.get();
         cancelWatchdogs();
-        ttsExecutor.execute(() -> playOnlineTtsFallback(pending, utteranceId, gen, text, lang, rate));
+        ttsExecutor.execute(() -> playOnlineTtsFallback(pending, utteranceId, gen, text, lang, rate, pitch, voiceGender));
     }
 
     private void cancelWatchdogs() {
@@ -371,10 +373,19 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         return false;
     }
 
+    // Google Android TTS he-IL naming convention:
+    //   hea = Female, heb = Male, hec = Female, hed = Male, hee = Female
+    //   Wavenet/Standard A,C = Female; B,D = Male
     private boolean looksLikeMaleVoice(String nameLower) {
-        return nameLower.contains("male") && !nameLower.contains("female")
+        if (nameLower == null || nameLower.isEmpty()) return false;
+        if (nameLower.contains("female")) return false;
+        return nameLower.contains("male")
+            || nameLower.contains("-heb-")
             || nameLower.contains("-hed-")
-            || nameLower.contains("-hec-")
+            || nameLower.contains("wavenet-b")
+            || nameLower.contains("wavenet-d")
+            || nameLower.contains("standard-b")
+            || nameLower.contains("standard-d")
             || nameLower.contains("-iom-")
             || nameLower.contains("-iol-")
             || nameLower.contains("-tpd-")
@@ -384,13 +395,23 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             || nameLower.contains("asaf")
             || nameLower.contains("daniel")
             || nameLower.contains("david")
+            || nameLower.contains("mark")
+            || nameLower.contains("george")
+            || nameLower.contains("ryan")
+            || nameLower.contains("chris")
             || nameLower.contains("guy");
     }
 
     private boolean looksLikeFemaleVoice(String nameLower) {
+        if (nameLower == null || nameLower.isEmpty()) return false;
         return nameLower.contains("female")
-            || nameLower.contains("-heb-")
+            || nameLower.contains("-hea-")
+            || nameLower.contains("-hec-")
             || nameLower.contains("-hee-")
+            || nameLower.contains("wavenet-a")
+            || nameLower.contains("wavenet-c")
+            || nameLower.contains("standard-a")
+            || nameLower.contains("standard-c")
             || nameLower.contains("-sfg-")
             || nameLower.contains("-tpf-")
             || nameLower.contains("-tpc-")
@@ -399,19 +420,31 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             || nameLower.contains("-gbc-")
             || nameLower.contains("hila")
             || nameLower.contains("carmit")
+            || nameLower.contains("sara")
+            || nameLower.contains("aviva")
             || nameLower.contains("aria")
             || nameLower.contains("jenny")
             || nameLower.contains("samantha")
+            || nameLower.contains("hazel")
+            || nameLower.contains("susan")
             || nameLower.contains("zira");
     }
 
-    private boolean selectBestVoiceForLang(
+    private static class VoicePickResult {
+        boolean ready;
+        boolean matchedRequestedGender;
+        boolean chosenIsMale;
+        boolean chosenIsFemale;
+    }
+
+    private VoicePickResult selectBestVoiceForLang(
         TextToSpeech engine,
         String langTag,
         String preferredVoiceName,
         String voiceGender,
         int voiceStyle
     ) {
+        VoicePickResult result = new VoicePickResult();
         boolean hebrew = isHebrewLang(langTag);
         Locale targetLocale = hebrew
             ? new Locale("he", "IL")
@@ -447,7 +480,9 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                     String nl = v.getName() != null ? v.getName().toLowerCase(Locale.ROOT) : "";
                     boolean isLocal = !v.isNetworkConnectionRequired();
                     boolean countryMatches = targetLocale.getCountry().equalsIgnoreCase(v.getLocale().getCountry());
-                    boolean genderOk = (wantMale && looksLikeMaleVoice(nl)) || (wantFemale && looksLikeFemaleVoice(nl));
+                    boolean isM = looksLikeMaleVoice(nl);
+                    boolean isF = looksLikeFemaleVoice(nl);
+                    boolean genderOk = (wantMale && isM) || (wantFemale && isF);
 
                     if (genderOk && isLocal && (hebrew || countryMatches)) {
                         genderLocal.add(v);
@@ -463,11 +498,22 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                 }
 
                 Voice chosen = exactPreferred;
+                boolean pickedFromGenderPool = false;
                 if (chosen == null) {
-                    List<Voice> pool = !genderLocal.isEmpty() ? genderLocal
-                        : (!genderAny.isEmpty() ? genderAny
-                        : (!countryLocal.isEmpty() ? countryLocal
-                        : (!anyLocal.isEmpty() ? anyLocal : anyMatch)));
+                    List<Voice> pool;
+                    if (!genderLocal.isEmpty()) {
+                        pool = genderLocal;
+                        pickedFromGenderPool = true;
+                    } else if (!genderAny.isEmpty()) {
+                        pool = genderAny;
+                        pickedFromGenderPool = true;
+                    } else if (!countryLocal.isEmpty()) {
+                        pool = countryLocal;
+                    } else if (!anyLocal.isEmpty()) {
+                        pool = anyLocal;
+                    } else {
+                        pool = anyMatch;
+                    }
                     if (!pool.isEmpty()) {
                         pool.sort((a, b) -> {
                             int q = Integer.compare(b.getQuality(), a.getQuality());
@@ -482,7 +528,14 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                 if (chosen != null) {
                     int setRes = engine.setVoice(chosen);
                     if (setRes == TextToSpeech.SUCCESS) {
-                        return true;
+                        String cName = chosen.getName() != null ? chosen.getName().toLowerCase(Locale.ROOT) : "";
+                        result.ready = true;
+                        result.chosenIsMale = looksLikeMaleVoice(cName);
+                        result.chosenIsFemale = looksLikeFemaleVoice(cName);
+                        result.matchedRequestedGender = pickedFromGenderPool
+                            || (wantMale && result.chosenIsMale)
+                            || (wantFemale && result.chosenIsFemale);
+                        return result;
                     }
                 }
             }
@@ -492,19 +545,21 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         try {
             if (hebrew) {
                 int r1 = engine.setLanguage(new Locale("he", "IL"));
-                if (r1 >= TextToSpeech.LANG_AVAILABLE) return true;
+                if (r1 >= TextToSpeech.LANG_AVAILABLE) { result.ready = true; return result; }
                 int r2 = engine.setLanguage(new Locale("iw", "IL"));
-                if (r2 >= TextToSpeech.LANG_AVAILABLE) return true;
+                if (r2 >= TextToSpeech.LANG_AVAILABLE) { result.ready = true; return result; }
                 int r3 = engine.setLanguage(new Locale("he"));
-                return r3 >= TextToSpeech.LANG_AVAILABLE;
+                result.ready = r3 >= TextToSpeech.LANG_AVAILABLE;
+                return result;
             } else {
                 int r1 = engine.setLanguage(targetLocale);
-                if (r1 >= TextToSpeech.LANG_AVAILABLE) return true;
+                if (r1 >= TextToSpeech.LANG_AVAILABLE) { result.ready = true; return result; }
                 int r2 = engine.setLanguage(Locale.ENGLISH);
-                return r2 >= TextToSpeech.LANG_AVAILABLE;
+                result.ready = r2 >= TextToSpeech.LANG_AVAILABLE;
+                return result;
             }
         } catch (Exception ignored) {
-            return false;
+            return result;
         }
     }
 
@@ -513,7 +568,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         final String text = call.getString("text", "").trim();
         final String lang = call.getString("lang", "he-IL");
         final float rate = Math.max(0.35f, Math.min(1.4f, call.getFloat("rate", 0.78f)));
-        final float pitch = Math.max(0.62f, Math.min(1.38f, call.getFloat("pitch", 1.0f)));
+        final float rawPitch = Math.max(0.55f, Math.min(1.48f, call.getFloat("pitch", 1.0f)));
         final String voiceName = call.getString("voiceName", "");
         final String voiceGender = call.getString("voiceGender", "female");
         final int voiceStyle = call.getInt("voiceStyle", 0);
@@ -554,11 +609,22 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             boolean nativeStarted = false;
             synchronized (ttsLock) {
                 if (ttsReady && tts != null) {
-                    boolean langReady = selectBestVoiceForLang(tts, lang, voiceName, voiceGender, voiceStyle);
-                    if (langReady) {
+                    VoicePickResult pick = selectBestVoiceForLang(tts, lang, voiceName, voiceGender, voiceStyle);
+                    if (pick.ready) {
                         configureTtsAudioRouting(tts);
+                        float effectivePitch = rawPitch;
+                        boolean wantMale = "male".equalsIgnoreCase(voiceGender);
+                        boolean wantFemale = "female".equalsIgnoreCase(voiceGender);
+                        // Smart gender pitch compensation when device lacks a native voice of the requested gender!
+                        if (!pick.matchedRequestedGender) {
+                            if (wantMale && !pick.chosenIsMale) {
+                                effectivePitch = Math.max(0.56f, Math.min(0.88f, rawPitch * 0.78f));
+                            } else if (wantFemale && pick.chosenIsMale) {
+                                effectivePitch = Math.max(1.12f, Math.min(1.46f, rawPitch * 1.24f));
+                            }
+                        }
                         tts.setSpeechRate(rate);
-                        tts.setPitch(pitch);
+                        tts.setPitch(effectivePitch);
                         Bundle params = new Bundle();
                         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
                         params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
@@ -581,7 +647,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                             try { tts.stop(); } catch (Exception ignored) {}
                         }
                     }
-                    ttsExecutor.execute(() -> playOnlineTtsFallback(call, myUtteranceId, myGen, text, lang, rate));
+                    ttsExecutor.execute(() -> playOnlineTtsFallback(call, myUtteranceId, myGen, text, lang, rate, rawPitch, voiceGender));
                 };
                 activeStartWatchdog = startGuard;
                 mainHandler.postDelayed(startGuard, 1800);
@@ -597,7 +663,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                 mainHandler.postDelayed(doneGuard, maxMs);
             } else {
                 // Native TTS unavailable or missing language pack -> play directly via MediaPlayer MP3 fallback!
-                playOnlineTtsFallback(call, myUtteranceId, myGen, text, lang, rate);
+                playOnlineTtsFallback(call, myUtteranceId, myGen, text, lang, rate, rawPitch, voiceGender);
             }
         });
     }
@@ -623,7 +689,16 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         return chunks;
     }
 
-    private void playOnlineTtsFallback(PluginCall call, String utteranceId, int myGen, String text, String lang, float rate) {
+    private void playOnlineTtsFallback(
+        PluginCall call,
+        String utteranceId,
+        int myGen,
+        String text,
+        String lang,
+        float rate,
+        float pitch,
+        String voiceGender
+    ) {
         if (myGen != speakGeneration.get()) return;
         cancelWatchdogs();
 
@@ -690,11 +765,17 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                 });
                 mp.prepare();
 
-                // Apply child-friendly playback speed on Android 6+ (API 23+)
+                // Apply child-friendly playback speed AND distinct gender/character pitch on Android 6+ (API 23+)
                 try {
                     float clampedSpeed = Math.max(0.65f, Math.min(1.25f, rate + 0.12f));
+                    boolean wantMale = "male".equalsIgnoreCase(voiceGender);
+                    // Google translate TTS base voice is female -> lower pitch clearly when male voice is chosen!
+                    float fbPitch = wantMale
+                        ? Math.max(0.68f, Math.min(0.90f, pitch * 0.80f))
+                        : Math.max(0.88f, Math.min(1.26f, pitch));
                     PlaybackParams pp = mp.getPlaybackParams();
                     pp.setSpeed(clampedSpeed);
+                    pp.setPitch(fbPitch);
                     mp.setPlaybackParams(pp);
                 } catch (Exception ignored) {}
 
@@ -749,6 +830,10 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             boolean enOk = false;
             int heCount = 0;
             int enCount = 0;
+            int heFemaleCount = 0;
+            int heMaleCount = 0;
+            int enFemaleCount = 0;
+            int enMaleCount = 0;
             JSArray voicesArr = new JSArray();
 
             synchronized (ttsLock) {
@@ -763,8 +848,11 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                                 Set<String> feats = v.getFeatures();
                                 if (feats != null && feats.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
                                 String vl = v.getLocale().getLanguage().toLowerCase(Locale.ROOT);
+                                String nl = v.getName() != null ? v.getName().toLowerCase(Locale.ROOT) : "";
                                 if (vl.equals("he") || vl.equals("iw")) {
                                     heCount++;
+                                    if (looksLikeFemaleVoice(nl)) heFemaleCount++;
+                                    else if (looksLikeMaleVoice(nl)) heMaleCount++;
                                     JSObject vo = new JSObject();
                                     vo.put("name", v.getName());
                                     vo.put("lang", v.getLocale().toLanguageTag());
@@ -772,6 +860,8 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                                     voicesArr.put(vo);
                                 } else if (vl.equals("en")) {
                                     enCount++;
+                                    if (looksLikeFemaleVoice(nl)) enFemaleCount++;
+                                    else if (looksLikeMaleVoice(nl)) enMaleCount++;
                                     if (enCount <= 12) {
                                         JSObject vo = new JSObject();
                                         vo.put("name", v.getName());
@@ -805,6 +895,10 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             ret.put("englishSupported", enOk);
             ret.put("hebrewVoiceCount", heCount);
             ret.put("englishVoiceCount", enCount);
+            ret.put("hebrewFemaleCount", heFemaleCount);
+            ret.put("hebrewMaleCount", heMaleCount);
+            ret.put("englishFemaleCount", enFemaleCount);
+            ret.put("englishMaleCount", enMaleCount);
             ret.put("mediaVolumePct", volumePct);
             ret.put("mediaMuted", muted);
             ret.put("voices", voicesArr);

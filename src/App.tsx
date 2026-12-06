@@ -36,10 +36,10 @@ import {
   requestAppExit,
 } from './utils/backNavigation';
 import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
-import { configureSpeechSettings, playSound, stopSpeaking } from './utils/sound';
+import { configureSpeechSettings, getDefaultVoiceForChild, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 
 type Screen =
   | { name: 'welcome' }
@@ -114,18 +114,24 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [activeChildId, state.profiles]);
 
-  // Apply configurable English & Hebrew speech rates, 6 voice profiles & optional external TTS globally
+  // Apply configurable English & Hebrew speech rates, PER-CHILD narrator voice profile & optional external TTS globally
+  const activeChildVoice = activeChildId ? state.profiles[activeChildId]?.voiceProfile : undefined;
   useEffect(() => {
+    const effectiveVoice =
+      activeChildVoice ||
+      (activeChildId ? getDefaultVoiceForChild(activeChildId) : state.settings.voiceProfile || 'female-warm');
     configureSpeechSettings({
       englishRate: state.settings.englishSpeechRate ?? 0.74,
       hebrewRate: state.settings.hebrewSpeechRate ?? 0.78,
       englishVoiceName: state.settings.englishVoiceName ?? '',
       hebrewVoiceName: state.settings.hebrewVoiceName ?? '',
-      voiceProfile: state.settings.voiceProfile ?? 'female-warm',
+      voiceProfile: effectiveVoice,
       externalTtsProvider: state.settings.externalTtsProvider ?? 'builtin',
       externalTtsApiKey: state.settings.externalTtsApiKey ?? '',
     });
   }, [
+    activeChildId,
+    activeChildVoice,
     state.settings.englishSpeechRate,
     state.settings.hebrewSpeechRate,
     state.settings.englishVoiceName,
@@ -342,11 +348,13 @@ export const App: React.FC = () => {
       if (outcome === 'dont-know') badges.add('badge-brave-ask');
       if (nextDiag.status === 'completed') {
         badges.add(
-          subject === 'math' || subject === 'geometry'
+          subject === 'math'
             ? 'badge-diag-math'
-            : subject === 'english'
-              ? 'badge-diag-eng'
-              : 'badge-diag-heb'
+            : subject === 'geometry'
+              ? 'badge-diag-geo'
+              : subject === 'english'
+                ? 'badge-diag-eng'
+                : 'badge-diag-heb'
         );
       }
       return {
@@ -417,11 +425,13 @@ export const App: React.FC = () => {
 
         if (stars === 3) {
           badges.add(
-            summary.subject === 'math' || summary.subject === 'geometry'
+            summary.subject === 'math'
               ? 'badge-math-star'
-              : summary.subject === 'english'
-                ? 'badge-eng-star'
-                : 'badge-heb-reader'
+              : summary.subject === 'geometry'
+                ? 'badge-geo-star'
+                : summary.subject === 'english'
+                  ? 'badge-eng-star'
+                  : 'badge-heb-reader'
           );
         }
         nextMastery[tid] = {
@@ -787,6 +797,7 @@ export const App: React.FC = () => {
         soundEnabled={state.settings.soundEnabled}
         englishAccent={state.settings.englishAccent}
         speechMicEnabled={state.settings.speechMicEnabled}
+        geminiApiKey={state.settings.geminiApiKey}
         onRecordMultiplication={(factKey, isCorrect) => {
           updateActiveChild((c) => {
             const cur = c.multiplicationStats[factKey] || { correct: 0, attempts: 0 };
@@ -837,6 +848,8 @@ export const App: React.FC = () => {
         onUpdateChild={updateActiveChild}
         onBack={() => setScreen({ name: 'hub' })}
         onSwitchChild={goHomeSwitchChild}
+        onOpenWritingStudio={() => setScreen({ name: 'games', initialTab: 'writing' })}
+        onOpenQuickGames={() => setScreen({ name: 'games' })}
       />
     );
   }
@@ -886,6 +899,8 @@ export const App: React.FC = () => {
       exams={allExams}
       soundEnabled={state.settings.soundEnabled}
       englishAccent={state.settings.englishAccent}
+      geminiApiKey={state.settings.geminiApiKey}
+      fallbackVoice={state.settings.voiceProfile}
       syncStatus={syncStatus}
       onChangeSubject={(sub) => {
         playSound('click', state.settings.soundEnabled);
@@ -898,6 +913,27 @@ export const App: React.FC = () => {
       }}
       onSwitchChild={goHomeSwitchChild}
       onToggleSound={toggleSound}
+      onSelectChildVoice={(voiceId) => {
+        // Clear any stuck manual OS voice override so this child hears their exact chosen style!
+        configureSpeechSettings({ voiceProfile: voiceId, hebrewVoiceName: '', englishVoiceName: '' });
+        updateState((prev) => ({
+          ...prev,
+          profiles: {
+            ...prev.profiles,
+            [activeChild.id]: {
+              ...prev.profiles[activeChild.id],
+              voiceProfile: voiceId,
+              updatedAt: Date.now(),
+            },
+          },
+          settings: {
+            ...prev.settings,
+            hebrewVoiceName: '',
+            englishVoiceName: '',
+            updatedAt: Date.now(),
+          },
+        }));
+      }}
       onOpenParent={() => setScreen({ name: 'parent', returnTo: 'hub' })}
       onOpenWorldShop={() => setScreen({ name: 'world' })}
       onStartDiagnostic={() => {
@@ -934,6 +970,21 @@ export const App: React.FC = () => {
             subject: sub,
             title: '⚡ אתגר היום (×2 מטבעות!)',
             questions: qs,
+          },
+        });
+      }}
+      onStartAiPractice={(sub, title, questions) => {
+        setActiveSubject(sub);
+        setHubSubjectChosen(true);
+        setScreen({
+          name: 'arena',
+          returnTo: 'hub',
+          mode: {
+            type: 'exam-practice',
+            subject: sub,
+            examId: '',
+            title: `✨ ${title}`,
+            questions,
           },
         });
       }}

@@ -7980,3 +7980,627 @@ select.text-input {
   }
 }
 
+/* =========================================================================
+   v3.1.0 — Per-Child Voices, Gemini AI Tester & Adaptive Practice,
+            Girls' Collectible Smileys & Stickers Shop/Album, 3D Engine Pill,
+            Expanded Speaking Studio, & Dynamic Interactive Scratchpad Lab!
+   (Strictly NO color-mix() for 100% html2canvas auto-screenshot compatibility!)
+   ========================================================================= */
+
+/* --- 1. Per-Child Voice Picker Modal & Parent Voice Tabs --- */
+.voice-picker-modal {
+  max-width: min(820px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.voice-modal-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 10px 0 14px;
+}
+
+.voice-diag-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: #f0f9ff;
+  border: 1.5px solid rgba(20, 91, 130, 0.22);
+  color: #0c4a6e;
+  font-size: 0.86rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.voice-child-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.voice-child-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--surface-soft);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.voice-child-tab.active {
+  border-color: var(--primary);
+  background: #e0f2fe;
+  box-shadow: 0 4px 12px rgba(20, 91, 130, 0.14);
+}
+
+.voice-child-tab strong {
+  font-size: 0.96rem;
+}
+
+.voice-child-tab small {
+  font-size: 0.78rem;
+  color: var(--text-soft);
+}
+
+.voice-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.voice-profile-card.previewing {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.btn-voice-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* --- 2. Gemini AI Connection Tester, 4-Feature Map & ChildHub Adaptive AI Card --- */
+.ai-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ai-status-pill.connected {
+  background: #dcfce7;
+  color: #166534;
+  border: 1.5px solid #86efac;
+}
+
+.ai-status-pill.off {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1.5px solid #cbd5e1;
+}
+
+.ai-test-result-box {
+  margin-top: 12px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.ai-test-result-box.ok {
+  background: #ecfdf5;
+  border: 1.5px solid #34d399;
+  color: #065f46;
+}
+
+.ai-test-result-box.err {
+  background: #fef2f2;
+  border: 1.5px solid #fca5a5;
+  color: #991b1b;
+}
+
+.ai-test-reply {
+  margin-top: 6px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.78);
+  font-weight: 700;
+}
+
+.ai-features-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.ai-feature-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border-soft);
+}
+
+.ai-feat-emoji {
+  font-size: 1.55rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ai-feature-item p {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: var(--text-soft);
+  line-height: 1.48;
+}
+
+.ai-guide-steps {
+  margin: 8px 0 0;
+  padding-inline-start: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.ai-practice-card {
+  background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 55%, #fefce8 100%);
+  border: 2px solid rgba(99, 102, 241, 0.28);
+}
+
+.ai-practice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.riddle-cat-pill.ai-pill {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.ai-ready-dot {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #15803d;
+  background: #dcfce7;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.ai-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-prompt-row .text-input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.ai-quick-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* --- 3. Girls' Collectible Shaped Smileys & Stickers Shop, Album & Badges --- */
+.smiley-badge-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.18));
+  user-select: none;
+}
+
+.smiley-badge-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.smiley-badge-emoji {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.profile-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-smiley-pin {
+  position: absolute;
+  bottom: -4px;
+  left: -6px;
+  z-index: 3;
+}
+
+.hub-avatar-smiley-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.hub-smiley-pin {
+  position: absolute;
+  bottom: -5px;
+  left: -6px;
+  z-index: 3;
+}
+
+.smiley-album-banner {
+  background: linear-gradient(135deg, #fdf2f8 0%, #faf5ff 55%, #fef9c3 100%);
+  border: 2px solid rgba(236, 72, 153, 0.25);
+}
+
+.active-smiley-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(236, 72, 153, 0.35);
+}
+
+.active-smiley-preview-pill small {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--text-soft);
+}
+
+.smiley-milestones-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.smiley-milestone-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1.5px solid rgba(236, 72, 153, 0.2);
+}
+
+.smiley-milestone-chip.reached {
+  background: #dcfce7;
+  border-color: #22c55e;
+}
+
+.smiley-milestone-chip strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.smiley-milestone-chip small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-soft);
+}
+
+.smiley-shop-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.smiley-shape-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fdf2f8;
+  color: #be185d;
+  border: 1px solid rgba(219, 39, 119, 0.25);
+}
+
+.smiley-card-art {
+  padding: 4px 0;
+  transition: transform 0.16s ease;
+}
+
+.smiley-shop-card:hover .smiley-card-art {
+  transform: scale(1.08) rotate(-3deg);
+}
+
+.smiley-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: auto;
+}
+
+.world-placed-smiley {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.badge-jump-btn {
+  margin-top: 8px;
+  width: 100%;
+  justify-content: center;
+}
+
+/* --- 4. 3D Engine HUD Badge --- */
+.arcade-pill.engine-3d {
+  background: linear-gradient(135deg, #0284c7, #7c3aed);
+  color: #ffffff;
+  font-weight: 900;
+}
+
+/* --- 5. Expanded English Speaking Studio --- */
+.speak-category-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.speak-deck-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.speak-phonetic-chip {
+  display: inline-block;
+  margin: 4px auto 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fef9c3;
+  color: #854d0e;
+  border: 1px solid #fde047;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.speak-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* --- 6. Dynamic Customizable Scratchpad Lab --- */
+.stamp-group-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.stamp-grp-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.stamp-grp-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.shape-stamps-scroll {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.scratchpad-inspector-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1.5px solid #f59e0b;
+  margin-bottom: 8px;
+  font-size: 0.84rem;
+}
+
+.inspector-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  color: #92400e;
+  white-space: nowrap;
+}
+
+.inspector-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 200px;
+}
+
+.insp-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ffffff;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  padding: 3px 7px;
+}
+
+.insp-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 900;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.insp-btn:hover {
+  background: #e0f2fe;
+  border-color: var(--primary);
+}
+
+.insp-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.insp-preset {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.insp-preset.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.insp-input-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: #78350f;
+}
+
+.insp-text-input {
+  width: 68px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* --- 7. Responsive Adjustments for v3.1.0 (Mobile & Tablet Zero-Overflow) --- */
+@media (max-width: 840px) {
+  .ai-features-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .smiley-milestones-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .voice-child-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .voice-child-tab {
+    padding: 7px 5px;
+  }
+  .smiley-milestones-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scratchpad-inspector-bar {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+  .insp-text-input {
+    width: 58px;
+  }
+}
+
+/* v3.1.0 Visual QA Micro-Polishes */
+.smileys-shop-grid {
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+}
+
+.badge-card.locked {
+  opacity: 1;
+  filter: none;
+  background: var(--surface-soft);
+}
+
+.badge-card.locked .badge-icon {
+  opacity: 0.5;
+  filter: grayscale(0.7);
+}
+
+svg.stamp-svg {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+
+

@@ -4,6 +4,7 @@ import type { AppState, ChildId, SyncStatus } from '../types';
 import { daysUntil, getChildRank, getDailyQuote, gradeLabel } from '../utils/hebrew';
 import { speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
+import { SmileyBadge } from './SmileyBadge';
 
 interface ProfilePickerProps {
   state: AppState;
@@ -134,6 +135,11 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                 <div className="profile-card-glow" />
                 <div className="profile-avatar-wrap">
                   <ChildAvatar avatarId={child.avatarId} frameId={child.frameId} size={108} alt={child.name} />
+                  {child.activeSmileyId && (
+                    <span className="profile-smiley-pin">
+                      <SmileyBadge smileyId={child.activeSmileyId} size={38} />
+                    </span>
+                  )}
                 </div>
                 <div className="profile-name">{isTehila ? 'תְּהִילָּה' : child.name}</div>
                 <div className="profile-grade">

@@ -13,7 +13,7 @@
  *   - Hebrew nikud/phonetic pronunciation fixes (for Tehila!)
  */
 
-import type { ExternalTtsProvider, VoiceProfileId } from '../types';
+import type { ChildId, ExternalTtsProvider, VoiceProfileId } from '../types';
 import { prepareAccurateHebrewForTTS } from './hebrewSpeechDict';
 import { getNativeSpeechPlugin } from './nativeSpeechBridge';
 
@@ -34,8 +34,9 @@ export interface VoiceProfileDef {
 
 /**
  * 6 Distinct Curated Narrator Voices — 3 Female + 3 Male!
- * Each profile picks gender-matched system/Android voices AND applies distinct
- * natural pitch & pacing shaping (and maps to distinct neural voices when external TTS is enabled).
+ * Strictly separates Male vs Female system/Android voices (fixed Google he-IL codes:
+ * hea/hec/hee = Female; heb/hed = Male!) AND applies distinct pitch + pacing character
+ * with automatic pitch compensation when a device only has one local Hebrew voice.
  */
 export const VOICE_PROFILES: VoiceProfileDef[] = [
   {
@@ -43,9 +44,9 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
     gender: 'female',
     styleIndex: 0,
     nameHe: 'יעל — מורה חמה וברורה',
-    descHe: 'קול נשי טבעי, חם וברור (ברירת מחדל)',
+    descHe: 'קול נשי טבעי, מאוזן וברור ללימוד יומיומי',
     emoji: '👩‍🏫',
-    pitchHe: 1.03,
+    pitchHe: 1.02,
     pitchEn: 1.02,
     rateMult: 1.0,
     googleCloudHe: 'he-IL-Wavenet-A',
@@ -57,11 +58,11 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
     gender: 'female',
     styleIndex: 1,
     nameHe: 'נועה — קול שמח וקצבי',
-    descHe: 'קול נשי רענן, שמח ואנרגטי — נהדר לתהילה ולהודיה!',
+    descHe: 'קול נשי גבוה, שמח ואנרגטי — נהדר לתהילה ולהודיה!',
     emoji: '🌸',
-    pitchHe: 1.18,
-    pitchEn: 1.14,
-    rateMult: 1.04,
+    pitchHe: 1.24,
+    pitchEn: 1.2,
+    rateMult: 1.12,
     googleCloudHe: 'he-IL-Wavenet-C',
     googleCloudEn: 'en-US-Neural2-C',
     openAiVoice: 'shimmer',
@@ -70,12 +71,12 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
     id: 'female-calm',
     gender: 'female',
     styleIndex: 2,
-    nameHe: 'תמר — קול רגוע וסבלני',
-    descHe: 'קול נשי רך, רגוע ואיטי מעט להסברים ואנגלית',
+    nameHe: 'תמר — קול רך, רגוע ואיטי',
+    descHe: 'קול נשי רך, רגוע ואיטי יותר להסברים ואנגלית',
     emoji: '🕊️',
-    pitchHe: 0.94,
-    pitchEn: 0.95,
-    rateMult: 0.91,
+    pitchHe: 0.89,
+    pitchEn: 0.9,
+    rateMult: 0.82,
     googleCloudHe: 'he-IL-Standard-A',
     googleCloudEn: 'en-US-Neural2-E',
     openAiVoice: 'coral',
@@ -84,11 +85,11 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
     id: 'male-teacher',
     gender: 'male',
     styleIndex: 0,
-    nameHe: 'דניאל — מורה ברור וידידותי',
-    descHe: 'קול גברי צלול, מאוזן ונעים ללימוד והסברים',
+    nameHe: 'דניאל — מורה ברור ומאוזן',
+    descHe: 'קול גברי צלול, רגיל וידידותי להסברים ושאלות',
     emoji: '👨‍🏫',
-    pitchHe: 0.82,
-    pitchEn: 0.85,
+    pitchHe: 0.96,
+    pitchEn: 0.96,
     rateMult: 1.0,
     googleCloudHe: 'he-IL-Wavenet-B',
     googleCloudEn: 'en-US-Neural2-D',
@@ -98,12 +99,12 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
     id: 'male-energetic',
     gender: 'male',
     styleIndex: 1,
-    nameHe: 'איתמר — קול נמרץ ומאתגר',
-    descHe: 'קול גברי קצבי ומעודד — נהדר לאליאב ולמשימות!',
+    nameHe: 'איתמר — קול נמרץ וקצבי',
+    descHe: 'קול גברי צעיר, מהיר ומעודד — נהדר לאליאב ולמשימות!',
     emoji: '🚀',
-    pitchHe: 0.92,
-    pitchEn: 0.94,
-    rateMult: 1.06,
+    pitchHe: 1.12,
+    pitchEn: 1.1,
+    rateMult: 1.14,
     googleCloudHe: 'he-IL-Wavenet-D',
     googleCloudEn: 'en-US-Neural2-J',
     openAiVoice: 'ash',
@@ -112,12 +113,12 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
     id: 'male-storyteller',
     gender: 'male',
     styleIndex: 2,
-    nameHe: 'יונתן — קול עמוק ורגוע',
+    nameHe: 'יונתן — קול עמוק ואיטי',
     descHe: 'קול גברי עמוק, איטי וברור במיוחד לסיפורים והסברים',
     emoji: '📖',
-    pitchHe: 0.72,
+    pitchHe: 0.74,
     pitchEn: 0.76,
-    rateMult: 0.9,
+    rateMult: 0.82,
     googleCloudHe: 'he-IL-Standard-B',
     googleCloudEn: 'en-US-Neural2-A',
     openAiVoice: 'onyx',
@@ -126,6 +127,28 @@ export const VOICE_PROFILES: VoiceProfileDef[] = [
 
 export function getVoiceProfileDef(id?: VoiceProfileId): VoiceProfileDef {
   return VOICE_PROFILES.find((v) => v.id === id) || VOICE_PROFILES[0];
+}
+
+export function getDefaultVoiceForChild(childId: ChildId): VoiceProfileId {
+  if (childId === 'eliav') return 'male-energetic';
+  if (childId === 'tehila') return 'female-cheerful';
+  return 'female-warm';
+}
+
+/**
+ * Accurately classifies Android/Windows/macOS/Web TTS voice names by gender!
+ * Google he-IL standard: hea/hec/hee & Wavenet-A/C = FEMALE; heb/hed & Wavenet-B/D = MALE.
+ */
+export function classifyVoiceGender(voiceName: string): 'male' | 'female' | 'unknown' {
+  const n = (voiceName || '').toLowerCase();
+  if (!n) return 'unknown';
+  const femaleRe =
+    /(female|-hea-|-hec-|-hee-|wavenet-a|wavenet-c|standard-a|standard-c|-sfg-|-tpf-|-tpc-|-iob-|-gba-|-gbc-|\b(hila|carmit|sara|aviva|zira|aria|jenny|samantha|hazel|susan)\b)/i;
+  const maleRe =
+    /(-heb-|-hed-|wavenet-b|wavenet-d|standard-b|standard-d|-iom-|-iol-|-tpd-|-gbb-|-gbd-|\b(avri|asaf|dan|david|daniel|guy|mark|george|ryan|chris|male)\b)/i;
+  if (femaleRe.test(n)) return 'female';
+  if (maleRe.test(n)) return 'male';
+  return 'unknown';
 }
 
 export interface SpeechRuntimeConfig {
@@ -144,6 +167,12 @@ export interface TtsDiagnosticStatus {
   engineLabel: string;
   hebrewSupported: boolean;
   englishSupported: boolean;
+  hebrewVoiceCount?: number;
+  hebrewFemaleCount?: number;
+  hebrewMaleCount?: number;
+  englishVoiceCount?: number;
+  englishFemaleCount?: number;
+  englishMaleCount?: number;
   mediaVolumePct?: number;
   mediaMuted?: boolean;
   canOpenDeviceSettings: boolean;
@@ -264,6 +293,12 @@ export async function getTtsDiagnostics(): Promise<TtsDiagnosticStatus> {
         engineLabel: engineName,
         hebrewSupported: st.hebrewSupported,
         englishSupported: st.englishSupported,
+        hebrewVoiceCount: st.hebrewVoiceCount,
+        hebrewFemaleCount: st.hebrewFemaleCount,
+        hebrewMaleCount: st.hebrewMaleCount,
+        englishVoiceCount: st.englishVoiceCount,
+        englishFemaleCount: st.englishFemaleCount,
+        englishMaleCount: st.englishMaleCount,
         mediaVolumePct: st.mediaVolumePct,
         mediaMuted: st.mediaMuted,
         canOpenDeviceSettings: true,
@@ -283,12 +318,22 @@ export async function getTtsDiagnostics(): Promise<TtsDiagnosticStatus> {
   const hasWebSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const heVoices = getAvailableVoices('he');
   const enVoices = getAvailableVoices('en');
+  const heFemaleCount = heVoices.filter((v) => classifyVoiceGender(v.name) === 'female').length;
+  const heMaleCount = heVoices.filter((v) => classifyVoiceGender(v.name) === 'male').length;
+  const enFemaleCount = enVoices.filter((v) => classifyVoiceGender(v.name) === 'female').length;
+  const enMaleCount = enVoices.filter((v) => classifyVoiceGender(v.name) === 'male').length;
   return {
     platform: hasWebSpeech ? 'web-speech' : 'cloud-fallback',
     ready: true,
     engineLabel: hasWebSpeech ? 'מנוע הקראה של המכשיר / דפדפן' : 'מנוע הקראה מקוון (גיבוי)',
     hebrewSupported: heVoices.length > 0 || hasWebSpeech,
     englishSupported: enVoices.length > 0 || hasWebSpeech,
+    hebrewVoiceCount: heVoices.length,
+    hebrewFemaleCount: heFemaleCount,
+    hebrewMaleCount: heMaleCount,
+    englishVoiceCount: enVoices.length,
+    englishFemaleCount: enFemaleCount,
+    englishMaleCount: enMaleCount,
     canOpenDeviceSettings: false,
   };
 }
@@ -672,8 +717,8 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
                   voiceStyle: profile.styleIndex,
                 });
               } else {
-                const chosen = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile);
-                await speakSingleWebUtterance(step.text || '', accent, rate, profile.pitchEn, chosen, mySession);
+                const picked = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile, profile.pitchEn);
+                await speakSingleWebUtterance(step.text || '', accent, rate, picked.effectivePitch, picked.voice, mySession);
               }
             }
           }
@@ -716,7 +761,7 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
     }
 
     // 2. WEB / WINDOWS ELECTRON PATH (gender-matched voice + automatic silent-failure MP3 fallback)
-    const chosenVoice = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile);
+    const pickedEn = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile, profile.pitchEn);
 
     void (async () => {
       try {
@@ -729,7 +774,14 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
             });
             continue;
           }
-          await speakSingleWebUtterance(step.text || '', accent, rate, profile.pitchEn, chosenVoice, mySession);
+          await speakSingleWebUtterance(
+            step.text || '',
+            accent,
+            rate,
+            pickedEn.effectivePitch,
+            pickedEn.voice,
+            mySession
+          );
         }
       } finally {
         if (mySession === speechSessionId) setSpeakingState(false);
@@ -747,29 +799,30 @@ function pickWebVoiceForProfile(
   langPrefix: 'he' | 'en',
   preferredLang: string,
   explicitName: string,
-  profile: VoiceProfileDef
-): SpeechSynthesisVoice | undefined {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
+  profile: VoiceProfileDef,
+  basePitch: number
+): { voice: SpeechSynthesisVoice | undefined; effectivePitch: number; matchedGender: boolean } {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return { voice: undefined, effectivePitch: basePitch, matchedGender: false };
+  }
   const voices = window.speechSynthesis.getVoices();
   if (explicitName) {
     const exact = voices.find((v) => v.name === explicitName);
-    if (exact) return exact;
+    if (exact) {
+      const det = classifyVoiceGender(exact.name);
+      return { voice: exact, effectivePitch: basePitch, matchedGender: det === profile.gender };
+    }
   }
 
   const matching = voices.filter((v) => {
     const l = v.lang.toLowerCase();
     return langPrefix === 'he' ? l.startsWith('he') || l.startsWith('iw') : l.startsWith('en');
   });
-  if (matching.length === 0) return undefined;
+  if (matching.length === 0) {
+    return { voice: undefined, effectivePitch: basePitch, matchedGender: false };
+  }
 
-  const maleRe = /\b(avri|asaf|david|daniel|guy|mark|george|ryan|chris|male|hed|hec|iom|tpd)\b/i;
-  const femaleRe = /\b(hila|carmit|zira|aria|jenny|samantha|hazel|susan|female|heb|hee|sfg|tpf)\b/i;
-
-  const genderPool = matching.filter((v) =>
-    profile.gender === 'male'
-      ? maleRe.test(v.name) && !femaleRe.test(v.name)
-      : femaleRe.test(v.name) && !maleRe.test(v.name)
-  );
+  const genderPool = matching.filter((v) => classifyVoiceGender(v.name) === profile.gender);
   const accentPool =
     langPrefix === 'en'
       ? (genderPool.length > 0 ? genderPool : matching).filter((v) =>
@@ -778,7 +831,21 @@ function pickWebVoiceForProfile(
       : genderPool;
 
   const pool = accentPool.length > 0 ? accentPool : genderPool.length > 0 ? genderPool : matching;
-  return pool[profile.styleIndex % pool.length] || pool[0];
+  const chosen = pool[profile.styleIndex % pool.length] || pool[0];
+  const detected = chosen ? classifyVoiceGender(chosen.name) : 'unknown';
+  const matchedGender = genderPool.length > 0 && detected === profile.gender;
+
+  let effectivePitch = basePitch;
+  if (!matchedGender) {
+    // Device only has opposite-gender or single neutral voice -> compensate pitch cleanly so voices sound distinct!
+    if (profile.gender === 'male' && detected !== 'male') {
+      effectivePitch = Math.max(0.56, Math.min(0.88, basePitch * 0.78));
+    } else if (profile.gender === 'female' && detected === 'male') {
+      effectivePitch = Math.max(1.12, Math.min(1.46, basePitch * 1.24));
+    }
+  }
+
+  return { voice: chosen, effectivePitch, matchedGender };
 }
 
 /** Optional External High-Precision Neural TTS (Google Cloud Wavenet Hebrew / OpenAI TTS) */
@@ -881,7 +948,7 @@ export function speakHebrew(text: string, slow = false): boolean {
     const mySession = speechSessionId;
     const profile = getVoiceProfileDef(speechConfig.voiceProfile);
     const baseRate = (speechConfig.hebrewRate || 0.78) * profile.rateMult;
-    const rate = slow ? Math.max(0.45, Math.min(0.62, baseRate * 0.72)) : Math.max(0.5, Math.min(1.1, baseRate));
+    const rate = slow ? Math.max(0.45, Math.min(0.62, baseRate * 0.72)) : Math.max(0.5, Math.min(1.15, baseRate));
 
     setSpeakingState(true);
     const native = getNativeTtsPlugin();
@@ -903,8 +970,8 @@ export function speakHebrew(text: string, slow = false): boolean {
                 voiceStyle: profile.styleIndex,
               });
             } else {
-              const preferred = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile);
-              await speakSingleWebUtterance(clean, 'he-IL', rate, profile.pitchHe, preferred, mySession);
+              const picked = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile, profile.pitchHe);
+              await speakSingleWebUtterance(clean, 'he-IL', rate, picked.effectivePitch, picked.voice, mySession);
             }
           }
         } finally {
@@ -934,9 +1001,9 @@ export function speakHebrew(text: string, slow = false): boolean {
     }
 
     // 2. WEB / WINDOWS ELECTRON PATH (gender-matched voice + automatic silent-failure MP3 fallback)
-    const preferred = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile);
+    const picked = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile, profile.pitchHe);
 
-    void speakSingleWebUtterance(clean, 'he-IL', rate, profile.pitchHe, preferred, mySession).finally(() => {
+    void speakSingleWebUtterance(clean, 'he-IL', rate, picked.effectivePitch, picked.voice, mySession).finally(() => {
       if (mySession === speechSessionId) setSpeakingState(false);
     });
     return true;
@@ -944,6 +1011,40 @@ export function speakHebrew(text: string, slow = false): boolean {
     setSpeakingState(false);
     return false;
   }
+}
+
+/** Preview a specific voice profile cleanly (bypasses any locked manual OS voice override!) */
+export function previewVoiceProfile(
+  profileId: VoiceProfileId,
+  lang: 'he' | 'en' = 'he',
+  sampleText?: string,
+  accent: 'en-US' | 'en-GB' = 'en-US'
+): boolean {
+  const prevProfile = speechConfig.voiceProfile;
+  const prevHe = speechConfig.hebrewVoiceName;
+  const prevEn = speechConfig.englishVoiceName;
+  speechConfig = {
+    ...speechConfig,
+    voiceProfile: profileId,
+    hebrewVoiceName: '',
+    englishVoiceName: '',
+  };
+  const def = getVoiceProfileDef(profileId);
+  const ok =
+    lang === 'en'
+      ? speakEnglish(sampleText || 'Hello! Let us learn English together today!', accent, false)
+      : speakHebrew(
+          sampleText || `שלום! אני ${def.nameHe.split('—')[0].trim()}. נלמד יחד חשבון: 3/4 ועוד 1/4 שווה 1 שלם!`,
+          false
+        );
+  // Restore active runtime settings right after launching preview utterance
+  speechConfig = {
+    ...speechConfig,
+    voiceProfile: prevProfile,
+    hebrewVoiceName: prevHe,
+    englishVoiceName: prevEn,
+  };
+  return ok;
 }
 
 export {

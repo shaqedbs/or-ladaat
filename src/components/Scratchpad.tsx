@@ -9,6 +9,7 @@ import {
   Pin,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   X,
@@ -23,13 +24,51 @@ interface ScratchpadProps {
 type DrawTool = 'pen' | 'line' | 'eraser';
 
 type ShapeKind =
+  | 'fraction-circle'
+  | 'fraction-bar'
+  | 'number-line'
+  | 'protractor'
+  | 'area-grid'
   | 'rect'
   | 'triangle'
-  | 'circle'
-  | 'right-angle'
   | 'parallelogram'
-  | 'fraction-circle'
-  | 'number-line';
+  | 'circle'
+  | 'solid-box'
+  | 'coord-plane'
+  | 'percent-grid'
+  | 'place-value';
+
+export interface ShapeParams {
+  // Fractions
+  num?: number;
+  den?: number;
+  compare?: boolean;
+  num2?: number;
+  den2?: number;
+  // Number line
+  min?: number;
+  step?: number;
+  ticks?: number;
+  markerIdx?: number; // -1 = hidden
+  // Protractor / Angle
+  deg?: number;
+  // Area Grid
+  cols?: number;
+  rows?: number;
+  // Polygons & 3D box editable dimension labels
+  labelA?: string;
+  labelB?: string;
+  labelC?: string;
+  showDiameter?: boolean;
+  // Coordinate Plane
+  fourQuadrants?: boolean;
+  px?: number;
+  py?: number;
+  // Percent 10x10 Grid
+  pct?: number;
+  // Place-value column table
+  decimalMode?: boolean;
+}
 
 interface StrokePoint {
   x: number;
@@ -44,25 +83,28 @@ interface CanvasStroke {
   points: StrokePoint[];
 }
 
-type CanvasOverlay =
-  | {
-      id: string;
-      kind: 'shape';
-      shape: ShapeKind;
-      x: number;
-      y: number;
-      scale: number;
-      color: string;
-    }
-  | {
-      id: string;
-      kind: 'label';
-      text: string;
-      dir: 'ltr' | 'rtl';
-      x: number;
-      y: number;
-      color: string;
-    };
+type ShapeOverlay = {
+  id: string;
+  kind: 'shape';
+  shape: ShapeKind;
+  x: number;
+  y: number;
+  scale: number;
+  color: string;
+  params: ShapeParams;
+};
+
+type LabelOverlay = {
+  id: string;
+  kind: 'label';
+  text: string;
+  dir: 'ltr' | 'rtl';
+  x: number;
+  y: number;
+  color: string;
+};
+
+type CanvasOverlay = ShapeOverlay | LabelOverlay;
 
 type HistoryEntry = { type: 'stroke'; id: string } | { type: 'overlay'; id: string };
 
@@ -73,15 +115,65 @@ const PEN_COLORS = [
   { hex: '#1E293B', label: 'שחור' },
 ];
 
-const SHAPE_STAMPS: { kind: ShapeKind; icon: string; label: string }[] = [
-  { kind: 'rect', icon: '⬜', label: 'מלבן' },
-  { kind: 'triangle', icon: '🔺', label: 'משולש+גובה' },
-  { kind: 'circle', icon: '⭕', label: 'מעגל+רדיוס' },
-  { kind: 'right-angle', icon: '📐', label: 'זווית 90°' },
-  { kind: 'parallelogram', icon: '🔷', label: 'מקבילית' },
-  { kind: 'fraction-circle', icon: '🍕', label: 'עיגול שבר' },
-  { kind: 'number-line', icon: '📏', label: 'ציר מספרים' },
+const SHAPE_STAMPS: { kind: ShapeKind; icon: string; label: string; group: 'math' | 'geo' }[] = [
+  { kind: 'fraction-circle', icon: '🍕', label: 'עוגת שבר', group: 'math' },
+  { kind: 'fraction-bar', icon: '🍫', label: 'פס שברים', group: 'math' },
+  { kind: 'number-line', icon: '📏', label: 'ציר מספרים', group: 'math' },
+  { kind: 'percent-grid', icon: '💯', label: 'רשת אחוזים', group: 'math' },
+  { kind: 'place-value', icon: '🔢', label: 'טבלת מאונך', group: 'math' },
+  { kind: 'coord-plane', icon: '📊', label: 'מערכת צירים', group: 'math' },
+  { kind: 'protractor', icon: '📐', label: 'מד זווית', group: 'geo' },
+  { kind: 'area-grid', icon: '▦', label: 'רשת שטח', group: 'geo' },
+  { kind: 'rect', icon: '▭', label: 'מלבן', group: 'geo' },
+  { kind: 'triangle', icon: '🔺', label: 'משולש+גובה', group: 'geo' },
+  { kind: 'parallelogram', icon: '🔷', label: 'מקבילית', group: 'geo' },
+  { kind: 'circle', icon: '⭕', label: 'מעגל', group: 'geo' },
+  { kind: 'solid-box', icon: '📦', label: 'תיבה 3D', group: 'geo' },
 ];
+
+function getDefaultParams(shape: ShapeKind): ShapeParams {
+  switch (shape) {
+    case 'fraction-circle':
+      return { num: 3, den: 4 };
+    case 'fraction-bar':
+      return { num: 2, den: 4, compare: false, num2: 1, den2: 2 };
+    case 'number-line':
+      return { min: 0, step: 1, ticks: 6, markerIdx: 3 };
+    case 'protractor':
+      return { deg: 90 };
+    case 'area-grid':
+      return { cols: 5, rows: 3 };
+    case 'rect':
+      return { labelA: '8 ס״מ', labelB: '5 ס״מ' };
+    case 'triangle':
+      return { labelA: '10 ס״מ', labelB: '6 ס״מ' };
+    case 'parallelogram':
+      return { labelA: '9 ס״מ', labelB: '4 ס״מ', labelC: '5 ס״מ' };
+    case 'circle':
+      return { labelA: 'r = 5', showDiameter: false };
+    case 'solid-box':
+      return { labelA: '6', labelB: '4', labelC: '3' };
+    case 'coord-plane':
+      return { fourQuadrants: false, px: 3, py: 2 };
+    case 'percent-grid':
+      return { pct: 25 };
+    case 'place-value':
+      return { decimalMode: false };
+  }
+}
+
+function getAngleNameHe(deg: number): string {
+  if (deg === 90) return 'זווית ישרה';
+  if (deg === 180) return 'זווית שטוחה';
+  if (deg === 360) return 'זווית שלמה';
+  if (deg < 90) return 'זווית חדה';
+  if (deg < 180) return 'זווית קהה';
+  return 'זווית קעורה';
+}
+
+function fmtTick(val: number): string {
+  return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(2)));
+}
 
 const DIGIT_KEYS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.'];
 const OPERATOR_KEYS = ['+', '−', '×', '÷', '=', '(', ')', '/', '%', ':', '²', '√', 'π', '°', '<', '>', 'x', 'y'];
@@ -92,84 +184,481 @@ function nextId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${scratchSeq}`;
 }
 
-function renderShapeSvg(shape: ShapeKind, color: string): React.ReactNode {
+function renderDynamicShapeSvg(shape: ShapeKind, color: string, params: ShapeParams): React.ReactNode {
   switch (shape) {
-    case 'rect':
+    case 'fraction-circle': {
+      const den = Math.max(2, Math.min(12, params.den ?? 4));
+      const num = Math.max(0, Math.min(den, params.num ?? 3));
+      const cx = 56;
+      const cy = 58;
+      const r = 44;
+      const slices: React.ReactNode[] = [];
+      for (let i = 0; i < den; i++) {
+        const a0 = -Math.PI / 2 + (i * Math.PI * 2) / den;
+        const a1 = -Math.PI / 2 + ((i + 1) * Math.PI * 2) / den;
+        const x0 = cx + r * Math.cos(a0);
+        const y0 = cy + r * Math.sin(a0);
+        const x1 = cx + r * Math.cos(a1);
+        const y1 = cy + r * Math.sin(a1);
+        const largeArc = a1 - a0 > Math.PI ? 1 : 0;
+        const d = `M ${cx} ${cy} L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`;
+        slices.push(
+          <path
+            key={i}
+            d={d}
+            fill={i < num ? `${color}48` : `${color}08`}
+            stroke={color}
+            strokeWidth="2"
+          />
+        );
+      }
       return (
-        <svg viewBox="0 0 150 96" width="150" height="96" className="stamp-svg">
-          <rect x="14" y="14" width="122" height="68" fill={`${color}14`} stroke={color} strokeWidth="2.8" rx="2" />
-          <path d="M 14 70 L 26 70 L 26 82" fill="none" stroke={color} strokeWidth="1.8" />
-          <line x1="70" y1="8" x2="80" y2="20" stroke={color} strokeWidth="1.8" />
-          <line x1="70" y1="76" x2="80" y2="88" stroke={color} strokeWidth="1.8" />
+        <svg viewBox="0 0 154 116" width="154" height="116" className="stamp-svg">
+          {slices}
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth="2.8" />
+          {/* Crisp stacked fraction badge beside pie */}
+          <g transform="translate(128, 58)">
+            <text x="0" y="-8" textAnchor="middle" fontSize="18" fontWeight="800" fill={color}>
+              {num}
+            </text>
+            <line x1="-14" y1="0" x2="14" y2="0" stroke={color} strokeWidth="2.5" strokeLinecap="round" />
+            <text x="0" y="19" textAnchor="middle" fontSize="18" fontWeight="800" fill={color}>
+              {den}
+            </text>
+          </g>
         </svg>
       );
-    case 'triangle':
+    }
+
+    case 'fraction-bar': {
+      const den = Math.max(2, Math.min(12, params.den ?? 4));
+      const num = Math.max(0, Math.min(den, params.num ?? 2));
+      const compare = Boolean(params.compare);
+      const den2 = Math.max(2, Math.min(12, params.den2 ?? 2));
+      const num2 = Math.max(0, Math.min(den2, params.num2 ?? 1));
+      const barW = 180;
+      const h = compare ? 104 : 58;
+      const drawBar = (y: number, n: number, d: number, fillHex: string) => {
+        const cellW = barW / d;
+        return (
+          <g>
+            {Array.from({ length: d }).map((_, idx) => (
+              <rect
+                key={idx}
+                x={10 + idx * cellW}
+                y={y}
+                width={cellW}
+                height="32"
+                fill={idx < n ? `${fillHex}44` : `${fillHex}08`}
+                stroke={fillHex}
+                strokeWidth="2"
+              />
+            ))}
+            <g transform={`translate(212, ${y + 16})`}>
+              <text x="0" y="-4" textAnchor="middle" fontSize="14" fontWeight="800" fill={fillHex}>
+                {n}
+              </text>
+              <line x1="-11" y1="2" x2="11" y2="2" stroke={fillHex} strokeWidth="2" />
+              <text x="0" y="16" textAnchor="middle" fontSize="14" fontWeight="800" fill={fillHex}>
+                {d}
+              </text>
+            </g>
+          </g>
+        );
+      };
       return (
-        <svg viewBox="0 0 150 112" width="150" height="112" className="stamp-svg">
-          <polygon points="75,12 16,96 134,96" fill={`${color}14`} stroke={color} strokeWidth="2.8" />
-          <line x1="75" y1="12" x2="75" y2="96" stroke={color} strokeWidth="2" strokeDasharray="5 4" />
-          <path d="M 75 84 L 87 84 L 87 96" fill="none" stroke={color} strokeWidth="1.8" />
-          <text x="82" y="58" fontSize="14" fontWeight="700" fill={color}>
-            h
-          </text>
+        <svg viewBox={`0 0 236 ${h}`} width="236" height={h} className="stamp-svg">
+          {drawBar(12, num, den, color)}
+          {compare && drawBar(58, num2, den2, '#C95A2B')}
         </svg>
       );
-    case 'circle':
+    }
+
+    case 'number-line': {
+      const minVal = params.min ?? 0;
+      const step = params.step ?? 1;
+      const ticks = Math.max(4, Math.min(10, params.ticks ?? 6));
+      const markerIdx = params.markerIdx ?? 3;
+      const svgW = 248;
+      const padL = 22;
+      const padR = 26;
+      const span = svgW - padL - padR;
       return (
-        <svg viewBox="0 0 116 116" width="116" height="116" className="stamp-svg">
-          <circle cx="58" cy="58" r="46" fill={`${color}14`} stroke={color} strokeWidth="2.8" />
-          <circle cx="58" cy="58" r="3.4" fill={color} />
-          <line x1="58" y1="58" x2="104" y2="58" stroke={color} strokeWidth="2.2" strokeDasharray="4 3" />
-          <text x="77" y="51" fontSize="14" fontWeight="700" fill={color}>
-            r
-          </text>
-        </svg>
-      );
-    case 'right-angle':
-      return (
-        <svg viewBox="0 0 110 100" width="110" height="100" className="stamp-svg">
-          <path d="M 18 14 L 18 82 L 94 82" fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" />
-          <path d="M 18 62 L 38 62 L 38 82" fill={`${color}1c`} stroke={color} strokeWidth="2" />
-          <text x="44" y="68" fontSize="14" fontWeight="800" fill={color}>
-            90°
-          </text>
-        </svg>
-      );
-    case 'parallelogram':
-      return (
-        <svg viewBox="0 0 160 96" width="160" height="96" className="stamp-svg">
-          <polygon points="40,14 146,14 120,82 14,82" fill={`${color}14`} stroke={color} strokeWidth="2.8" />
-          <line x1="40" y1="14" x2="40" y2="82" stroke={color} strokeWidth="2" strokeDasharray="5 4" />
-          <path d="M 40 70 L 52 70 L 52 82" fill="none" stroke={color} strokeWidth="1.8" />
-        </svg>
-      );
-    case 'fraction-circle':
-      return (
-        <svg viewBox="0 0 116 116" width="116" height="116" className="stamp-svg">
-          <circle cx="58" cy="58" r="46" fill={`${color}10`} stroke={color} strokeWidth="2.6" />
-          <path d="M 58 58 L 58 12 A 46 46 0 0 1 104 58 Z" fill={`${color}35`} />
-          <line x1="58" y1="12" x2="58" y2="104" stroke={color} strokeWidth="2" />
-          <line x1="12" y1="58" x2="104" y2="58" stroke={color} strokeWidth="2" />
-        </svg>
-      );
-    case 'number-line':
-      return (
-        <svg viewBox="0 0 210 52" width="210" height="52" className="stamp-svg">
-          <line x1="10" y1="24" x2="200" y2="24" stroke={color} strokeWidth="2.6" />
-          <polygon points="200,24 191,18 191,30" fill={color} />
-          {[0, 1, 2, 3, 4, 5].map((n) => {
-            const x = 22 + n * 31;
+        <svg viewBox={`0 0 ${svgW} 64`} width={svgW} height="64" className="stamp-svg">
+          <line x1="10" y1="30" x2={svgW - 10} y2="30" stroke={color} strokeWidth="2.6" />
+          <polygon points={`${svgW - 8},30 ${svgW - 17},24 ${svgW - 17},36`} fill={color} />
+          <polygon points="8,30 17,24 17,36" fill={color} />
+          {Array.from({ length: ticks }).map((_, i) => {
+            const x = padL + (i * span) / Math.max(1, ticks - 1);
+            const val = minVal + i * step;
+            const isMark = markerIdx === i;
             return (
-              <g key={n}>
-                <line x1={x} y1="16" x2={x} y2="32" stroke={color} strokeWidth="2.2" />
-                <text x={x} y="46" textAnchor="middle" fontSize="13" fontWeight="700" fill={color}>
-                  {n}
+              <g key={i}>
+                <line x1={x} y1="22" x2={x} y2="38" stroke={color} strokeWidth={isMark ? '3' : '2'} />
+                {isMark && (
+                  <>
+                    <circle cx={x} cy="30" r="6.5" fill="#E0921B" stroke="#FFFFFF" strokeWidth="2" />
+                    <text x={x} y="14" textAnchor="middle" fontSize="11" fontWeight="800" fill="#B45309">
+                      {fmtTick(val)}
+                    </text>
+                  </>
+                )}
+                <text x={x} y="54" textAnchor="middle" fontSize="11.5" fontWeight="700" fill={color}>
+                  {fmtTick(val)}
                 </text>
               </g>
             );
           })}
         </svg>
       );
+    }
+
+    case 'protractor': {
+      const deg = Math.max(5, Math.min(360, params.deg ?? 90));
+      const cx = 82;
+      const cy = 94;
+      const r = 64;
+      const rad = (deg * Math.PI) / 180;
+      const ex = cx + r * Math.cos(-rad);
+      const ey = cy + r * Math.sin(-rad);
+      const arcR = 28;
+      const ax = cx + arcR * Math.cos(-rad);
+      const ay = cy + arcR * Math.sin(-rad);
+      const largeArc = deg > 180 ? 1 : 0;
+      const labelAngle = -rad / 2;
+      const lx = cx + 44 * Math.cos(labelAngle);
+      const ly = cy + 44 * Math.sin(labelAngle);
+      return (
+        <svg viewBox="0 0 174 134" width="174" height="134" className="stamp-svg">
+          {/* Subtle protractor semi-arc guide */}
+          <path
+            d={`M ${cx - 56} ${cy} A 56 56 0 0 1 ${cx + 56} ${cy}`}
+            fill="none"
+            stroke={`${color}30`}
+            strokeWidth="1.5"
+            strokeDasharray="4 3"
+          />
+          {deg === 90 ? (
+            <path d={`M ${cx + 18} ${cy} L ${cx + 18} ${cy - 18} L ${cx} ${cy - 18}`} fill={`${color}24`} stroke={color} strokeWidth="2" />
+          ) : deg === 360 ? (
+            <circle cx={cx} cy={cy} r={arcR} fill={`${color}22`} stroke={color} strokeWidth="2" />
+          ) : (
+            <path
+              d={`M ${cx} ${cy} L ${cx + arcR} ${cy} A ${arcR} ${arcR} 0 ${largeArc} 0 ${ax.toFixed(1)} ${ay.toFixed(1)} Z`}
+              fill={`${color}26`}
+              stroke={color}
+              strokeWidth="2"
+            />
+          )}
+          {/* Base ray & rotated ray */}
+          <line x1={cx} y1={cy} x2={cx + r} y2={cy} stroke={color} strokeWidth="3" strokeLinecap="round" />
+          <line x1={cx} y1={cy} x2={ex} y2={ey} stroke={color} strokeWidth="3" strokeLinecap="round" />
+          <circle cx={cx} cy={cy} r="3.5" fill={color} />
+          <text x={Math.max(24, Math.min(150, lx))} y={Math.max(18, Math.min(110, ly))} textAnchor="middle" fontSize="14" fontWeight="800" fill={color}>
+            {deg}°
+          </text>
+          <text x="87" y="126" textAnchor="middle" fontSize="11.5" fontWeight="700" fill={color}>
+            {getAngleNameHe(deg)}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'area-grid': {
+      const cols = Math.max(1, Math.min(12, params.cols ?? 5));
+      const rows = Math.max(1, Math.min(10, params.rows ?? 3));
+      const cell = Math.min(24, Math.floor(176 / Math.max(cols, rows)));
+      const gridW = cols * cell;
+      const gridH = rows * cell;
+      const padL = 26;
+      const padT = 22;
+      const svgW = gridW + padL + 18;
+      const svgH = gridH + padT + 22;
+      return (
+        <svg viewBox={`0 0 ${svgW} ${svgH}`} width={svgW} height={svgH} className="stamp-svg">
+          {Array.from({ length: rows }).map((_, rIdx) =>
+            Array.from({ length: cols }).map((__, cIdx) => (
+              <rect
+                key={`${rIdx}_${cIdx}`}
+                x={padL + cIdx * cell}
+                y={padT + rIdx * cell}
+                width={cell}
+                height={cell}
+                fill={`${color}18`}
+                stroke={color}
+                strokeWidth="1.4"
+              />
+            ))
+          )}
+          <rect x={padL} y={padT} width={gridW} height={gridH} fill="none" stroke={color} strokeWidth="2.6" />
+          <text x={padL + gridW / 2} y="15" textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {cols}
+          </text>
+          <text x="13" y={padT + gridH / 2 + 4} textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {rows}
+          </text>
+          <text x={padL + gridW / 2} y={svgH - 5} textAnchor="middle" fontSize="11" fontWeight="700" fill={color}>
+            {cols} × {rows} = {cols * rows} משבצות
+          </text>
+        </svg>
+      );
+    }
+
+    case 'rect': {
+      const a = params.labelA || 'a';
+      const b = params.labelB || 'b';
+      return (
+        <svg viewBox="0 0 184 116" width="184" height="116" className="stamp-svg">
+          <rect x="34" y="24" width="132" height="72" fill={`${color}14`} stroke={color} strokeWidth="2.8" rx="2" />
+          <path d="M 34 84 L 46 84 L 46 96" fill="none" stroke={color} strokeWidth="1.8" />
+          <text x="100" y="17" textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {a}
+          </text>
+          <text x="18" y="64" textAnchor="middle" fontSize="12.5" fontWeight="800" fill={color}>
+            {b}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'triangle': {
+      const base = params.labelA || 'b';
+      const h = params.labelB || 'h';
+      return (
+        <svg viewBox="0 0 176 126" width="176" height="126" className="stamp-svg">
+          <polygon points="88,14 20,100 156,100" fill={`${color}14`} stroke={color} strokeWidth="2.8" />
+          <line x1="88" y1="14" x2="88" y2="100" stroke={color} strokeWidth="2" strokeDasharray="5 4" />
+          <path d="M 88 88 L 100 88 L 100 100" fill="none" stroke={color} strokeWidth="1.8" />
+          <text x="102" y="62" fontSize="13" fontWeight="800" fill={color}>
+            {h}
+          </text>
+          <text x="88" y="118" textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {base}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'parallelogram': {
+      const base = params.labelA || 'a';
+      const h = params.labelB || 'h';
+      const side = params.labelC || '';
+      return (
+        <svg viewBox="0 0 186 116" width="186" height="116" className="stamp-svg">
+          <polygon points="48,18 164,18 136,90 20,90" fill={`${color}14`} stroke={color} strokeWidth="2.8" />
+          <line x1="48" y1="18" x2="48" y2="90" stroke={color} strokeWidth="2" strokeDasharray="5 4" />
+          <path d="M 48 78 L 60 78 L 60 90" fill="none" stroke={color} strokeWidth="1.8" />
+          <text x="58" y="58" fontSize="12.5" fontWeight="800" fill={color}>
+            {h}
+          </text>
+          <text x="90" y="108" textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {base}
+          </text>
+          {side && (
+            <text x="160" y="60" fontSize="12" fontWeight="700" fill={color}>
+              {side}
+            </text>
+          )}
+        </svg>
+      );
+    }
+
+    case 'circle': {
+      const label = params.labelA || 'r';
+      const showDiam = Boolean(params.showDiameter);
+      return (
+        <svg viewBox="0 0 132 132" width="132" height="132" className="stamp-svg">
+          <circle cx="66" cy="66" r="50" fill={`${color}14`} stroke={color} strokeWidth="2.8" />
+          <circle cx="66" cy="66" r="3.6" fill={color} />
+          {showDiam ? (
+            <line x1="16" y1="66" x2="116" y2="66" stroke={color} strokeWidth="2.3" strokeDasharray="5 3" />
+          ) : (
+            <line x1="66" y1="66" x2="116" y2="66" stroke={color} strokeWidth="2.3" strokeDasharray="5 3" />
+          )}
+          <text x={showDiam ? '66' : '88'} y="56" textAnchor="middle" fontSize="13.5" fontWeight="800" fill={color}>
+            {label}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'solid-box': {
+      const l = params.labelA || 'a';
+      const w = params.labelB || 'b';
+      const h = params.labelC || 'c';
+      return (
+        <svg viewBox="0 0 184 132" width="184" height="132" className="stamp-svg">
+          {/* Top face */}
+          <polygon points="28,42 64,18 158,18 122,42" fill={`${color}26`} stroke={color} strokeWidth="2.2" />
+          {/* Front face */}
+          <rect x="28" y="42" width="94" height="62" fill={`${color}14`} stroke={color} strokeWidth="2.5" />
+          {/* Right side face */}
+          <polygon points="122,42 158,18 158,80 122,104" fill={`${color}34`} stroke={color} strokeWidth="2.2" />
+          {/* Hidden inner depth guides */}
+          <line x1="64" y1="18" x2="64" y2="80" stroke={`${color}55`} strokeWidth="1.5" strokeDasharray="4 4" />
+          <line x1="28" y1="104" x2="64" y2="80" stroke={`${color}55`} strokeWidth="1.5" strokeDasharray="4 4" />
+          <line x1="64" y1="80" x2="158" y2="80" stroke={`${color}55`} strokeWidth="1.5" strokeDasharray="4 4" />
+          {/* Dimension labels */}
+          <text x="75" y="122" textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {l}
+          </text>
+          <text x="152" y="102" fontSize="12.5" fontWeight="800" fill={color}>
+            {w}
+          </text>
+          <text x="16" y="76" textAnchor="middle" fontSize="13" fontWeight="800" fill={color}>
+            {h}
+          </text>
+        </svg>
+      );
+    }
+
+    case 'coord-plane': {
+      const fourQ = Boolean(params.fourQuadrants);
+      const px = params.px ?? 3;
+      const py = params.py ?? 2;
+      const size = 186;
+      const pad = 22;
+      const inner = size - pad * 2;
+      const minC = fourQ ? -4 : 0;
+      const maxC = fourQ ? 4 : 6;
+      const span = maxC - minC;
+      const toX = (v: number) => pad + ((v - minC) / span) * inner;
+      const toY = (v: number) => pad + ((maxC - v) / span) * inner;
+      const ox = toX(0);
+      const oy = toY(0);
+      const clampedPx = Math.max(minC, Math.min(maxC, px));
+      const clampedPy = Math.max(minC, Math.min(maxC, py));
+      return (
+        <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} className="stamp-svg">
+          {/* Grid lines */}
+          {Array.from({ length: span + 1 }).map((_, idx) => {
+            const val = minC + idx;
+            const gx = toX(val);
+            const gy = toY(val);
+            return (
+              <g key={val}>
+                <line x1={gx} y1={pad} x2={gx} y2={size - pad} stroke={`${color}22`} strokeWidth="1" />
+                <line x1={pad} y1={gy} x2={size - pad} y2={gy} stroke={`${color}22`} strokeWidth="1" />
+                {val !== 0 && idx % (fourQ ? 2 : 1) === 0 && (
+                  <>
+                    <text x={gx} y={oy + 13} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={color}>
+                      {val}
+                    </text>
+                    <text x={ox - 10} y={gy + 3} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={color}>
+                      {val}
+                    </text>
+                  </>
+                )}
+              </g>
+            );
+          })}
+          {/* X & Y Axes */}
+          <line x1={pad - 6} y1={oy} x2={size - pad + 8} y2={oy} stroke={color} strokeWidth="2.4" />
+          <line x1={ox} y1={size - pad + 6} x2={ox} y2={pad - 8} stroke={color} strokeWidth="2.4" />
+          <text x={size - pad + 11} y={oy + 4} fontSize="11" fontWeight="800" fill={color}>
+            x
+          </text>
+          <text x={ox - 4} y={pad - 11} fontSize="11" fontWeight="800" fill={color}>
+            y
+          </text>
+          {/* Plotted coordinate point */}
+          <line
+            x1={toX(clampedPx)}
+            y1={oy}
+            x2={toX(clampedPx)}
+            y2={toY(clampedPy)}
+            stroke="#E0921B"
+            strokeWidth="1.5"
+            strokeDasharray="3 3"
+          />
+          <line
+            x1={ox}
+            y1={toY(clampedPy)}
+            x2={toX(clampedPx)}
+            y2={toY(clampedPy)}
+            stroke="#E0921B"
+            strokeWidth="1.5"
+            strokeDasharray="3 3"
+          />
+          <circle cx={toX(clampedPx)} cy={toY(clampedPy)} r="5.5" fill="#E0921B" stroke="#FFFFFF" strokeWidth="1.8" />
+          <text
+            x={Math.min(size - 26, toX(clampedPx) + 18)}
+            y={Math.max(18, toY(clampedPy) - 8)}
+            textAnchor="middle"
+            fontSize="11"
+            fontWeight="800"
+            fill="#B45309"
+          >
+            ({clampedPx},{clampedPy})
+          </text>
+        </svg>
+      );
+    }
+
+    case 'percent-grid': {
+      const pct = Math.max(0, Math.min(100, params.pct ?? 25));
+      const cell = 13;
+      const pad = 12;
+      const gridW = cell * 10;
+      return (
+        <svg viewBox="0 0 154 176" width="154" height="176" className="stamp-svg">
+          {Array.from({ length: 100 }).map((_, idx) => {
+            const r = Math.floor(idx / 10);
+            const c = idx % 10;
+            const lit = idx < pct;
+            return (
+              <rect
+                key={idx}
+                x={pad + c * cell}
+                y={pad + r * cell}
+                width={cell}
+                height={cell}
+                fill={lit ? `${color}55` : `${color}08`}
+                stroke={`${color}60`}
+                strokeWidth="0.9"
+              />
+            );
+          })}
+          <rect x={pad} y={pad} width={gridW} height={gridW} fill="none" stroke={color} strokeWidth="2.4" />
+          <text x="77" y="162" textAnchor="middle" fontSize="14" fontWeight="800" fill={color}>
+            {pct}% = {pct}/100
+          </text>
+        </svg>
+      );
+    }
+
+    case 'place-value': {
+      const dec = Boolean(params.decimalMode);
+      const headers = dec ? ['עשרות', 'אחדות', '.', 'עשיריות', 'מאיות'] : ['אלפים', 'מאות', 'עשרות', 'אחדות'];
+      const colW = dec ? 42 : 52;
+      const totalW = headers.length * colW + 16;
+      return (
+        <svg viewBox={`0 0 ${totalW} 126`} width={totalW} height="126" className="stamp-svg">
+          <rect x="8" y="8" width={totalW - 16} height="110" rx="6" fill={`${color}0A`} stroke={color} strokeWidth="2.2" />
+          <rect x="8" y="8" width={totalW - 16} height="26" rx="4" fill={`${color}22`} />
+          {headers.map((h, i) => {
+            const x = 8 + i * colW;
+            return (
+              <g key={h}>
+                {i > 0 && <line x1={x} y1="8" x2={x} y2="118" stroke={`${color}55`} strokeWidth="1.4" />}
+                <text x={x + colW / 2} y="25" textAnchor="middle" fontSize="11.5" fontWeight="800" fill={color}>
+                  {h}
+                </text>
+                {dec && h === '.' && (
+                  <>
+                    <circle cx={x + colW / 2} cy="54" r="3" fill={color} />
+                    <circle cx={x + colW / 2} cy="80" r="3" fill={color} />
+                    <circle cx={x + colW / 2} cy="105" r="3" fill={color} />
+                  </>
+                )}
+              </g>
+            );
+          })}
+          <line x1="8" y1="64" x2={totalW - 8} y2="64" stroke={`${color}40`} strokeWidth="1.2" strokeDasharray="3 3" />
+          <line x1="8" y1="90" x2={totalW - 8} y2="90" stroke={color} strokeWidth="2.2" />
+        </svg>
+      );
+    }
   }
 }
 
@@ -217,6 +706,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
   const [showGrid, setShowGrid] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [mobileTab, setMobileTab] = useState<'canvas' | 'notebook'>('canvas');
+  const [stampGroup, setStampGroup] = useState<'all' | 'math' | 'geo'>('all');
 
   const [strokes, setStrokes] = useState<CanvasStroke[]>([]);
   const [overlays, setOverlays] = useState<CanvasOverlay[]>([]);
@@ -276,7 +766,6 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     redrawCanvas(activeStrokeRef.current);
   }, [redrawCanvas]);
 
-  // Keep canvas crisp across window resizes, tablet rotations, mobile tab switches & fullscreen toggles
   useEffect(() => {
     syncCanvasDimensions();
     const wrap = wrapRef.current;
@@ -286,12 +775,10 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     return () => ro.disconnect();
   }, [syncCanvasDimensions, expanded, mobileTab]);
 
-  // Re-render whenever committed strokes change
   useEffect(() => {
     redrawCanvas(null);
   }, [strokes, redrawCanvas]);
 
-  // Close fullscreen on Escape or mobile Back button
   useEffect(() => {
     if (!expanded) return;
     const unregisterBack = registerBackHandler(() => {
@@ -352,10 +839,10 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     const wrap = wrapRef.current;
     const w = wrap ? wrap.clientWidth : 420;
     const h = wrap ? wrap.clientHeight : 340;
-    const offset = (overlays.length % 5) * 24;
-    const x = Math.max(12, Math.min(w - 170, Math.round(w * 0.16) + offset));
-    const y = Math.max(12, Math.min(h - 120, Math.round(h * 0.14) + offset));
-    const item: CanvasOverlay = {
+    const offset = (overlays.length % 5) * 20;
+    const x = Math.max(8, Math.min(w - 200, Math.round(w * 0.12) + offset));
+    const y = Math.max(8, Math.min(h - 140, Math.round(h * 0.12) + offset));
+    const item: ShapeOverlay = {
       id: nextId('sh'),
       kind: 'shape',
       shape,
@@ -363,11 +850,23 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
       y,
       scale: 1,
       color,
+      params: getDefaultParams(shape),
     };
     setOverlays((prev) => [...prev, item]);
     setHistory((prev) => [...prev, { type: 'overlay', id: item.id }]);
     setSelectedOverlayId(item.id);
     setMobileTab('canvas');
+  };
+
+  const updateSelectedShapeParams = (patch: Partial<ShapeParams>) => {
+    if (!selectedOverlayId) return;
+    setOverlays((prev) =>
+      prev.map((o) =>
+        o.id === selectedOverlayId && o.kind === 'shape'
+          ? { ...o, params: { ...o.params, ...patch } }
+          : o
+      )
+    );
   };
 
   const pinTextToCanvas = () => {
@@ -397,7 +896,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     const wrap = wrapRef.current;
     const w = wrap ? wrap.clientWidth : 420;
     const h = wrap ? wrap.clientHeight : 340;
-    const item: CanvasOverlay = {
+    const item: LabelOverlay = {
       id: nextId('lb'),
       kind: 'label',
       text: snippet.slice(0, 42),
@@ -483,7 +982,6 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     dragStateRef.current = null;
   };
 
-  // Insert math symbol / digit / template at exact textarea cursor position
   const insertAtCursor = (snippet: string) => {
     const ta = textareaRef.current;
     if (!ta) {
@@ -530,11 +1028,370 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     }
   };
 
+  const selectedShape = overlays.find(
+    (o): o is ShapeOverlay => o.id === selectedOverlayId && o.kind === 'shape'
+  );
+  const visibleStamps =
+    stampGroup === 'all' ? SHAPE_STAMPS : SHAPE_STAMPS.filter((s) => s.group === stampGroup);
+
+  // Live Object Customizer Bar for ANY selected manipulative on the canvas!
+  const renderShapeInspector = (item: ShapeOverlay) => {
+    const p = item.params;
+    const stampMeta = SHAPE_STAMPS.find((s) => s.kind === item.shape);
+    return (
+      <div className="scratchpad-inspector-bar" role="region" aria-label="התאמת האובייקט הנבחר">
+        <span className="inspector-badge">
+          <SlidersHorizontal size={13} /> {stampMeta?.icon} התאמה חיה — {stampMeta?.label}:
+        </span>
+
+        {item.shape === 'fraction-circle' && (() => {
+          const den = p.den ?? 4;
+          const num = p.num ?? 3;
+          return (
+            <div className="inspector-controls">
+              <div className="insp-group">
+                <span>מונה:</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ num: Math.max(0, num - 1) })}>−</button>
+                <strong>{num}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ num: Math.min(den, num + 1) })}>+</button>
+              </div>
+              <div className="insp-group">
+                <span>מכנה (חלקים):</span>
+                <button
+                  type="button"
+                  className="insp-btn"
+                  onClick={() => {
+                    const nd = Math.max(2, den - 1);
+                    updateSelectedShapeParams({ den: nd, num: Math.min(num, nd) });
+                  }}
+                >
+                  −
+                </button>
+                <strong>{den}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ den: Math.min(12, den + 1) })}>+</button>
+              </div>
+              <div className="insp-presets" dir="ltr">
+                {[
+                  [1, 2],
+                  [1, 3],
+                  [3, 4],
+                  [2, 5],
+                  [5, 8],
+                ].map(([pn, pd]) => (
+                  <button
+                    key={`${pn}/${pd}`}
+                    type="button"
+                    className={`insp-preset ${num === pn && den === pd ? 'active' : ''}`}
+                    onClick={() => updateSelectedShapeParams({ num: pn, den: pd })}
+                  >
+                    {pn}/{pd}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {item.shape === 'fraction-bar' && (() => {
+          const den = p.den ?? 4;
+          const num = p.num ?? 2;
+          const compare = Boolean(p.compare);
+          const den2 = p.den2 ?? 2;
+          const num2 = p.num2 ?? 1;
+          return (
+            <div className="inspector-controls">
+              <div className="insp-group">
+                <span>שבר 1:</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ num: Math.max(0, num - 1) })}>−</button>
+                <strong dir="ltr">{num}/{den}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ num: Math.min(den, num + 1) })}>+</button>
+                <span>מכנה:</span>
+                <button
+                  type="button"
+                  className="insp-btn"
+                  onClick={() => {
+                    const nd = Math.max(2, den - 1);
+                    updateSelectedShapeParams({ den: nd, num: Math.min(num, nd) });
+                  }}
+                >
+                  −
+                </button>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ den: Math.min(12, den + 1) })}>+</button>
+              </div>
+              <button
+                type="button"
+                className={`insp-preset ${compare ? 'active' : ''}`}
+                onClick={() => updateSelectedShapeParams({ compare: !compare })}
+              >
+                {compare ? '✓ פס השוואה שני פעיל' : '+ הוסף פס השוואה שני'}
+              </button>
+              {compare && (
+                <div className="insp-group">
+                  <span>שבר 2:</span>
+                  <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ num2: Math.max(0, num2 - 1) })}>−</button>
+                  <strong dir="ltr">{num2}/{den2}</strong>
+                  <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ num2: Math.min(den2, num2 + 1) })}>+</button>
+                  <span>מכנה:</span>
+                  <button
+                    type="button"
+                    className="insp-btn"
+                    onClick={() => {
+                      const nd = Math.max(2, den2 - 1);
+                      updateSelectedShapeParams({ den2: nd, num2: Math.min(num2, nd) });
+                    }}
+                  >
+                    −
+                  </button>
+                  <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ den2: Math.min(12, den2 + 1) })}>+</button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {item.shape === 'number-line' && (() => {
+          const minV = p.min ?? 0;
+          const step = p.step ?? 1;
+          const ticks = p.ticks ?? 6;
+          const mIdx = p.markerIdx ?? 3;
+          return (
+            <div className="inspector-controls">
+              <div className="insp-group">
+                <span>התחלה:</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ min: minV - step })}>−</button>
+                <strong dir="ltr">{fmtTick(minV)}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ min: minV + step })}>+</button>
+              </div>
+              <div className="insp-group">
+                <span>קפיצה:</span>
+                {[0.25, 0.5, 1, 2, 5, 10].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`insp-preset ${step === st ? 'active' : ''}`}
+                    onClick={() => updateSelectedShapeParams({ step: st })}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <div className="insp-group">
+                <span>סמן כתום:</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ markerIdx: Math.max(-1, mIdx - 1) })}>◀</button>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ markerIdx: Math.min(ticks - 1, mIdx + 1) })}>▶</button>
+              </div>
+              <button
+                type="button"
+                className="insp-preset"
+                onClick={() => updateSelectedShapeParams({ min: -5, step: 1, ticks: 10, markerIdx: 5 })}
+              >
+                שליליים (−5..4)
+              </button>
+            </div>
+          );
+        })()}
+
+        {item.shape === 'protractor' && (() => {
+          const deg = p.deg ?? 90;
+          return (
+            <div className="inspector-controls">
+              <div className="insp-group">
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ deg: Math.max(5, deg - 15) })}>−15°</button>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ deg: Math.max(5, deg - 5) })}>−5°</button>
+                <strong dir="ltr">{deg}°</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ deg: Math.min(360, deg + 5) })}>+5°</button>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ deg: Math.min(360, deg + 15) })}>+15°</button>
+              </div>
+              <div className="insp-presets" dir="ltr">
+                {[30, 45, 60, 90, 120, 180].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`insp-preset ${deg === d ? 'active' : ''}`}
+                    onClick={() => updateSelectedShapeParams({ deg: d })}
+                  >
+                    {d}°
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {item.shape === 'area-grid' && (() => {
+          const cols = p.cols ?? 5;
+          const rows = p.rows ?? 3;
+          return (
+            <div className="inspector-controls">
+              <div className="insp-group">
+                <span>רוחב (עמודות):</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ cols: Math.max(1, cols - 1) })}>−</button>
+                <strong>{cols}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ cols: Math.min(12, cols + 1) })}>+</button>
+              </div>
+              <div className="insp-group">
+                <span>גובה (שורות):</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ rows: Math.max(1, rows - 1) })}>−</button>
+                <strong>{rows}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ rows: Math.min(10, rows + 1) })}>+</button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {(item.shape === 'rect' || item.shape === 'triangle' || item.shape === 'parallelogram' || item.shape === 'solid-box') && (
+          <div className="inspector-controls">
+            <label className="insp-input-lbl">
+              {item.shape === 'rect' ? 'אורך:' : item.shape === 'solid-box' ? 'אורך:' : 'בסיס:'}
+              <input
+                type="text"
+                className="insp-text-input"
+                value={p.labelA ?? ''}
+                onChange={(e) => updateSelectedShapeParams({ labelA: e.target.value.slice(0, 12) })}
+              />
+            </label>
+            <label className="insp-input-lbl">
+              {item.shape === 'rect' ? 'רוחב:' : item.shape === 'solid-box' ? 'רוחב:' : 'גובה:'}
+              <input
+                type="text"
+                className="insp-text-input"
+                value={p.labelB ?? ''}
+                onChange={(e) => updateSelectedShapeParams({ labelB: e.target.value.slice(0, 12) })}
+              />
+            </label>
+            {(item.shape === 'parallelogram' || item.shape === 'solid-box') && (
+              <label className="insp-input-lbl">
+                {item.shape === 'solid-box' ? 'גובה:' : 'צלע:'}
+                <input
+                  type="text"
+                  className="insp-text-input"
+                  value={p.labelC ?? ''}
+                  onChange={(e) => updateSelectedShapeParams({ labelC: e.target.value.slice(0, 12) })}
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {item.shape === 'circle' && (
+          <div className="inspector-controls">
+            <label className="insp-input-lbl">
+              תווית מידה:
+              <input
+                type="text"
+                className="insp-text-input"
+                dir="ltr"
+                value={p.labelA ?? ''}
+                onChange={(e) => updateSelectedShapeParams({ labelA: e.target.value.slice(0, 12) })}
+              />
+            </label>
+            <button
+              type="button"
+              className={`insp-preset ${!p.showDiameter ? 'active' : ''}`}
+              onClick={() => updateSelectedShapeParams({ showDiameter: false, labelA: 'r = 5' })}
+            >
+              רדיוס (r)
+            </button>
+            <button
+              type="button"
+              className={`insp-preset ${p.showDiameter ? 'active' : ''}`}
+              onClick={() => updateSelectedShapeParams({ showDiameter: true, labelA: 'd = 10' })}
+            >
+              קוטר (d)
+            </button>
+          </div>
+        )}
+
+        {item.shape === 'coord-plane' && (() => {
+          const fourQ = Boolean(p.fourQuadrants);
+          const minC = fourQ ? -4 : 0;
+          const maxC = fourQ ? 4 : 6;
+          const px = p.px ?? 3;
+          const py = p.py ?? 2;
+          return (
+            <div className="inspector-controls">
+              <button
+                type="button"
+                className={`insp-preset ${!fourQ ? 'active' : ''}`}
+                onClick={() => updateSelectedShapeParams({ fourQuadrants: false, px: Math.max(0, px), py: Math.max(0, py) })}
+              >
+                רביע 1 (0..6)
+              </button>
+              <button
+                type="button"
+                className={`insp-preset ${fourQ ? 'active' : ''}`}
+                onClick={() => updateSelectedShapeParams({ fourQuadrants: true, px: Math.max(-4, Math.min(4, px)), py: Math.max(-4, Math.min(4, py)) })}
+              >
+                4 רביעים (−4..4)
+              </button>
+              <div className="insp-group" dir="ltr">
+                <span>X:</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ px: Math.max(minC, px - 1) })}>−</button>
+                <strong>{px}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ px: Math.min(maxC, px + 1) })}>+</button>
+                <span>Y:</span>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ py: Math.max(minC, py - 1) })}>−</button>
+                <strong>{py}</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ py: Math.min(maxC, py + 1) })}>+</button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {item.shape === 'percent-grid' && (() => {
+          const pct = p.pct ?? 25;
+          return (
+            <div className="inspector-controls">
+              <div className="insp-group">
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ pct: Math.max(0, pct - 10) })}>−10%</button>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ pct: Math.max(0, pct - 1) })}>−1%</button>
+                <strong dir="ltr">{pct}%</strong>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ pct: Math.min(100, pct + 1) })}>+1%</button>
+                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ pct: Math.min(100, pct + 10) })}>+10%</button>
+              </div>
+              <div className="insp-presets" dir="ltr">
+                {[10, 25, 50, 75].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className={`insp-preset ${pct === v ? 'active' : ''}`}
+                    onClick={() => updateSelectedShapeParams({ pct: v })}
+                  >
+                    {v}%
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {item.shape === 'place-value' && (
+          <div className="inspector-controls">
+            <button
+              type="button"
+              className={`insp-preset ${!p.decimalMode ? 'active' : ''}`}
+              onClick={() => updateSelectedShapeParams({ decimalMode: false })}
+            >
+              מספרים שלמים (אלפים–אחדות)
+            </button>
+            <button
+              type="button"
+              className={`insp-preset ${p.decimalMode ? 'active' : ''}`}
+              onClick={() => updateSelectedShapeParams({ decimalMode: true })}
+            >
+              מספרים עשרוניים (עשרות–מאיות)
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const panelContent = (
     <div className={`scratchpad-panel ${expanded ? 'is-expanded' : ''}`}>
       {/* Header Toolbar */}
       <div className="scratchpad-toolbar">
-        <span className="scratchpad-title">📐 שולחן טיוטה — חשבון וגאומטריה</span>
+        <span className="scratchpad-title">📐 מעבדת טיוטה אינטראקטיבית — חשבון וגאומטריה</span>
         <div className="scratchpad-tools">
           {PEN_COLORS.map((c) => (
             <button
@@ -640,7 +1497,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
           className={`sp-tab-btn ${mobileTab === 'canvas' ? 'active' : ''}`}
           onClick={() => setMobileTab('canvas')}
         >
-          🎨 לוח ציור וצורות
+          🎨 לוח ציור ועזרים מתכווננים
         </button>
         <button
           type="button"
@@ -655,22 +1512,49 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
 
       {/* Workspace Body: Canvas Zone + Math Notebook/Keypad Zone */}
       <div className={`scratchpad-workspace ${expanded ? 'expanded-grid' : ''}`}>
-        {/* ZONE A: Graph Paper Canvas + Draggable Geometry Shapes */}
+        {/* ZONE A: Graph Paper Canvas + 13 Customizable Interactive Math & Geometry Tools */}
         <div className={`scratchpad-canvas-section ${mobileTab !== 'canvas' ? 'mobile-hidden' : ''}`}>
           <div className="shape-stamps-bar">
-            <span className="stamps-label">צורות להוספה:</span>
-            {SHAPE_STAMPS.map((st) => (
+            <div className="stamp-group-pills">
               <button
-                key={st.kind}
                 type="button"
-                className="shape-stamp-btn"
-                onClick={() => addShapeStamp(st.kind)}
-                title={`הוסף ${st.label} ללוח (ניתן לגרור!)`}
+                className={`stamp-grp-btn ${stampGroup === 'all' ? 'active' : ''}`}
+                onClick={() => setStampGroup('all')}
               >
-                <span>{st.icon}</span> {st.label}
+                הכל (13)
               </button>
-            ))}
+              <button
+                type="button"
+                className={`stamp-grp-btn ${stampGroup === 'math' ? 'active' : ''}`}
+                onClick={() => setStampGroup('math')}
+              >
+                🔢 שברים ומספרים
+              </button>
+              <button
+                type="button"
+                className={`stamp-grp-btn ${stampGroup === 'geo' ? 'active' : ''}`}
+                onClick={() => setStampGroup('geo')}
+              >
+                📐 גאומטריה וצורות
+              </button>
+            </div>
+            <div className="shape-stamps-scroll">
+              {visibleStamps.map((st) => (
+                <button
+                  key={st.kind}
+                  type="button"
+                  className="shape-stamp-btn"
+                  onClick={() => addShapeStamp(st.kind)}
+                  title={`הוסף ${st.label} (ניתן להתאים במדויק לתרגיל!)`}
+                >
+                  <span>{st.icon}</span> {st.label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* LIVE CUSTOMIZATION BAR FOR SELECTED OBJECT! */}
+          {selectedShape && renderShapeInspector(selectedShape)}
 
           <div
             ref={wrapRef}
@@ -686,7 +1570,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
               onPointerCancel={finishStroke}
             />
 
-            {/* Draggable SVG Geometry Shapes & Pinned Math Labels */}
+            {/* Draggable & Live-Customizable SVG Math/Geometry Objects & Pinned Math Labels */}
             {overlays.map((item) => {
               const isSelected = selectedOverlayId === item.id;
               return (
@@ -707,7 +1591,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
                             type="button"
                             className="overlay-mini-btn"
                             onClick={() => resizeOverlay(item.id, 0.15)}
-                            title="הגדל צורה"
+                            title="הגדל אובייקט"
                           >
                             <Plus size={12} />
                           </button>
@@ -715,7 +1599,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
                             type="button"
                             className="overlay-mini-btn"
                             onClick={() => resizeOverlay(item.id, -0.15)}
-                            title="הקטן צורה"
+                            title="הקטן אובייקט"
                           >
                             <Minus size={12} />
                           </button>
@@ -734,7 +1618,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
 
                   {item.kind === 'shape' ? (
                     <div style={{ transform: `scale(${item.scale})`, transformOrigin: 'top left' }}>
-                      {renderShapeSvg(item.shape, item.color)}
+                      {renderDynamicShapeSvg(item.shape, item.color, item.params)}
                     </div>
                   ) : (
                     <div
@@ -751,7 +1635,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
 
             {strokes.length === 0 && overlays.length === 0 && (
               <div className="canvas-empty-hint" aria-hidden="true">
-                ✏️ ציירו בחופשיות עם העכבר/האצבע, שרטטו קו ישר עם הסרגל, או לחצו על צורה למעלה וגררו אותה!
+                ✏️ ציירו בחופשיות, או בחרו עזר מתכוונן למעלה (עוגת שבר, פס שברים, מד זווית, ציר מספרים, רשת שטח, תיבה 3D ועוד) — והתאימו את המספרים בדיוק לתרגיל!
               </div>
             )}
           </div>
@@ -916,6 +1800,15 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
                 title="נוסחת היקף"
               >
                 P= היקף
+              </button>
+              <button
+                type="button"
+                className="math-template-btn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertAtCursor('V = ')}
+                title="נוסחת נפח"
+              >
+                V= נפח
               </button>
             </div>
           </div>

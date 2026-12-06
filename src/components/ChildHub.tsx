@@ -11,6 +11,7 @@ import {
   Home,
   Languages,
   Lock,
+  Mic2,
   PenTool,
   Play,
   RefreshCw,
@@ -32,7 +33,17 @@ import {
   getDiagnosticTotalForSubject,
   getReviewTopicsForChild,
 } from '../engine/diagnostic';
-import type { ChildProfile, CurriculumTopic, ExamPlan, GradeLevel, Subject, SyncStatus } from '../types';
+import { generateAdaptiveAiQuestions } from '../engine/gemini';
+import type {
+  ChildProfile,
+  CurriculumTopic,
+  ExamPlan,
+  GradeLevel,
+  Question,
+  Subject,
+  SyncStatus,
+  VoiceProfileId,
+} from '../types';
 import {
   daysUntil,
   g,
@@ -46,7 +57,9 @@ import {
 import { playSound, speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
 import { GuidedLessonModal } from './GuidedLessonModal';
+import { SmileyBadge } from './SmileyBadge';
 import { SummaryModal } from './SummaryModal';
+import { VoicePickerModal } from './VoicePickerModal';
 
 interface ChildHubProps {
   child: ChildProfile;
@@ -55,17 +68,21 @@ interface ChildHubProps {
   exams: ExamPlan[];
   soundEnabled: boolean;
   englishAccent: 'en-US' | 'en-GB';
+  geminiApiKey?: string;
+  fallbackVoice?: VoiceProfileId;
   syncStatus: SyncStatus;
   onChangeSubject: (s: Subject) => void;
   onBackToSubjectChooser: () => void;
   onSwitchChild: () => void;
   onToggleSound: () => void;
+  onSelectChildVoice: (voiceId: VoiceProfileId) => void;
   onOpenParent: () => void;
   onOpenWorldShop: () => void;
   onStartDiagnostic: () => void;
   onStartReassessment: (sub: Subject) => void;
   onDismissReassessment: (sub: Subject) => void;
   onStartDailyChallenge: () => void;
+  onStartAiPractice: (subject: Subject, title: string, questions: Question[]) => void;
   onStartJourneyTopic: (topicId: string) => void;
   onStartFreeTopic: (topicId: string) => void;
   onResumeSavedPractice: () => void;
@@ -91,17 +108,21 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   exams,
   soundEnabled,
   englishAccent,
+  geminiApiKey,
+  fallbackVoice,
   syncStatus,
   onChangeSubject,
   onBackToSubjectChooser,
   onSwitchChild,
   onToggleSound,
+  onSelectChildVoice,
   onOpenParent,
   onOpenWorldShop,
   onStartDiagnostic,
   onStartReassessment,
   onDismissReassessment,
   onStartDailyChallenge,
+  onStartAiPractice,
   onStartJourneyTopic,
   onStartFreeTopic,
   onResumeSavedPractice,
@@ -115,6 +136,10 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const [section, setSection] = useState<HubSection>('journey');
   const [gradeFilter, setGradeFilter] = useState<GradeLevel | 'all'>('all');
   const [summaryTopic, setSummaryTopic] = useState<CurriculumTopic | null>(null);
+  const [showVoicePicker, setShowVoicePicker] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
   const [lessonModal, setLessonModal] = useState<{
     open: boolean;
     topic: CurriculumTopic | null;
@@ -210,6 +235,34 @@ export const ChildHub: React.FC<ChildHubProps> = ({
     }
   };
 
+  const handleGenerateAiPractice = async (quickRequest?: string) => {
+    const key = geminiApiKey?.trim() || '';
+    if (!key) {
+      setAiError('כדי להפעיל יצירת שאלות AI חדשות, ההורים יכולים להדביק מפתח Gemini חינמי באזור ההורים.');
+      return;
+    }
+    setAiBusy(true);
+    setAiError('');
+    try {
+      const reqText = (quickRequest !== undefined ? quickRequest : aiPrompt).trim();
+      const res = await generateAdaptiveAiQuestions({
+        apiKey: key,
+        child,
+        subject: effectiveSubject,
+        customRequest: reqText || undefined,
+        count: 5,
+      });
+      playSound('celebrate', soundEnabled);
+      setAiPrompt('');
+      onStartAiPractice(effectiveSubject, res.titleHe, res.questions);
+    } catch (err) {
+      playSound('gentle-try', soundEnabled);
+      setAiError(err instanceof Error ? err.message : 'לא הצלחנו ליצור שאלות AI כרגע — נסו שוב.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   return (
     <div className={`hub-page ${isKindergarten ? 'kinder-hub' : ''}`}>
       {/* Top Navigation with ALWAYS-CLEAR Switch Child / Main Menu Button */}
@@ -223,7 +276,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
           >
             <Home size={17} /> החלף ילד
           </button>
-          <ChildAvatar avatarId={child.avatarId} frameId={child.frameId} size={54} alt={child.name} />
+          <div className="hub-avatar-smiley-wrap">
+            <ChildAvatar avatarId={child.avatarId} frameId={child.frameId} size={54} alt={child.name} />
+            {child.activeSmileyId && (
+              <span className="hub-smiley-pin">
+                <SmileyBadge smileyId={child.activeSmileyId} size={28} />
+              </span>
+            )}
+          </div>
           <div>
             <div className="hub-greeting">
               {isKindergarten ? 'שָׁלוֹם תְּהִילָּה!' : `שלום ${child.name}!`}{' '}
@@ -249,6 +309,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
           </span>
           <button type="button" className="btn btn-soft btn-sm" onClick={onOpenWorldShop}>
             <span>{petEmoji}</span> {isKindergarten ? 'הַגָּן וְהַחֲנוּת' : 'העולם והחנות שלי'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-soft btn-sm btn-voice-picker"
+            onClick={() => setShowVoicePicker(true)}
+            title={`בחירת קול קריינות אישי ל${child.name}`}
+            aria-label="בחירת קול קריינות שלי"
+          >
+            <Mic2 size={16} /> {isKindergarten ? 'קול' : 'הקול שלי'}
           </button>
           <button
             type="button"
@@ -1149,6 +1218,92 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </div>
             </section>
 
+            {/* AI ADAPTIVE PERSONALIZED PRACTICE STUDIO */}
+            <section className={`card-panel ai-practice-card ${geminiApiKey?.trim() ? 'is-ready' : 'is-unconfigured'}`}>
+              <div className="ai-practice-head">
+                <span className="riddle-cat-pill ai-pill">
+                  <Sparkles size={14} /> ✨ תרגול חכם בהתאמה אישית (Gemini AI)
+                </span>
+                {geminiApiKey?.trim() ? (
+                  <span className="ai-ready-dot">🟢 מחובר ומוכן!</span>
+                ) : (
+                  <button type="button" className="btn btn-soft btn-xs" onClick={onOpenParent}>
+                    ⚙️ חבר באזור הורים
+                  </button>
+                )}
+              </div>
+              <h3>
+                {g(
+                  child,
+                  `צור לך תרגילים חדשים ומקוריים ב${subjectLabel(effectiveSubject)}!`,
+                  `צרי לך תרגילים חדשים ומקוריים ב${subjectLabel(effectiveSubject)}!`
+                )}
+              </h3>
+              <p className="muted-note" style={{ margin: '0 0 10px' }}>
+                {geminiApiKey?.trim()
+                  ? g(
+                      child,
+                      'ה-AI מכיר את הרמה שלך ואת הנושאים לחיזוק — אפשר לבקש נושא או תחביב שאוהבים, או ללחוץ מיד כדי ליצור 5 שאלות מותאמות אישית!',
+                      'ה-AI מכיר את הרמה שלך ואת הנושאים לחיזוק — אפשר לבקש נושא או תחביב שאוהבות, או ללחוץ מיד כדי ליצור 5 שאלות מותאמות אישית!'
+                    )
+                  : 'כשמחברים מפתח Gemini AI חינמי באזור ההורים (לשונית ✨ בינה מלאכותית), אפשר ליצור כאן אינסוף שאלות חדשות ומותאמות במדויק לילד!'}
+              </p>
+
+              {geminiApiKey?.trim() && (
+                <>
+                  <div className="ai-prompt-row">
+                    <input
+                      type="text"
+                      className="text-input"
+                      placeholder={
+                        effectiveSubject === 'english'
+                          ? 'אופציונלי: למשל ״אוצר מילים על טבע וטיולים״ או ״Past Simple״...'
+                          : effectiveSubject === 'geometry'
+                            ? 'אופציונלי: למשל ״זוויות במשולש״ או ״שטח והיקף של גינה״...'
+                            : 'אופציונלי: למשל ״שברים עם פיצה״, ״אחוזים בחנות״ או ״בעיות מילוליות״...'
+                      }
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      disabled={aiBusy}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={aiBusy}
+                      onClick={() => void handleGenerateAiPractice()}
+                    >
+                      <Sparkles size={15} />{' '}
+                      {aiBusy
+                        ? 'יוצר שאלות מותאמות...'
+                        : aiPrompt.trim()
+                          ? '✨ צור לפי הבקשה!'
+                          : '✨ צור 5 שאלות מותאמות לרמה שלי!'}
+                    </button>
+                  </div>
+                  <div className="ai-quick-ideas">
+                    {(effectiveSubject === 'english'
+                      ? ['מילים שימושיות ליום-יום', 'השלמת משפטים בזמנים', 'הבנת הנקרא קצרה ומעניינת']
+                      : effectiveSubject === 'geometry'
+                        ? ['חידות זוויות ומצולעים', 'שטח והיקף מהחיים', 'אתגר צורות ונפח']
+                        : ['חיזוק הנושאים שהכי קשה לי בהם', 'בעיות מילוליות מהחיים', 'שברים ואחוזים בכיף']
+                    ).map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        className="mini-preset-btn"
+                        disabled={aiBusy}
+                        onClick={() => void handleGenerateAiPractice(idea)}
+                      >
+                        ✨ {idea}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {aiError && <div className="info-banner" style={{ marginTop: 8 }}>{aiError}</div>}
+            </section>
+
             {/* Quick Mode Action Cards: Learn New Material + Exam Prep + Quick Games */}
             <section className="mode-cards-row three-cols">
               <button
@@ -1476,6 +1631,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             }
             onStartFreeTopic(topic.id);
           }}
+        />
+      )}
+      {showVoicePicker && (
+        <VoicePickerModal
+          child={child}
+          englishAccent={englishAccent}
+          fallbackVoice={fallbackVoice}
+          onSelectVoice={(voiceId) => onSelectChildVoice(voiceId)}
+          onClose={() => setShowVoicePicker(false)}
         />
       )}
     </div>

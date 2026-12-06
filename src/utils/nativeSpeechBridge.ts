@@ -25,6 +25,10 @@ export interface OrLaDaatSpeechPluginInterface {
     englishSupported: boolean;
     hebrewVoiceCount: number;
     englishVoiceCount: number;
+    hebrewFemaleCount?: number;
+    hebrewMaleCount?: number;
+    englishFemaleCount?: number;
+    englishMaleCount?: number;
     mediaVolumePct: number;
     mediaMuted: boolean;
     voices?: { name: string; lang: string; local: boolean }[];

@@ -46,6 +46,10 @@ function createInitialProfile(
     themeId: isEliav ? 'space-explorer' : isTehila ? 'sunshine-garden' : 'botanical-nature',
     avatarId: isEliav ? 'portrait-eliav' : isTehila ? 'portrait-tehila' : 'portrait-hodaya',
     frameId: 'frame-classic',
+    voiceProfile: isEliav ? 'male-energetic' : isTehila ? 'female-cheerful' : 'female-warm',
+    unlockedSmileys: [],
+    activeSmileyId: '',
+    placedSmileys: [],
     coins: 40,
     totalCoinsEarned: 40,
     xp: 0,
@@ -295,6 +299,10 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
     unlockedThemes: Array.isArray(raw.unlockedThemes) ? raw.unlockedThemes : fallback.unlockedThemes,
     unlockedAvatars: Array.isArray(raw.unlockedAvatars) ? raw.unlockedAvatars : fallback.unlockedAvatars,
     unlockedFrames: Array.isArray(raw.unlockedFrames) ? raw.unlockedFrames : fallback.unlockedFrames,
+    voiceProfile: raw.voiceProfile || fallback.voiceProfile,
+    unlockedSmileys: Array.isArray(raw.unlockedSmileys) ? raw.unlockedSmileys : [],
+    activeSmileyId: typeof raw.activeSmileyId === 'string' ? raw.activeSmileyId : '',
+    placedSmileys: Array.isArray(raw.placedSmileys) ? raw.placedSmileys : [],
     unlockedWorldItems: Array.isArray(raw.unlockedWorldItems) ? raw.unlockedWorldItems : fallback.unlockedWorldItems,
     placedWorldItems: Array.isArray(raw.placedWorldItems) ? raw.placedWorldItems : fallback.placedWorldItems,
     unlockedScenes: Array.isArray(raw.unlockedScenes) ? raw.unlockedScenes : fallback.unlockedScenes,
@@ -365,7 +373,7 @@ function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): U
         ? raw.category
         : 'bug',
     message: String(raw.message),
-    appVersion: raw.appVersion || '3.0.0',
+    appVersion: raw.appVersion || '3.1.0',
     platform: raw.platform || 'Web',
     viewport: raw.viewport || '',
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
@@ -597,6 +605,14 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     unlockedThemes: Array.from(new Set([...(local.unlockedThemes || []), ...(remote.unlockedThemes || [])])),
     unlockedAvatars: Array.from(new Set([...(local.unlockedAvatars || []), ...(remote.unlockedAvatars || [])])),
     unlockedFrames: Array.from(new Set([...(local.unlockedFrames || []), ...(remote.unlockedFrames || [])])),
+    voiceProfile: newer.voiceProfile || local.voiceProfile || fallback.voiceProfile,
+    unlockedSmileys: Array.from(new Set([...(local.unlockedSmileys || []), ...(remote.unlockedSmileys || [])])),
+    activeSmileyId: newer.activeSmileyId ?? local.activeSmileyId ?? '',
+    placedSmileys: Array.isArray(newer.placedSmileys)
+      ? newer.placedSmileys
+      : Array.isArray(local.placedSmileys)
+        ? local.placedSmileys
+        : [],
     unlockedWorldItems: Array.from(
       new Set([...(local.unlockedWorldItems || []), ...(remote.unlockedWorldItems || [])])
     ),

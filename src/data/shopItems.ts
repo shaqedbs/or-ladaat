@@ -83,6 +83,8 @@ export interface PetDef {
   cheersFem: string[];
 }
 
+export type BadgeActionRoute = 'writing' | 'world' | 'smileys' | 'games' | 'hub';
+
 export interface BadgeDef {
   id: string;
   nameMasc: string;
@@ -90,9 +92,41 @@ export interface BadgeDef {
   descMasc: string;
   descFem: string;
   icon: string;
+  /** Restricts badge strictly to children who can actually earn it! */
+  allowedChildren?: ChildId[];
+  /** Direct 1-tap action button shown on locked medals so kids never search for how to earn it! */
+  actionRoute?: BadgeActionRoute;
+  actionLabelMasc?: string;
+  actionLabelFem?: string;
   /** Keep optional display helpers for backward compatibility */
   name: string;
   desc: string;
+}
+
+export type SmileyShapeId =
+  | 'heart'
+  | 'star'
+  | 'flower'
+  | 'cloud'
+  | 'diamond'
+  | 'crown'
+  | 'butterfly'
+  | 'sun'
+  | 'ribbon'
+  | 'sparkle';
+
+export interface ShopSmiley {
+  id: string;
+  name: string;
+  shape: SmileyShapeId;
+  shapeLabelHe: string;
+  faceEmoji: string;
+  bgFrom: string;
+  bgTo: string;
+  borderColor: string;
+  price: number;
+  cheerLine: string;
+  allowedChildren: ChildId[];
 }
 
 export const SHOP_THEMES: ShopTheme[] = [
@@ -1253,38 +1287,388 @@ function makeBadge(
   nameMasc: string,
   nameFem: string,
   descMasc: string,
-  descFem: string
+  descFem: string,
+  extra?: {
+    allowedChildren?: ChildId[];
+    actionRoute?: BadgeActionRoute;
+    actionLabelMasc?: string;
+    actionLabelFem?: string;
+  }
 ): BadgeDef {
-  return { id, icon, nameMasc, nameFem, descMasc, descFem, name: nameMasc, desc: descMasc };
+  return {
+    id,
+    icon,
+    nameMasc,
+    nameFem,
+    descMasc,
+    descFem,
+    name: nameMasc,
+    desc: descMasc,
+    ...extra,
+  };
 }
 
 export const BADGE_DEFS: BadgeDef[] = [
   makeBadge('badge-welcome', '🌱', 'תחילת המסע', 'תחילת המסע', 'הצטרפת לאור לדעת — בהצלחה!', 'הצטרפת לאור לדעת — בהצלחה!'),
-  makeBadge('badge-diag-math', '🧭', 'מצפן החשבון', 'מצפן החשבון', 'השלמת מבחן מיפוי בחשבון וגאומטריה', 'השלמת מבחן מיפוי בחשבון וגאומטריה'),
-  makeBadge('badge-diag-eng', '🌍', 'מצפן האנגלית', 'מצפן האנגלית', 'השלמת מבחן מיפוי באנגלית', 'השלמת מבחן מיפוי באנגלית'),
-  makeBadge('badge-diag-heb', '🅰️', 'מצפן האותיות', 'מצפן האותיות', 'השלמת משחק ההיכרות בקריאה וכתיבה', 'השלמת משחק ההיכרות בקריאה וכתיבה'),
-  makeBadge('badge-heb-writer', '✏️', 'סופר צעיר', 'סופרת צעירה', 'כתבת 5 אותיות או מילים בלוח הכתיבה!', 'כתבת 5 אותיות או מילים בלוח הכתיבה!'),
-  makeBadge('badge-heb-reader', '📖', 'כוכב הקריאה', 'כוכבת הקריאה', '3 כוכבים בנושא קריאה וכתיבה', '3 כוכבים בנושא קריאה וכתיבה'),
+  makeBadge('badge-diag-math', '🧭', 'מצפן החשבון', 'מצפן החשבון', 'השלמת מבחן מיפוי בחשבון', 'השלמת מבחן מיפוי בחשבון', {
+    actionRoute: 'hub',
+    actionLabelMasc: 'לך לחשבון',
+    actionLabelFem: 'לכי לחשבון',
+  }),
+  makeBadge('badge-diag-geo', '📐', 'מצפן הגאומטריה', 'מצפן הגאומטריה', 'השלמת מבחן מיפוי בגאומטריה', 'השלמת מבחן מיפוי בגאומטריה', {
+    allowedChildren: ['eliav', 'hodaya'],
+    actionRoute: 'hub',
+    actionLabelMasc: 'לך לגאומטריה',
+    actionLabelFem: 'לכי לגאומטריה',
+  }),
+  makeBadge('badge-diag-eng', '🌍', 'מצפן האנגלית', 'מצפן האנגלית', 'השלמת מבחן מיפוי באנגלית', 'השלמת מבחן מיפוי באנגלית', {
+    allowedChildren: ['eliav', 'hodaya'],
+    actionRoute: 'hub',
+    actionLabelMasc: 'לך לאנגלית',
+    actionLabelFem: 'לכי לאנגלית',
+  }),
+  // Tehila (Kindergarten) ONLY — with direct 1-tap jump button straight to the Hebrew Letter Writing Board!
+  makeBadge(
+    'badge-diag-heb',
+    '🅰️',
+    'מצפן האותיות',
+    'מַצְפֵּן הָאוֹתִיּוֹת',
+    'השלמת משחק ההיכרות בקריאה וכתיבה',
+    'הַשְׁלָמַת מִשְׂחַק הַהֶכֵּרוּת בְּאוֹתִיּוֹת!',
+    {
+      allowedChildren: ['tehila'],
+      actionRoute: 'hub',
+      actionLabelFem: 'לְמִשְׂחַק הָאוֹתִיּוֹת ←',
+    }
+  ),
+  makeBadge(
+    'badge-heb-writer',
+    '✏️',
+    'סופר צעיר',
+    'סוֹפֶרֶת צְעִירָה',
+    'כתבת 5 אותיות או מילים בלוח הכתיבה!',
+    'כָּתַבְתְּ 5 אוֹתִיּוֹת אוֹ מִלִּים בְּלוּחַ הַכְּתִיבָה שֶׁל תְּהִילָּה!',
+    {
+      allowedChildren: ['tehila'],
+      actionRoute: 'writing',
+      actionLabelFem: '✏️ פִּתְחִי לוּחַ כְּתִיבָה!',
+    }
+  ),
+  makeBadge(
+    'badge-heb-reader',
+    '📖',
+    'כוכב הקריאה',
+    'כּוֹכֶבֶת הַקְּרִיאָה',
+    '3 כוכבים בנושא קריאה וכתיבה',
+    '3 כּוֹכָבִים בִּקְרִיאָה וְאוֹתִיּוֹת!',
+    {
+      allowedChildren: ['tehila'],
+      actionRoute: 'hub',
+      actionLabelFem: '📖 בּוֹאִי נִקְרָא!',
+    }
+  ),
   makeBadge('badge-brave-ask', '💡', 'לא הביישן למד', 'לא הביישן למד', 'אמרת "לא יודע" ולמדת מההסבר!', 'אמרת "לא יודעת" ולמדת מההסבר!'),
   makeBadge('badge-streak-3', '🔥', 'מתמיד 3 ימים', 'מתמידה 3 ימים', 'תרגול 3 ימים ברצף!', 'תרגול 3 ימים ברצף!'),
   makeBadge('badge-streak-7', '🏆', 'שבוע של אור', 'שבוע של אור', 'תרגול 7 ימים ברצף!', 'תרגול 7 ימים ברצף!'),
-  makeBadge('badge-exam-ready', '🎯', 'מוכן למבחן', 'מוכנה למבחן', 'השלמת מבחן בהכנה למבחנים', 'השלמת מבחן בהכנה למבחנים'),
-  makeBadge('badge-math-star', '⭐', 'כוכב החשבון', 'כוכבת החשבון', '3 כוכבים בנושא בחשבון וגאומטריה', '3 כוכבים בנושא בחשבון וגאומטריה'),
-  makeBadge('badge-eng-star', '🌟', 'כוכב האנגלית', 'כוכבת האנגלית', '3 כוכבים בנושא באנגלית', '3 כוכבים בנושא באנגלית'),
-  makeBadge('badge-mul-master', '⚡', 'אלוף לוח הכפל', 'אלופת לוח הכפל', 'פתרון 20 תרגילי כפל בהצלחה', 'פתרון 20 תרגילי כפל בהצלחה'),
-  makeBadge('badge-speaker', '🎙️', 'דובר בביטחון', 'דוברת בביטחון', 'תרגול דיבור והגייה באנגלית', 'תרגול דיבור והגייה באנגלית'),
-  makeBadge('badge-collector', '🎨', 'בונה עולמות', 'בונת עולמות', 'רכישת 3 פריטים בחנות הפרסים', 'רכישת 3 פריטים בחנות הפרסים'),
-  makeBadge('badge-taryag-hero', '🛡️', 'שליח המצוות', 'שליחת המצוות', 'פתיחת גיבור מאויר בנבחרת שליחי המצוות!', 'פתיחת גיבורה מאוירת בנבחרת שליחי המצוות!'),
-  makeBadge('badge-pet-evolve', '🦁', 'חבר נאמן', 'חברה נאמנה', 'פיתוח החבר למסע לשלב הבא בעולם האישי!', 'פיתוח החבר למסע לשלב הבא בעולם האישי!'),
-  makeBadge('badge-daily-riddle', '📜', 'חכם הפרשה', 'חכמת הפרשה', 'פיצוח חידת הערכים והפרשה היומית!', 'פיצוח חידת הערכים והפרשה היומית!'),
+  makeBadge('badge-exam-ready', '🎯', 'מוכן למבחן', 'מוכנה למבחן', 'השלמת מבחן בהכנה למבחנים', 'השלמת מבחן בהכנה למבחנים', {
+    allowedChildren: ['eliav', 'hodaya'],
+  }),
+  makeBadge('badge-math-star', '⭐', 'כוכב החשבון', 'כוכבת החשבון', '3 כוכבים בנושא בחשבון', '3 כוכבים בנושא בחשבון'),
+  makeBadge('badge-geo-star', '🔷', 'כוכב הגאומטריה', 'כוכבת הגאומטריה', '3 כוכבים בנושא בגאומטריה', '3 כוכבים בנושא בגאומטריה', {
+    allowedChildren: ['eliav', 'hodaya'],
+  }),
+  makeBadge('badge-eng-star', '🌟', 'כוכב האנגלית', 'כוכבת האנגלית', '3 כוכבים בנושא באנגלית', '3 כוכבים בנושא באנגלית', {
+    allowedChildren: ['eliav', 'hodaya'],
+  }),
+  makeBadge('badge-mul-master', '⚡', 'אלוף לוח הכפל', 'אלופת לוח הכפל', 'פתרון 20 תרגילי כפל בהצלחה', 'פתרון 20 תרגילי כפל בהצלחה', {
+    allowedChildren: ['eliav', 'hodaya'],
+    actionRoute: 'games',
+    actionLabelMasc: '⚡ פתח לוח כפל',
+    actionLabelFem: '⚡ פתחי לוח כפל',
+  }),
+  makeBadge('badge-speaker', '🎙️', 'דובר בביטחון', 'דוברת בביטחון', 'תרגול דיבור והגייה באנגלית', 'תרגול דיבור והגייה באנגלית', {
+    allowedChildren: ['eliav', 'hodaya'],
+    actionRoute: 'games',
+    actionLabelMasc: '🎙️ לסטודיו הדיבור',
+    actionLabelFem: '🎙️ לסטודיו הדיבור',
+  }),
+  makeBadge(
+    'badge-smiley-collector',
+    '😍',
+    'אספן סמיילים',
+    'אספנית הסמיילים',
+    'איסוף 4 סמיילים ומדבקות בחנות הפרסים',
+    'איסוף 4 סמיילים מעוצבים בחנות הסמיילים והמדבקות!',
+    {
+      allowedChildren: ['hodaya', 'tehila'],
+      actionRoute: 'smileys',
+      actionLabelFem: '😊 פתחי חנות סמיילים!',
+    }
+  ),
+  makeBadge('badge-collector', '🎨', 'בונה עולמות', 'בונת עולמות', 'רכישת 3 פריטים בחנות הפרסים', 'רכישת 3 פריטים בחנות הפרסים', {
+    actionRoute: 'world',
+    actionLabelMasc: '🌍 לעולם והחנות',
+    actionLabelFem: '🌍 לעולם והחנות',
+  }),
+  makeBadge('badge-taryag-hero', '🛡️', 'שליח המצוות', 'שליחת האור', 'פתיחת גיבור מאויר בנבחרת שליחי המצוות!', 'פתיחת גיבורה מאוירת בנבחרת שליחות האור!'),
+  makeBadge('badge-pet-evolve', '🦁', 'חבר נאמן', 'חברה נאמנה', 'פיתוח החבר המלווה לשלב הבא בעולם האישי!', 'פיתוח החבר המלווה לשלב הבא בעולם האישי!'),
+  makeBadge('badge-canvas-champ', '🚀', 'אלוף משחק הבונוס', 'אלופת משחק הבונוס', 'צבירת 200+ נקודות במשחק ה-60 שניות!', 'צבירת 200+ נקודות במשחק ה-60 שניות!', {
+    actionRoute: 'world',
+    actionLabelMasc: '🚀 למשחק ה-60 שנ׳',
+    actionLabelFem: '🦋 למשחק ה-60 שנ׳',
+  }),
+  makeBadge('badge-daily-riddle', '📜', 'חכם חידת היום', 'חכמת חידת היום', 'פיצוח חידת הידע הכללי היומית!', 'פיצוח חידת הידע הכללי היומית!'),
 ];
 
-export function getBadgeForChild(badge: BadgeDef, child: ChildProfile): { name: string; desc: string } {
+export function getBadgesCatalogForChild(childId: ChildId): BadgeDef[] {
+  return BADGE_DEFS.filter((b) => !b.allowedChildren || b.allowedChildren.includes(childId));
+}
+
+export function getBadgeForChild(
+  badge: BadgeDef,
+  child: ChildProfile
+): { name: string; desc: string; actionLabel?: string } {
   const isMale = child.gender === 'male';
   return {
     name: isMale ? badge.nameMasc : badge.nameFem,
     desc: isMale ? badge.descMasc : badge.descFem,
+    actionLabel: isMale ? badge.actionLabelMasc : badge.actionLabelFem,
   };
+}
+
+/**
+ * 16 Girls' Collectible Shaped Smileys & Stickers (Paid with Coins!)
+ * Meaningfully integrated into:
+ *  - Dedicated "😊 סמיילים ומדבקות" shop tab + visual Sticker Album (X/16) with milestone coin bonuses!
+ *  - Active Profile Smiley badge beside Hodaya/Tehila's avatar on Welcome, Hub & World!
+ *  - Pinnable & draggable stickers right on their Personal World stage (tap to bounce + cheer!)
+ *  - Glowing Smiley charm flying with them in the 60-second 3D bonus game!
+ */
+export const SHOP_SMILEYS: ShopSmiley[] = [
+  {
+    id: 'smiley-heart-smile',
+    name: 'לב מחייך מתוק',
+    shape: 'heart',
+    shapeLabelHe: 'צורת לב',
+    faceEmoji: '😊',
+    bgFrom: '#FDA4AF',
+    bgTo: '#F43F5E',
+    borderColor: '#FFF1F2',
+    price: 30,
+    cheerLine: 'איזה חיוך ממיס לבבות! 💖',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-star-wink',
+    name: 'כוכב קורץ זוהר',
+    shape: 'star',
+    shapeLabelHe: 'צורת כוכב',
+    faceEmoji: '😉',
+    bgFrom: '#FDE047',
+    bgTo: '#F59E0B',
+    borderColor: '#FEF9C3',
+    price: 35,
+    cheerLine: 'את כוכבת אמיתית! ⭐',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-flower-happy',
+    name: 'פרח שמח ופורח',
+    shape: 'flower',
+    shapeLabelHe: 'צורת פרח',
+    faceEmoji: '🥰',
+    bgFrom: '#F9A8D4',
+    bgTo: '#DB2777',
+    borderColor: '#FCE7F3',
+    price: 40,
+    cheerLine: 'פורחת ומאירה כמו אביב! 🌸',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-cloud-dream',
+    name: 'ענן חולמני רך',
+    shape: 'cloud',
+    shapeLabelHe: 'צורת ענן',
+    faceEmoji: '😌',
+    bgFrom: '#7DD3FC',
+    bgTo: '#38BDF8',
+    borderColor: '#E0F2FE',
+    price: 45,
+    cheerLine: 'רגועה, חכמה ומתמידה! ☁️',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-sun-joy',
+    name: 'שמש צוחקת',
+    shape: 'sun',
+    shapeLabelHe: 'צורת שמש',
+    faceEmoji: '😄',
+    bgFrom: '#FCD34D',
+    bgTo: '#EA580C',
+    borderColor: '#FFFBEB',
+    price: 55,
+    cheerLine: 'האור שלך מאיר את כל היום! ☀️',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-butterfly-giggle',
+    name: 'פרפר חייכן',
+    shape: 'butterfly',
+    shapeLabelHe: 'צורת פרפר',
+    faceEmoji: '🤗',
+    bgFrom: '#C084FC',
+    bgTo: '#EC4899',
+    borderColor: '#FAF5FF',
+    price: 65,
+    cheerLine: 'עפה גבוה עם חיוך ענק! 🦋',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-heart-star-eyes',
+    name: 'לב כוכבים בעיניים',
+    shape: 'heart',
+    shapeLabelHe: 'צורת לב',
+    faceEmoji: '🤩',
+    bgFrom: '#F472B6',
+    bgTo: '#9333EA',
+    borderColor: '#FDF2F8',
+    price: 75,
+    cheerLine: 'וואו! איזו הצלחה מדהימה! 🤩',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-ribbon-clever',
+    name: 'מדליית חכמה',
+    shape: 'ribbon',
+    shapeLabelHe: 'צורת עיטור',
+    faceEmoji: '🤓',
+    bgFrom: '#34D399',
+    bgTo: '#0D9488',
+    borderColor: '#ECFDF5',
+    price: 85,
+    cheerLine: 'מוח מבריק ולב זהב! 🏅',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-flower-kiss',
+    name: 'פרח תות מתוק',
+    shape: 'flower',
+    shapeLabelHe: 'צורת פרח',
+    faceEmoji: '😘',
+    bgFrom: '#FB7185',
+    bgTo: '#E11D48',
+    borderColor: '#FFF1F2',
+    price: 95,
+    cheerLine: 'כל הכבוד על ההשקעה! 🌺',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-sparkle-angel',
+    name: 'ניצוץ מלאכי',
+    shape: 'sparkle',
+    shapeLabelHe: 'צורת ניצוץ',
+    faceEmoji: '😇',
+    bgFrom: '#A5B4FC',
+    bgTo: '#6366F1',
+    borderColor: '#EEF2FF',
+    price: 110,
+    cheerLine: 'מידות טובות וחיוך מבורך! ✨',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-diamond-cool',
+    name: 'יהלום בטוחה בעצמה',
+    shape: 'diamond',
+    shapeLabelHe: 'צורת יהלום',
+    faceEmoji: '😎',
+    bgFrom: '#22D3EE',
+    bgTo: '#2563EB',
+    borderColor: '#ECFEFF',
+    price: 130,
+    cheerLine: 'שום תרגיל לא עוצר אותך! 💎',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-star-party',
+    name: 'כוכב חגיגה',
+    shape: 'star',
+    shapeLabelHe: 'צורת כוכב',
+    faceEmoji: '🥳',
+    bgFrom: '#FBBF24',
+    bgTo: '#DB2777',
+    borderColor: '#FEF3C7',
+    price: 145,
+    cheerLine: 'חוגגים עוד יום של הצלחות! 🥳',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-cloud-rainbow',
+    name: 'ענן לבבות קסום',
+    shape: 'cloud',
+    shapeLabelHe: 'צורת ענן',
+    faceEmoji: '😍',
+    bgFrom: '#F0ABFC',
+    bgTo: '#8B5CF6',
+    borderColor: '#FDF4FF',
+    price: 165,
+    cheerLine: 'איזה כיף לאסוף סמיילים! 🌈',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-butterfly-royal',
+    name: 'פרפר זהב אגדי',
+    shape: 'butterfly',
+    shapeLabelHe: 'צורת פרפר',
+    faceEmoji: '🌟',
+    bgFrom: '#FDE047',
+    bgTo: '#D97706',
+    borderColor: '#FEFCE8',
+    price: 190,
+    cheerLine: 'פרפר נדיר במיוחד לשמורה שלך! 🦋✨',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-diamond-aurora',
+    name: 'יהלום הזוהר הצפוני',
+    shape: 'diamond',
+    shapeLabelHe: 'צורת יהלום',
+    faceEmoji: '💖',
+    bgFrom: '#6EE7B7',
+    bgTo: '#7C3AED',
+    borderColor: '#F0FDFA',
+    price: 215,
+    cheerLine: 'אבן חן נדירה של מתמידה אמיתית! 💠',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+  {
+    id: 'smiley-crown-queen',
+    name: 'כתר מלכת החיוכים (אגדי!)',
+    shape: 'crown',
+    shapeLabelHe: 'צורת כתר',
+    faceEmoji: '👑',
+    bgFrom: '#FDE047',
+    bgTo: '#EA580C',
+    borderColor: '#FFFBEB',
+    price: 240,
+    cheerLine: 'מלכת הסמיילים וההתמדה של אור לדעת! 👑✨',
+    allowedChildren: ['hodaya', 'tehila'],
+  },
+];
+
+export const SMILEY_ALBUM_MILESTONES = [
+  { count: 4, bonusCoins: 25, label: 'אספנית מתחילה (+25 🪙 + מדליה!)' },
+  { count: 8, bonusCoins: 45, label: 'אספנית חצי אלבום (+45 🪙!)' },
+  { count: 12, bonusCoins: 75, label: 'כוכבת הסמיילים (+75 🪙!)' },
+  { count: 16, bonusCoins: 120, label: '👑 אלבום מלא! (+120 🪙!)' },
+] as const;
+
+export function getSmileysForChild(childId: ChildId): ShopSmiley[] {
+  return SHOP_SMILEYS.filter((s) => s.allowedChildren.includes(childId));
+}
+
+export function getSmileyById(id?: string): ShopSmiley | null {
+  if (!id) return null;
+  return SHOP_SMILEYS.find((s) => s.id === id) || null;
 }
 
 export function getItemSpeechForChild(item: WorldItem, child: ChildProfile): string {
@@ -1319,7 +1703,7 @@ export const GAME_UPGRADES_CATALOG: GameUpgradeDef[] = [
     key: 'shield',
     icon: '🛡️',
     name: 'מגן אור',
-    desc: 'חוסם אסטרואידים או ענני סערה בלי לאבד ניקוד או רצף! (לתהילה: מעניק תוספת זמן)',
+    desc: 'חוסם אסטרואידים או ענני סערה בלי לאבד ניקוד או רצף! (לתהילה: מוסיף בועות זהב נדירות!)',
     levelLabels: ['+1 מגן אור', '+2 מגני אור', '+3 מגני אור (בלתי מנוצח!)'],
     costs: [60, 140, 250],
   },
@@ -1327,7 +1711,7 @@ export const GAME_UPGRADES_CATALOG: GameUpgradeDef[] = [
     key: 'speed',
     icon: '⚡',
     name: 'מהירות טורבו',
-    desc: 'מאיץ את התנועה במשחק ה-60 שניות ומאפשר לתפוס כוכבים נדירים בזמן!',
+    desc: 'מאיץ את התנועה במשחק התלת-ממדי ומאפשר לתפוס כוכבים נדירים בזמן!',
     levelLabels: ['+18% זריזות', '+35% זריזות', '+52% זריזות טורבו!'],
     costs: [50, 120, 220],
   },
@@ -1335,7 +1719,7 @@ export const GAME_UPGRADES_CATALOG: GameUpgradeDef[] = [
     key: 'multiplier',
     icon: '✨',
     name: 'מכפיל ניקוד',
-    desc: 'מגדיל את מספר הנקודות שמקבלים על כל כוכב, פרפר ובועה במשחק!',
+    desc: 'מגדיל את מספר הנקודות שמקבלים על כל כוכב, טבעת אור ובועה במשחק!',
     levelLabels: ['×1.25 ניקוד', '×1.50 ניקוד', '×1.85 ניקוד אגדי!'],
     costs: [75, 165, 300],
   },
@@ -1347,30 +1731,30 @@ export interface HeroGamePerk {
   bonusMagnet?: number;
   bonusMult?: number;
   bonusSpeed?: number;
-  bonusTimeSec?: number;
+  bonusLaserRate?: number;
 }
 
 export const HERO_GAME_PERKS: Record<string, HeroGamePerk> = {
-  // Eliav heroes
-  'hero-shabbat': { label: '🛡️ +1 מגן אור במשחק ה-60 שניות', bonusShield: 1 },
-  'hero-detective': { label: '🧲 מגנט כוכבים מובנה (+50px)', bonusMagnet: 50 },
-  'hero-eliav-inventor': { label: '⚡ +20% מהירות טורבו לחללית', bonusSpeed: 0.2 },
-  'hero-navigator': { label: '⏱️ +5 שניות בונוס בכל משחק', bonusTimeSec: 5 },
+  // Eliav heroes (strictly 60s game — heroes power shields, magnet, laser fire-rate & multiplier!)
+  'hero-shabbat': { label: '🛡️ +1 מגן אור תלת-ממדי', bonusShield: 1 },
+  'hero-detective': { label: '🧲 מגנט כוכבים מובנה (+55px)', bonusMagnet: 55 },
+  'hero-eliav-inventor': { label: '⚡ +22% זריזות טורבו לחללית', bonusSpeed: 0.22 },
+  'hero-navigator': { label: '🔫 תותח לייזר מהיר (+35% קצב ירי)', bonusLaserRate: 0.35 },
   'hero-eliav-astro': { label: '✨ ×1.30 מכפיל ניקוד שביטים', bonusMult: 0.3 },
-  'hero-captain': { label: '👑 כוח-על: +1 מגן, +5 שנ׳ ו-×1.35 ניקוד!', bonusShield: 1, bonusTimeSec: 5, bonusMult: 0.35 },
+  'hero-captain': { label: '👑 כוח-על: +1 מגן, לייזר טורבו ו-×1.35 ניקוד!', bonusShield: 1, bonusLaserRate: 0.4, bonusMult: 0.35 },
   // Hodaya heroes
   'hero-chessed': { label: '🛡️ +1 הילת הגנה מענני סערה', bonusShield: 1 },
-  'hero-inventor': { label: '🧲 מגנט פרפרים ופרחים (+50px)', bonusMagnet: 50 },
-  'hero-hodaya-detective': { label: '⚡ +20% זריזות מעוף בשמורה', bonusSpeed: 0.2 },
-  'hero-hodaya-navigator': { label: '⏱️ +5 שניות בונוס בכל משחק', bonusTimeSec: 5 },
+  'hero-inventor': { label: '🧲 מגנט פרפרים וטבעות אור (+55px)', bonusMagnet: 55 },
+  'hero-hodaya-detective': { label: '⚡ +22% זריזות מעוף בעמק', bonusSpeed: 0.22 },
+  'hero-hodaya-navigator': { label: '🌈 +25% סיכוי לטבעות קשת נדירות', bonusMult: 0.25 },
   'hero-hodaya-artist': { label: '✨ ×1.30 מכפיל ניקוד פרחים זוהרים', bonusMult: 0.3 },
-  'hero-hodaya-captain': { label: '👑 כוח-על: +1 הגנה, +5 שנ׳ ו-×1.35 ניקוד!', bonusShield: 1, bonusTimeSec: 5, bonusMult: 0.35 },
+  'hero-hodaya-captain': { label: '👑 כוח-על: +1 הגנה, מגנט ו-×1.35 ניקוד!', bonusShield: 1, bonusMagnet: 45, bonusMult: 0.35 },
   // Tehila heroes
   'hero-tehila-butterfly': { label: '🧲 מושכת בועות קסם קרובות!', bonusMagnet: 65 },
   'hero-tehila-letters': { label: '✨ עוד נקודות על כל כוכב!', bonusMult: 0.25 },
-  'hero-tehila-painter': { label: '⏱️ +6 שניות נוספות במשחק הבועות!', bonusTimeSec: 6 },
+  'hero-tehila-painter': { label: '🌈 בועות קשת מיוחדות +×1.25 ניקוד!', bonusMult: 0.25 },
   'hero-tehila-shabbat': { label: '⚡ תפיסה סופר מהירה!', bonusSpeed: 0.25 },
-  'hero-tehila-rainbow': { label: '👑 נסיכת הגן: +6 שנ׳ ומגנט קשת!', bonusTimeSec: 6, bonusMagnet: 75, bonusMult: 0.3 },
+  'hero-tehila-rainbow': { label: '👑 נסיכת הגן: מגנט קשת ו-×1.35 ניקוד!', bonusMagnet: 75, bonusMult: 0.35 },
 };
 
 export function getHeroGamePerk(avatarId: string): HeroGamePerk | null {

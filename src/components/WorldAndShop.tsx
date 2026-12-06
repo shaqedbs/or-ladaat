@@ -13,35 +13,41 @@ import {
   Shield,
   ShoppingBag,
   Sparkles,
+  Smile,
   Trophy,
   Volume2,
   Wand2,
 } from 'lucide-react';
 import {
-  BADGE_DEFS,
   BASE_STATIONS,
   GAME_UPGRADES_CATALOG,
   getAvatarsForChild,
   getBadgeForChild,
+  getBadgesCatalogForChild,
   getChildAgeTier,
   getHeroGamePerk,
   getItemSpeechForChild,
   getPetCheers,
   getPetStage,
   getScenesForChild,
+  getSmileyById,
+  getSmileysForChild,
   getWorldItemsForChild,
   getWorldRank,
   PET_CATALOG,
   SHOP_FRAMES,
   SHOP_THEMES,
+  SMILEY_ALBUM_MILESTONES,
   WORLD_EFFECTS,
   WORLD_ITEMS,
+  type BadgeActionRoute,
   type GameUpgradeKey,
 } from '../data/shopItems';
 import type { ChildProfile, PetCompanion, ThemeId, WorldEffectId, WorldSceneId } from '../types';
 import { g, todayIso } from '../utils/hebrew';
 import { playSound, speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
+import { SmileyBadge } from './SmileyBadge';
 import { WorldCanvasGame, type CanvasGameStats } from './WorldCanvasGame';
 
 interface WorldAndShopProps {
@@ -50,9 +56,11 @@ interface WorldAndShopProps {
   onUpdateChild: (updater: (c: ChildProfile) => ChildProfile) => void;
   onBack: () => void;
   onSwitchChild: () => void;
+  onOpenWritingStudio?: () => void;
+  onOpenQuickGames?: () => void;
 }
 
-type ShopTab = 'world' | 'heroes' | 'themes' | 'avatars' | 'badges';
+type ShopTab = 'world' | 'heroes' | 'smileys' | 'themes' | 'avatars' | 'badges';
 
 const FEED_COST = 15;
 const DAILY_MINIGAME_BONUS = 20;
@@ -70,22 +78,40 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   onUpdateChild,
   onBack,
   onSwitchChild,
+  onOpenWritingStudio,
+  onOpenQuickGames,
 }) => {
   const tier = getChildAgeTier(child);
   const isSenior = tier === 'senior';
   const isKinder = tier === 'kinder';
+  const isGirl = child.gender === 'female';
 
   const [tab, setTab] = useState<ShopTab>('world');
   const [speechBubble, setSpeechBubble] = useState<{ text: string; x: number; y: number } | null>(null);
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draggingSmileyId, setDraggingSmileyId] = useState<string | null>(null);
   const [petFeedback, setPetFeedback] = useState<string>('');
+  const [smileyNotice, setSmileyNotice] = useState<string>('');
   const [itemFilter, setItemFilter] = useState<'all' | 'heroes' | 'space' | 'nature' | 'israel'>('all');
   const [lockNotice, setLockNotice] = useState<string>('');
   const sceneRef = useRef<HTMLDivElement | null>(null);
   const dragMovedRef = useRef(false);
 
-  // 60-Second Interactive Canvas Game state
+  // Girls' collectible Smileys & Stickers state
+  const childSmileys = useMemo(() => (isGirl ? getSmileysForChild(child.id) : []), [isGirl, child.id]);
+  const unlockedSmileys = useMemo(() => child.unlockedSmileys || [], [child.unlockedSmileys]);
+  const placedSmileys = useMemo(() => child.placedSmileys || [], [child.placedSmileys]);
+  const activeSmileyDef = useMemo(() => getSmileyById(child.activeSmileyId), [child.activeSmileyId]);
+
+  // Per-child filtered Badges catalog (NO unreachable kindergarten badges for Hodaya/Eliav!)
+  const childBadgesCatalog = useMemo(() => getBadgesCatalogForChild(child.id), [child.id]);
+  const earnedChildBadgesCount = useMemo(
+    () => childBadgesCatalog.filter((b) => (child.badges || []).includes(b.id)).length,
+    [childBadgesCatalog, child.badges]
+  );
+
+  // 60-Second Interactive 3D Canvas Game state
   const [gameActive, setGameActive] = useState(false);
   const [gameResult, setGameResult] = useState<{
     score: number;
@@ -97,7 +123,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     bonusCoins: number;
   } | null>(null);
 
-  // STRICT DAILY GOAL GATE: 60-second game unlocks ONLY once the daily exercise goal is reached!
+  // STRICT DAILY GOAL GATE: 60-second 3D game unlocks ONLY once the daily exercise goal is reached!
   const today = todayIso();
   const todayDone = child.todayDateIso === today ? child.todayExercises || 0 : 0;
   const dailyGoal = Math.max(1, child.dailyGoalCount || (isKinder ? 6 : 10));
@@ -155,11 +181,15 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   );
   const petInfo = getPetStage(pet);
   const remainingPetGrowth = petInfo.next ? Math.max(0, petInfo.next.minXp - pet.xp) : 0;
-  const petDashIntervalSec = Math.max(2.2, 5.2 - petInfo.stageIdx * 0.85).toFixed(1);
+  const petDashIntervalSec = Math.max(2.0, 4.8 - petInfo.stageIdx * 0.8).toFixed(1);
 
-  // Rank progression based on real upgrades, heroes, stations, and companion growth
+  // Rank progression based on real upgrades, heroes, stations, smileys, and companion growth
   const progressScore = useMemo(() => {
-    let p = 50 + Math.round((pet.xp || 0) * 0.6) + (child.unlockedWorldItems?.length || 0) * 18;
+    let p =
+      50 +
+      Math.round((pet.xp || 0) * 0.6) +
+      (child.unlockedWorldItems?.length || 0) * 18 +
+      unlockedSmileys.length * 16;
     const heroCount = (child.unlockedAvatars || []).filter((id) => id.startsWith('hero-')).length;
     p += heroCount * 55;
     p += (gameUpgrades.magnet + gameUpgrades.shield + gameUpgrades.speed + gameUpgrades.multiplier) * 45;
@@ -168,19 +198,20 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       if (lvl >= 1) p += st.powerPerLevel[Math.min(2, lvl - 1)];
     }
     return p;
-  }, [pet.xp, child.unlockedWorldItems, child.unlockedAvatars, gameUpgrades, tierStations, baseStations]);
+  }, [pet.xp, child.unlockedWorldItems, unlockedSmileys.length, child.unlockedAvatars, gameUpgrades, tierStations, baseStations]);
 
   const rankInfo = getWorldRank(progressScore, tier);
 
-  // Real Gameplay Stats combining Game Upgrades + Base Stations + Equipped Hero Perk + Companion!
+  // Real Gameplay Stats combining Game Upgrades + Base Stations + Equipped Hero Perk + Companion + Active Smiley!
+  // STRICTLY CAPPED AT 60 SECONDS MAX so the bonus game stays fun & secondary to learning!
   const equippedHeroPerk = useMemo(() => getHeroGamePerk(child.avatarId), [child.avatarId]);
-  const stationTimeLvl = baseStations['hq-shield'] || baseStations['sanct-observatory'] || 0;
+  const stationLaserLvl = baseStations['hq-shield'] || baseStations['hq-launcher'] || 0;
   const stationRareLvl =
     baseStations['hq-radar'] || baseStations['sanct-greenhouse'] || baseStations['kinder-rainbow-arch'] || 0;
   const stationMultLvl =
     (baseStations['hq-vault'] || 0) +
     (baseStations['sanct-studio'] || 0) +
-    (baseStations['hq-launcher'] || 0) +
+    (baseStations['sanct-observatory'] || 0) +
     (baseStations['sanct-harp'] || 0);
 
   const canvasStats: CanvasGameStats = useMemo(() => {
@@ -193,30 +224,36 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     const speedMult = speedBase + (equippedHeroPerk?.bonusSpeed || 0);
     const multBase =
       gameUpgrades.multiplier === 3 ? 1.85 : gameUpgrades.multiplier === 2 ? 1.5 : gameUpgrades.multiplier === 1 ? 1.25 : 1.0;
-    const scoreMult = Number((multBase + (equippedHeroPerk?.bonusMult || 0) + stationMultLvl * 0.05).toFixed(2));
-    const kinderShieldTimeBonus = isKinder ? gameUpgrades.shield * 4 : 0;
-    const durationSec = 60 + stationTimeLvl * 3 + kinderShieldTimeBonus + (equippedHeroPerk?.bonusTimeSec || 0);
-    const goldChance = Math.min(0.65, 0.24 + stationRareLvl * 0.08);
+    const smileyTinyBonus = activeSmileyDef ? 0.05 : 0;
+    const scoreMult = Number(
+      (multBase + (equippedHeroPerk?.bonusMult || 0) + stationMultLvl * 0.05 + smileyTinyBonus).toFixed(2)
+    );
+    const goldChance = Math.min(0.68, 0.25 + stationRareLvl * 0.08 + (isKinder ? gameUpgrades.shield * 0.06 : 0));
+    const laserRateBonus = (equippedHeroPerk?.bonusLaserRate || 0) + stationLaserLvl * 0.12;
 
     return {
       magnetRadius,
       startShields,
       speedMult,
       scoreMult,
-      durationSec,
+      durationSec: 60, // Strictly 1 minute max!
       goldChance,
+      laserRateBonus,
       petEmoji: petInfo.current.emoji,
       petName: pet.name,
       petStageIdx: petInfo.stageIdx,
       heroPerkLabel: equippedHeroPerk?.label,
+      equippedSmileyEmoji: activeSmileyDef?.faceEmoji,
+      equippedSmileyColor: activeSmileyDef?.bgFrom,
     };
   }, [
     gameUpgrades,
     equippedHeroPerk,
     isKinder,
     stationMultLvl,
-    stationTimeLvl,
     stationRareLvl,
+    stationLaserLvl,
+    activeSmileyDef,
     petInfo.current.emoji,
     petInfo.stageIdx,
     pet.name,
@@ -234,14 +271,14 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     }, 600);
   };
 
-  // ---------- 60-SECOND CANVAS GAME LIFECYCLE ----------
+  // ---------- 60-SECOND 3D CANVAS GAME LIFECYCLE ----------
   const handleStartCanvasGame = () => {
     if (!isGameUnlocked) {
       playSound('gentle-try', soundEnabled);
       const msg = g(
         child,
-        `🔒 עוד ${remainingToUnlock} תרגילים להשלמת היעד היומי (${todayDone}/${dailyGoal}) — ומיד נפתח לך משחק ה-60 שניות!`,
-        `🔒 עוד ${remainingToUnlock} תרגילים להשלמת היעד היומי (${todayDone}/${dailyGoal}) — ומיד נפתח לך משחק ה-60 שניות!`
+        `🔒 עוד ${remainingToUnlock} תרגילים להשלמת היעד היומי (${todayDone}/${dailyGoal}) — ומיד נפתח לך משחק ה-3D של 60 שניות!`,
+        `🔒 עוד ${remainingToUnlock} תרגילים להשלמת היעד היומי (${todayDone}/${dailyGoal}) — ומיד נפתח לך משחק ה-3D של 60 שניות!`
       );
       setLockNotice(msg);
       if (isKinder && soundEnabled) {
@@ -256,7 +293,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     setGameActive(true);
     playSound('magic', soundEnabled);
     if (isKinder && soundEnabled) {
-      speakHebrew('משחק בועות הקסם מתחיל! לחצי על הבועות והכוכבים למשך דקה שלמה!');
+      speakHebrew('משחק הבועות התלת ממדי מתחיל! לחצי על הבועות והכוכבים למשך דקה אחת!');
     }
   };
 
@@ -285,10 +322,9 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
       onUpdateChild((c) => {
         const curPet = c.pet || pet;
         const nextGrowth = (curPet.xp || 0) + petGrowth;
-        const badges =
-          nextGrowth >= 40 && !c.badges.includes('badge-pet-evolve')
-            ? [...c.badges, 'badge-pet-evolve']
-            : c.badges;
+        const nextBadges = new Set(c.badges || []);
+        if (nextGrowth >= 40) nextBadges.add('badge-pet-evolve');
+        if (res.score >= 200) nextBadges.add('badge-canvas-champ');
         return {
           ...c,
           coins: c.coins + bonusCoins,
@@ -300,7 +336,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             xp: nextGrowth,
             happiness: Math.min(100, (curPet.happiness || 80) + 12),
           },
-          badges,
+          badges: Array.from(nextBadges),
           updatedAt: Date.now(),
         };
       });
@@ -345,7 +381,7 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     triggerBubble(stationId, `⚡ נבנה ושודרג: ${label} (רמה ${nextLevel})!`, 50, 48, true);
   };
 
-  // ---------- DRAG & TAP WORLD ITEMS ----------
+  // ---------- DRAG & TAP WORLD ITEMS & GIRLS' SMILEY STICKERS ----------
   const handleWorldItemPointerDown = (e: React.PointerEvent, itemId: string) => {
     if (gameActive) return;
     e.stopPropagation();
@@ -354,16 +390,31 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     dragMovedRef.current = false;
   };
 
+  const handleSmileyPointerDown = (e: React.PointerEvent, smileyId: string) => {
+    if (gameActive) return;
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDraggingSmileyId(smileyId);
+    dragMovedRef.current = false;
+  };
+
   const handleWorldPointerMove = (e: React.PointerEvent) => {
-    if (!draggingId || !sceneRef.current || gameActive) return;
+    if ((!draggingId && !draggingSmileyId) || !sceneRef.current || gameActive) return;
     const rect = sceneRef.current.getBoundingClientRect();
     const x = Math.max(8, Math.min(92, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
     const y = Math.max(14, Math.min(86, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
     dragMovedRef.current = true;
-    onUpdateChild((c) => ({
-      ...c,
-      placedWorldItems: (c.placedWorldItems || []).map((p) => (p.itemId === draggingId ? { ...p, x, y } : p)),
-    }));
+    if (draggingId) {
+      onUpdateChild((c) => ({
+        ...c,
+        placedWorldItems: (c.placedWorldItems || []).map((p) => (p.itemId === draggingId ? { ...p, x, y } : p)),
+      }));
+    } else if (draggingSmileyId) {
+      onUpdateChild((c) => ({
+        ...c,
+        placedSmileys: (c.placedSmileys || []).map((p) => (p.smileyId === draggingSmileyId ? { ...p, x, y } : p)),
+      }));
+    }
   };
 
   const handleWorldItemPointerUp = (itemId: string, x: number, y: number) => {
@@ -378,6 +429,111 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     if (def && def.speechLines.length) {
       const line = getItemSpeechForChild(def, child);
       triggerBubble(itemId, `${def.name}: ${line}`, x, y, def.category === 'heroes' || def.category === 'space');
+    }
+  };
+
+  const handleSmileyPointerUp = (smileyId: string, x: number, y: number) => {
+    const moved = dragMovedRef.current;
+    setDraggingSmileyId(null);
+    if (moved) {
+      onUpdateChild((c) => ({ ...c, updatedAt: Date.now() }));
+      playSound('click', soundEnabled);
+      return;
+    }
+    const def = getSmileyById(smileyId);
+    if (def) {
+      triggerBubble(`sm-${smileyId}`, `${def.name}: ${def.cheerLine}`, x, y, true);
+    }
+  };
+
+  const buyOrEquipSmiley = (smileyId: string, price: number) => {
+    const def = getSmileyById(smileyId);
+    if (!def) return;
+    const owned = unlockedSmileys.includes(smileyId);
+    if (owned) {
+      const isAlreadyActive = child.activeSmileyId === smileyId;
+      playSound('pop', soundEnabled);
+      onUpdateChild((c) => ({
+        ...c,
+        activeSmileyId: isAlreadyActive ? '' : smileyId,
+        updatedAt: Date.now(),
+      }));
+      setSmileyNotice(
+        isAlreadyActive
+          ? `הסמיילי "${def.name}" הוסר מהפרופיל (נשאר שמור באלבום שלך!).`
+          : `✨ הסמיילי "${def.name}" פעיל עכשיו ליד השם שלך ובמשחק ה-60 שניות!`
+      );
+      return;
+    }
+
+    if (child.coins < price) return;
+    const nextCount = unlockedSmileys.length + 1;
+    const milestoneHit = SMILEY_ALBUM_MILESTONES.find((m) => m.count === nextCount);
+    const bonusCoins = milestoneHit ? milestoneHit.bonusCoins : 0;
+
+    playSound('celebrate', soundEnabled);
+    onUpdateChild((c) => {
+      const nextUnlocked = Array.from(new Set([...(c.unlockedSmileys || []), smileyId]));
+      const nextPlaced = c.placedSmileys || [];
+      const autoPlace =
+        nextPlaced.length < 6 && !nextPlaced.some((p) => p.smileyId === smileyId)
+          ? [...nextPlaced, { smileyId, x: 18 + ((nextPlaced.length * 14) % 66), y: 22 + ((nextPlaced.length * 11) % 34) }]
+          : nextPlaced;
+      const nextBadges = new Set(c.badges || []);
+      if (nextUnlocked.length >= 4) nextBadges.add('badge-smiley-collector');
+      if (nextUnlocked.length >= 3) nextBadges.add('badge-collector');
+      return {
+        ...c,
+        coins: c.coins - price + bonusCoins,
+        totalCoinsEarned: c.totalCoinsEarned + bonusCoins,
+        unlockedSmileys: nextUnlocked,
+        activeSmileyId: smileyId,
+        placedSmileys: autoPlace,
+        badges: Array.from(nextBadges),
+        updatedAt: Date.now(),
+      };
+    });
+
+    const msg = milestoneHit
+      ? `🎉 וואו! רכשת את "${def.name}" והשגת יעד אלבום: ${milestoneHit.label}`
+      : `💖 איזה כיף! "${def.name}" נוסף לאלבום הסמיילים, לפרופיל ולעולם שלך!`;
+    setSmileyNotice(msg);
+    if (isKinder && soundEnabled) {
+      speakHebrew(`איזה יופי תהילה! קנית את ${def.name}!`);
+    }
+  };
+
+  const toggleStageSmiley = (smileyId: string) => {
+    if (!unlockedSmileys.includes(smileyId)) return;
+    playSound('click', soundEnabled);
+    onUpdateChild((c) => {
+      const cur = c.placedSmileys || [];
+      const exists = cur.some((p) => p.smileyId === smileyId);
+      return {
+        ...c,
+        placedSmileys: exists
+          ? cur.filter((p) => p.smileyId !== smileyId)
+          : [...cur, { smileyId, x: 22 + ((cur.length * 15) % 60), y: 24 + ((cur.length * 12) % 38) }],
+        updatedAt: Date.now(),
+      };
+    });
+  };
+
+  const handleBadgeAction = (route?: BadgeActionRoute) => {
+    if (!route) return;
+    playSound('click', soundEnabled);
+    if (route === 'writing') {
+      if (onOpenWritingStudio) onOpenWritingStudio();
+      else onBack();
+    } else if (route === 'smileys') {
+      setTab('smileys');
+    } else if (route === 'world') {
+      setTab('world');
+    } else if (route === 'games') {
+      if (onOpenQuickGames) onOpenQuickGames();
+      else onBack();
+    } else {
+      onBack();
     }
   };
 
@@ -693,12 +849,17 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
         {/* NAVIGATION TABS */}
         <div className="section-switch-bar wrap">
           <button type="button" className={`seg-btn ${tab === 'world' ? 'active' : ''}`} onClick={() => setTab('world')}>
-            {isSenior ? '🚀 מפקדת הבסיס ומשחק 60 שנ׳' : isKinder ? '🦋 הַגָּן וּמִשְׂחַק הַבּוּעוֹת' : '🌿 השמורה ומשחק 60 שנ׳'}
+            {isSenior ? '🚀 מפקדת הבסיס ומשחק 3D' : isKinder ? '🦋 הַגָּן וּמִשְׂחַק הַבּוּעוֹת 3D' : '🌿 השמורה ומשחק 3D'}
           </button>
           <button type="button" className={`seg-btn ${tab === 'heroes' ? 'active' : ''}`} onClick={() => setTab('heroes')}>
             <Shield size={16} />{' '}
             {isSenior ? 'גיבורי שליחי המצוות' : isKinder ? 'חֲבֵרוֹת הַגָּן' : 'גיבורות שליחות האור'}
           </button>
+          {isGirl && (
+            <button type="button" className={`seg-btn ${tab === 'smileys' ? 'active' : ''}`} onClick={() => setTab('smileys')}>
+              <Smile size={16} /> {isKinder ? `סְמַיְלִים (${unlockedSmileys.length}/${childSmileys.length})` : `סמיילים ומדבקות (${unlockedSmileys.length}/${childSmileys.length})`}
+            </button>
+          )}
           <button type="button" className={`seg-btn ${tab === 'avatars' ? 'active' : ''}`} onClick={() => setTab('avatars')}>
             <Sparkles size={16} /> אווטארים ומסגרות
           </button>
@@ -706,11 +867,11 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             <Palette size={16} /> ערכות צבעים
           </button>
           <button type="button" className={`seg-btn ${tab === 'badges' ? 'active' : ''}`} onClick={() => setTab('badges')}>
-            <Award size={16} /> מדליות ({(child.badges || []).length}/{BADGE_DEFS.length})
+            <Award size={16} /> מדליות ({earnedChildBadgesCount}/{childBadgesCatalog.length})
           </button>
         </div>
 
-        {/* TAB 1: HD WORLD STAGE + 60-SECOND CANVAS GAME (DAILY GOAL GATED) + GAME UPGRADES + COMPANION */}
+        {/* TAB 1: HD WORLD STAGE + 60-SECOND 3D CANVAS GAME (DAILY GOAL GATED) + GAME UPGRADES + COMPANION */}
         {tab === 'world' && (
           <div className="world-layout">
             <section className="world-canvas-card hd-world-card">
@@ -727,7 +888,10 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                   ref={sceneRef}
                   className={`world-scene world-scene-hd tier-${tier}`}
                   onPointerMove={handleWorldPointerMove}
-                  onPointerUp={() => setDraggingId(null)}
+                  onPointerUp={() => {
+                    setDraggingId(null);
+                    setDraggingSmileyId(null);
+                  }}
                   onClick={() => setSpeechBubble(null)}
                   role="region"
                   aria-label={worldHeading}
@@ -853,6 +1017,28 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                       </div>
                     );
                   })}
+
+                  {/* GIRLS' PINNED & DRAGGABLE COLLECTIBLE SMILEY STICKERS ON STAGE! */}
+                  {isGirl &&
+                    placedSmileys.map((ps) => {
+                      const sDef = getSmileyById(ps.smileyId);
+                      if (!sDef) return null;
+                      const isDragging = draggingSmileyId === ps.smileyId;
+                      const isBouncing = bouncingId === `sm-${ps.smileyId}`;
+                      return (
+                        <div
+                          key={`stage-sm-${ps.smileyId}`}
+                          className={`world-placed-item world-placed-smiley ${isDragging ? 'dragging' : ''} ${isBouncing ? 'bouncing' : ''}`}
+                          style={{ left: `${ps.x}%`, top: `${ps.y}%` }}
+                          title={`${sDef.name} — לחצי או גררי!`}
+                          onPointerDown={(e) => handleSmileyPointerDown(e, ps.smileyId)}
+                          onPointerUp={() => handleSmileyPointerUp(ps.smileyId, ps.x, ps.y)}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <SmileyBadge smiley={sDef} size={52} showTitleTooltip={false} />
+                        </div>
+                      );
+                    })}
 
                   {/* COMPANION PET RIGHT ON THE ILLUSTRATED FLOOR */}
                   <button
@@ -1517,12 +1703,129 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
           </section>
         )}
 
-        {/* TAB 5: GENDER-SPECIFIC BADGES */}
+        {/* TAB: GIRLS' COLLECTIBLE SHAPED SMILEYS & STICKERS SHOP + ALBUM (HODAYA & TEHILA) */}
+        {tab === 'smileys' && isGirl && (
+          <div className="games-stack">
+            <section className="card-panel smiley-album-banner">
+              <div className="section-intro-row">
+                <div>
+                  <h2 style={{ margin: 0 }}>
+                    {isKinder
+                      ? '😊 חֲנוּת וְאַלְבּוֹם הַסְּמַיְלִים שֶׁל תְּהִילָּה!'
+                      : `😊 חנות ואלבום הסמיילים המעוצבים של ${child.name}`}
+                  </h2>
+                  <p className="muted-note" style={{ margin: '4px 0 0' }}>
+                    {isKinder
+                      ? 'קְנִי סְמַיְלִים בְּצוּרוֹת שֶׁל לֵב, כּוֹכָב, פֶּרַח וְעָנָן! הֵם מוֹפִיעִים בַּגָּן, לְיַד הַשֵּׁם וּבְמִשְׂחַק הַבּוּעוֹת!'
+                      : 'רכשי במטבעות סמיילים ומדבקות בצורות מיוחדות (לב, כוכב, פרח, פרפר, יהלום וכתר)! הסמיילי הפעיל מופיע ליד השם שלך, מוסיף בונוס +5% במשחק ה-3D, וניתן להדביק אותם ישירות בעולם האישי שלך!'}
+                  </p>
+                </div>
+                {activeSmileyDef ? (
+                  <div className="active-smiley-preview-pill">
+                    <SmileyBadge smiley={activeSmileyDef} size={46} />
+                    <div>
+                      <small>הסמיילי הפעיל שלך</small>
+                      <strong>{activeSmileyDef.name}</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="stat-chip">📖 באלבום: {unlockedSmileys.length} / {childSmileys.length}</span>
+                )}
+              </div>
+
+              {/* Milestone Rewards Progress Track */}
+              <div className="smiley-milestones-row">
+                {SMILEY_ALBUM_MILESTONES.map((ms) => {
+                  const reached = unlockedSmileys.length >= ms.count;
+                  return (
+                    <div key={ms.count} className={`smiley-milestone-chip ${reached ? 'reached' : ''}`}>
+                      <span>{reached ? '✅' : '🎁'}</span>
+                      <div>
+                        <strong>{ms.count} סמיילים</strong>
+                        <small>{ms.label}</small>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {smileyNotice && <div className="info-banner" style={{ marginTop: 10 }}>{smileyNotice}</div>}
+            </section>
+
+            {/* SHOP GRID OF 16 SHAPED SMILEYS */}
+            <section className="card-panel">
+              <h3>💖 קטלוג הסמיילים והמדבקות ({unlockedSmileys.length} מתוך {childSmileys.length} נאספו)</h3>
+              <div className="shop-grid smileys-shop-grid">
+                {childSmileys.map((sm) => {
+                  const owned = unlockedSmileys.includes(sm.id);
+                  const active = child.activeSmileyId === sm.id;
+                  const onStage = placedSmileys.some((p) => p.smileyId === sm.id);
+                  const canAfford = child.coins >= sm.price;
+                  const rarity = rarityForPrice(sm.price);
+                  return (
+                    <div
+                      key={sm.id}
+                      className={`shop-card smiley-shop-card ${rarity.cls} ${active ? 'equipped' : ''} ${!owned ? 'locked-smiley' : ''}`}
+                    >
+                      <span className="smiley-shape-pill">{sm.shapeLabelHe}</span>
+                      <div className="smiley-card-art">
+                        <SmileyBadge smiley={sm} size={74} showTitleTooltip={false} />
+                      </div>
+                      <h4>{sm.name}</h4>
+                      <div className="smiley-card-actions">
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${
+                            active ? 'btn-soft' : owned || canAfford ? 'btn-primary' : 'btn-outline'
+                          }`}
+                          disabled={!owned && !canAfford}
+                          onClick={() => buyOrEquipSmiley(sm.id, sm.price)}
+                        >
+                          {active ? (
+                            <>
+                              <Check size={14} /> פעיל בפרופיל
+                            </>
+                          ) : owned ? (
+                            '✨ שימי ליד השם'
+                          ) : canAfford ? (
+                            `קני · 🪙 ${sm.price}`
+                          ) : (
+                            <>
+                              <Lock size={13} /> 🪙 {sm.price}
+                            </>
+                          )}
+                        </button>
+                        {owned && (
+                          <button
+                            type="button"
+                            className={`btn btn-xs ${onStage ? 'btn-soft' : 'btn-outline'}`}
+                            onClick={() => toggleStageSmiley(sm.id)}
+                          >
+                            {onStage ? '✓ מודבק בעולם' : '📌 הדביקי בעולם'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 5: PER-CHILD FILTERED BADGES WITH DIRECT 1-TAP JUMP BUTTONS */}
         {tab === 'badges' && (
           <section className="card-panel">
-            <h3>ארון המדליות של {child.name} (הישגי התמדה וסקרנות)</h3>
+            <h3>
+              ארון המדליות של {child.name} ({earnedChildBadgesCount} מתוך {childBadgesCatalog.length} הושגו!)
+            </h3>
+            <p className="muted-note" style={{ marginTop: 0 }}>
+              {isKinder
+                ? 'לַחֲצִי עַל הַכַּפְתּוֹר בְּכָל מֶדַלְיָה כְּדֵי לְהַגִּיעַ מִיָּד לַמִּשְׂחָק אוֹ לְלוּחַ הַכְּתִיבָה!'
+                : 'כאן מוצגות רק המדליות המתאימות בדיוק לגיל ולמסלול שלך — כולל כפתור קפיצה ישיר לכל פעילות!'}
+            </p>
             <div className="badges-grid">
-              {BADGE_DEFS.map((b) => {
+              {childBadgesCatalog.map((b) => {
                 const earned = (child.badges || []).includes(b.id);
                 const display = getBadgeForChild(b, child);
                 return (
@@ -1531,6 +1834,15 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                     <h4>{display.name}</h4>
                     <p>{display.desc}</p>
                     <span className="badge-status">{earned ? '✓ הושג!' : 'בדרך...'}</span>
+                    {!earned && b.actionRoute && display.actionLabel && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-xs badge-jump-btn"
+                        onClick={() => handleBadgeAction(b.actionRoute)}
+                      >
+                        {display.actionLabel}
+                      </button>
+                    )}
                   </div>
                 );
               })}
