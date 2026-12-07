@@ -1,16 +1,15 @@
 {
-  "version": "3.2.0",
-  "versionCode": 14,
-  "publishedAt": "2026-12-06T18:30:00Z",
-  "releaseTitle": "אור לדעת v3.2.0 — בדיקת עדכונים והתקנה ישירה מתוך האפליקציה (GitHub ו-Google Drive)!",
+  "version": "3.2.1",
+  "versionCode": 15,
+  "publishedAt": "2026-12-07T08:15:00Z",
+  "releaseTitle": "אור לדעת v3.2.1 — האצת Gemini AI פי 5–10 ותיקון מלא לתרגול החכם בהתאמה אישית!",
   "releaseNotesHe": [
-    "🔄 בדיקת עדכונים אוטומטית וידנית ישירות מתוך האפליקציה (מ-GitHub ומ-Google Drive) — ממסך הפתיחה ומאזור ההורים!",
-    "📲 באנדרואיד: הורדת קובץ ה-APK ישירות בתוך האפליקציה עם מד התקדמות חי ופתיחה מיידית של חלון העדכון (Update)!",
-    "💻 ב-Windows: הורדת קובץ ההתקנה ישירות לתיקיית ההורדות והפעלה אוטומטית של אשף העדכון בעברית!",
-    "🌐 בדפדפן (Web/PWA): כפתור רענון מיידי לגרסה העדכנית + קישורי הורדה מהירים לכל מכשירי המשפחה!"
+    "⚡ האצת חיבור ובדיקת Gemini AI פי 5–10: העדפת מודלי Flash-Lite המהירים (gemini-3.5-flash-lite / 3.1-flash-lite) עם הגבלת זמן חשיבה (MINIMAL/LOW), שמירת המודל המהיר במטמון ו-timeout חכם!",
+    "✨ תיקון מלא לכרטיס התרגול החכם בהתאמה אישית: סינון חלקי חשיבה פנימיים של Gemini 3 שמנעו פיענוח JSON, שליחה במקש Enter/Go בנייד, תצוגת טעינה חיה + כפתור ביטול מיידי וגיבוי חכם!",
+    "🔄 כולל את מרכז העדכונים הישיר מתוך האפליקציה (GitHub ו-Google Drive) וכל שדרוגי v3.2.0!"
   ],
-  "androidApkUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.0/OrLaDaat-Android.apk",
-  "windowsExeUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.0/OrLaDaat-Setup-Windows-x64.exe",
+  "androidApkUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.1/OrLaDaat-Android.apk",
+  "windowsExeUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.1/OrLaDaat-Setup-Windows-x64.exe",
   "releasePageUrl": "https://github.com/shaqedbs/or-ladaat/releases/latest",
   "googleDriveFolderUrl": "https://drive.google.com/drive/folders/1emT6SDD6XheN5uovvMV5V0iVSnYJSFOJ",
   "googleDriveApkUrl": "https://drive.google.com/uc?export=download&id=1OEhy9CulsQBHKkre2QhBwT8PBkbNxdE9",
