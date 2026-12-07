@@ -69,28 +69,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create or update GitHub Release v3.2.0
+      - name: Create or update GitHub Release v3.2.1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s\n' \
-            'גרסה 3.2.0 של **אור לדעת** — מרכז עדכונים והתקנה ישירה מתוך האפליקציה (GitHub ו-Google Drive)!' \
+            'גרסה 3.2.1 של **אור לדעת** — האצת Gemini AI פי 5–10 ותיקון מלא לתרגול החכם בהתאמה אישית!' \
             '' \
-            '- 🔄 **בדיקת עדכונים חכמה מתוך האפליקציה**: בדיקה אוטומטית שקטה בפתיחה + כפתור **עדכונים** במסך הפתיחה ובאזור ההורים (`יעדים והגדרות`) שבודק מיד אם יצאה גרסה חדשה ב-GitHub וב-Google Drive!' \
-            '- 📲 **עדכון בלחיצה אחת ב-Android (APK)**: הורדת קובץ העדכון ישירות בתוך האפליקציה עם מד התקדמות חי (`%` ו-`MB`), טיפול ידידותי בהרשאת התקנה חד-פעמית ופתיחה ישירה של חלון העדכון המובנה (**עדכן / Update**) בלי לאבד אף נתון!' \
-            '- 💻 **עדכון בלחיצה אחת ב-Windows (`.exe`)**: הורדת קובץ ההתקנה ישירות לתיקיית ההורדות עם מד התקדמות חי והפעלה אוטומטית של אשף העדכון בעברית!' \
-            '- 🌐 **רענון מיידי בדפדפן (Web/PWA)** + קישורי הורדה ישירים ל-GitHub ולתיקיית Google Drive עבור כל מכשירי המשפחה!' \
-            '- ✨ **כולל את כל שדרוגי `v3.1.x`**: מודלי Gemini AI 2026 + מפתחות `AQ.`, קול אישי לכל ילד, סמיילים לבנות, מנוע משחק 3D (60 שניות), מדליות מסוננות + קפיצה ללוח הכתיבה, 126+ מילים בדיבור אנגלית ומעבדת טיוטה מתכווננת!' \
-            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`, `versionCode 14`)** — מתעדכן חלק על גבי `v3.1.x` בלחיצת **עדכן (Update)**!' \
+            '- ⚡ **האצת חיבור ובדיקת Gemini AI פי 5–10**: העדפת מודלי Flash-Lite המהירים (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`) עם הגבלת רמת חשיבה (`MINIMAL`/`LOW`), שמירת המודל המהיר במטמון ו-timeout חכם שמונע המתנות ארוכות!' \
+            '- ✨ **תיקון מלא לכרטיס התרגול החכם בהתאמה אישית**: סינון חלקי חשיבה פנימיים של Gemini 3 שמנעו פיענוח JSON, תמיכה בשליחה במקש Enter/Go בכל מקלדת, מד טעינה חי + כפתור **ביטול** מיידי וכפתור גיבוי לתרגול מותאם מהיר!' \
+            '- 🔄 **כולל מרכז העדכונים הישיר מתוך האפליקציה (GitHub ו-Google Drive)** — ב-Android, ב-Windows ובדפדפן!' \
+            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`, `versionCode 15`)** — מתעדכן חלק על גבי `v3.2.0` ישירות מתוך האפליקציה!' \
             > release-notes.md
-          if gh release view v3.2.0 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v3.2.0 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          if gh release view v3.2.1 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v3.2.1 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
           else
-            gh release create v3.2.0 \
+            gh release create v3.2.1 \
               -R "${{ github.repository }}" \
               --target main \
               artifacts/or-ladaat-windows-exe/*.exe \
               artifacts/or-ladaat-android-apk/*.apk \
-              --title "אור לדעת v3.2.0 — בדיקה, הורדה והתקנת עדכונים ישירות מתוך האפליקציה (GitHub ו-Google Drive)!" \
+              --title "אור לדעת v3.2.1 — האצת Gemini AI פי 5–10 ותיקון מלא לתרגול החכם בהתאמה אישית!" \
               --notes-file release-notes.md
           fi

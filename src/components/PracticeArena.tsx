@@ -817,7 +817,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   ? `🎯 מבחן דמה: ${mode.title}`
                   : isReinforcementStep
                     ? '🔄 שאלת חיזוק דומה (לביטחון!)'
-                    : currentTopic?.title || subjectLabel(mode.subject)}
+                    : mode.type === 'exam-practice' && !mode.examId
+                      ? mode.title
+                      : currentTopic?.title || subjectLabel(mode.subject)}
             </span>
             <strong dir="ltr">
               {Math.min(stepIndex + 1, targetTotal)} / {targetTotal}
@@ -855,7 +857,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         <main className="question-card">
           <div className="question-meta-strip">
             <span className="grade-pill">{gradeLabel(question.grade)}</span>
-            {question.isAiGenerated && <span className="ai-pill">✨ מותאם למבחן</span>}
+            {question.isAiGenerated && (
+              <span className="ai-pill">
+                {mode.type === 'exam-practice' && !mode.examId ? '✨ תרגול AI אישי' : '✨ מותאם למבחן'}
+              </span>
+            )}
             {isReinforcementStep && <span className="reinforce-pill">🔄 שאלת חיזוק</span>}
           </div>
 

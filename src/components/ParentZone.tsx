@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   ArrowRight,
@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { getTopicsBySubject } from '../data/curriculum';
 import { createExamPlan, matchTopicsFromSyllabus, parseTeacherVocabList } from '../engine/examPrep';
-import { testGeminiConnection, type GeminiTestResult } from '../engine/gemini';
+import { clearGeminiModelCache, testGeminiConnection, type GeminiTestResult } from '../engine/gemini';
 import type {
   AppState,
   ChildId,
@@ -120,7 +120,18 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [zoomedShot, setZoomedShot] = useState<{ src: string; title: string } | null>(null);
   const [extTtsKeyDraft, setExtTtsKeyDraft] = useState(state.settings.externalTtsApiKey || '');
   const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestElapsedSec, setAiTestElapsedSec] = useState(0);
   const [aiTestResult, setAiTestResult] = useState<GeminiTestResult | null>(null);
+  const aiTestAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!aiTesting) return;
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      setAiTestElapsedSec(Math.max(1, Math.round((Date.now() - started) / 1000)));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [aiTesting]);
 
   useEffect(() => {
     if (!zoomedShot) return;
@@ -2357,13 +2368,14 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   className="btn btn-primary"
                   onClick={() => {
                     const clean = geminiKey.trim();
+                    clearGeminiModelCache();
                     onUpdateState((prev) => ({
                       ...prev,
                       settings: { ...prev.settings, geminiApiKey: clean, updatedAt: Date.now() },
                     }));
                     setCopiedMsg(
                       clean
-                        ? '✅ מפתח ה-AI נשמר! מומלץ ללחוץ עכשיו על "🧪 בדוק חיבור AI" כדי לוודא שהוא תקין ופעיל.'
+                        ? '✅ מפתח ה-AI נשמר! לחצו עכשיו על "🧪 בדוק חיבור Gemini AI עכשיו!" לבדיקה מהירה.'
                         : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).'
                     );
                     setTimeout(() => setCopiedMsg(''), 4000);
@@ -2377,21 +2389,46 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   disabled={aiTesting}
                   onClick={async () => {
                     const keyToTest = geminiKey.trim() || state.settings.geminiApiKey?.trim() || '';
+                    const controller = new AbortController();
+                    aiTestAbortRef.current = controller;
+                    setAiTestElapsedSec(0);
                     setAiTesting(true);
                     setAiTestResult(null);
-                    const res = await testGeminiConnection(keyToTest);
-                    setAiTestResult(res);
-                    setAiTesting(false);
-                    if (res.ok && keyToTest && keyToTest !== state.settings.geminiApiKey) {
-                      onUpdateState((prev) => ({
-                        ...prev,
-                        settings: { ...prev.settings, geminiApiKey: keyToTest, updatedAt: Date.now() },
-                      }));
+                    const res = await testGeminiConnection(keyToTest, controller.signal);
+                    if (aiTestAbortRef.current === controller) {
+                      aiTestAbortRef.current = null;
                     }
+                    if (!controller.signal.aborted) {
+                      setAiTestResult(res);
+                      if (res.ok && keyToTest && keyToTest !== state.settings.geminiApiKey) {
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, geminiApiKey: keyToTest, updatedAt: Date.now() },
+                        }));
+                      }
+                    }
+                    setAiTesting(false);
                   }}
                 >
-                  <Sparkles size={16} /> {aiTesting ? 'בודק חיבור מול Google Gemini...' : '🧪 בדוק חיבור Gemini AI עכשיו!'}
+                  {aiTesting ? <RefreshCw size={16} className="spin" /> : <Sparkles size={16} />}{' '}
+                  {aiTesting
+                    ? `בודק חיבור מול Gemini... (${aiTestElapsedSec || 1} שנ׳)`
+                    : '🧪 בדוק חיבור Gemini AI עכשיו!'}
                 </button>
+                {aiTesting && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      aiTestAbortRef.current?.abort();
+                      aiTestAbortRef.current = null;
+                      setAiTestElapsedSec(0);
+                      setAiTesting(false);
+                    }}
+                  >
+                    <X size={15} /> ביטול
+                  </button>
+                )}
               </div>
 
               {copiedMsg && <div className="info-banner" style={{ marginTop: 10 }}>{copiedMsg}</div>}
@@ -2426,7 +2463,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   <div>
                     <strong>1. תרגול חכם בהתאמה אישית (חדש!)</strong>
                     <p>
-                      בתוך כל מקצוע (חשבון, גאומטריה ואנגלית) מופיע כפתור <strong>&ldquo;✨ תרגול חכם עם AI&rdquo;</strong> — יוצר שאלות חדשות ומקוריות לפי הכיתה, הנקודות לחיזוק, ואפילו נושא שהילד מבקש (למשל: &ldquo;שברים עם כדורגל&rdquo;)!
+                      בתוך כל מקצוע של אליאב והודיה (חשבון, גאומטריה ואנגלית) מופיע כרטיס <strong>&ldquo;✨ תרגול חכם בהתאמה אישית (Gemini AI)&rdquo;</strong> — יוצר תוך שניות 5 שאלות חדשות ומקוריות לפי הכיתה, הנקודות לחיזוק, או נושא שהילד מקליד!
                     </p>
                   </div>
                 </div>

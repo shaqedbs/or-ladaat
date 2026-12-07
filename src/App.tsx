@@ -41,7 +41,7 @@ import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import { configureSpeechSettings, getDefaultVoiceForChild, playSound, stopSpeaking } from './utils/sound';
 import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.2.1';
 
 type Screen =
   | { name: 'welcome' }
@@ -619,7 +619,9 @@ export const App: React.FC = () => {
             : m.type === 'daily-challenge'
               ? 'אתגר היום'
               : m.type === 'exam-practice'
-                ? `תרגול למבחן (${m.title})`
+                ? m.examId
+                  ? `תרגול למבחן (${m.title})`
+                  : `תרגול AI אישי (${m.title})`
                 : `תרגול נושא (${tObj?.title || ''})`;
       return {
         ...base,

@@ -373,7 +373,7 @@ function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): U
         ? raw.category
         : 'bug',
     message: String(raw.message),
-    appVersion: raw.appVersion || '3.2.0',
+    appVersion: raw.appVersion || '3.2.1',
     platform: raw.platform || 'Web',
     viewport: raw.viewport || '',
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),

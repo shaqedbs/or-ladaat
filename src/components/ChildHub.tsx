@@ -22,12 +22,14 @@ import {
   Target,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import { getTopicById, getTopicsBySubject } from '../data/curriculum';
 import { getTodaysRiddle } from '../data/dailyRiddles';
 import { getPetStage } from '../data/shopItems';
 import {
+  buildDailyChallengeQuestions,
   DIAGNOSTIC_VERSION,
   getDefaultJourneyTopics,
   getDiagnosticTotalForSubject,
@@ -139,7 +141,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const [showVoicePicker, setShowVoicePicker] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiElapsedSec, setAiElapsedSec] = useState(0);
   const [aiError, setAiError] = useState('');
+  const aiAbortRef = useRef<AbortController | null>(null);
   const [lessonModal, setLessonModal] = useState<{
     open: boolean;
     topic: CurriculumTopic | null;
@@ -235,30 +239,79 @@ export const ChildHub: React.FC<ChildHubProps> = ({
     }
   };
 
+  // Cancel any in-flight AI call if the child switches subject or leaves screen
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+      aiAbortRef.current = null;
+    };
+  }, [child.id, effectiveSubject]);
+
+  // Live elapsed seconds ticker so the child always sees active progress while Gemini generates
+  useEffect(() => {
+    if (!aiBusy) return;
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      setAiElapsedSec(Math.max(1, Math.round((Date.now() - started) / 1000)));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [aiBusy]);
+
+  const handleCancelAiPractice = () => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiBusy(false);
+    setAiElapsedSec(0);
+    setAiError('');
+  };
+
+  const handleFallbackInstantPractice = () => {
+    playSound('click', soundEnabled);
+    setAiError('');
+    const qs = buildDailyChallengeQuestions(child, effectiveSubject, 5);
+    const label = aiPrompt.trim()
+      ? `תרגול מותאם: ${aiPrompt.trim().slice(0, 26)}`
+      : `תרגול מותאם לרמה ב${subjectLabel(effectiveSubject)}`;
+    onStartAiPractice(effectiveSubject, label, qs);
+  };
+
   const handleGenerateAiPractice = async (quickRequest?: string) => {
     const key = geminiApiKey?.trim() || '';
     if (!key) {
       setAiError('כדי להפעיל יצירת שאלות AI חדשות, ההורים יכולים להדביק מפתח Gemini חינמי באזור ההורים.');
       return;
     }
+    if (aiBusy) return;
+    const reqText = (quickRequest !== undefined ? quickRequest : aiPrompt).trim();
+    if (quickRequest !== undefined) {
+      setAiPrompt(quickRequest);
+    }
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    setAiElapsedSec(0);
     setAiBusy(true);
     setAiError('');
     try {
-      const reqText = (quickRequest !== undefined ? quickRequest : aiPrompt).trim();
       const res = await generateAdaptiveAiQuestions({
         apiKey: key,
         child,
         subject: effectiveSubject,
         customRequest: reqText || undefined,
         count: 5,
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       playSound('celebrate', soundEnabled);
       setAiPrompt('');
       onStartAiPractice(effectiveSubject, res.titleHe, res.questions);
     } catch (err) {
+      if (controller.signal.aborted) return;
       playSound('gentle-try', soundEnabled);
       setAiError(err instanceof Error ? err.message : 'לא הצלחנו ליצור שאלות AI כרגע — נסו שוב.');
     } finally {
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+      }
       setAiBusy(false);
     }
   };
@@ -1251,9 +1304,17 @@ export const ChildHub: React.FC<ChildHubProps> = ({
 
               {geminiApiKey?.trim() && (
                 <>
-                  <div className="ai-prompt-row">
+                  <form
+                    className="ai-prompt-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleGenerateAiPractice();
+                    }}
+                  >
                     <input
                       type="text"
+                      enterKeyHint="go"
+                      autoComplete="off"
                       className="text-input"
                       placeholder={
                         effectiveSubject === 'english'
@@ -1263,23 +1324,66 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                             : 'אופציונלי: למשל ״שברים עם פיצה״, ״אחוזים בחנות״ או ״בעיות מילוליות״...'
                       }
                       value={aiPrompt}
-                      onChange={(e) => setAiPrompt(e.target.value)}
-                      disabled={aiBusy}
+                      onChange={(e) => {
+                        setAiPrompt(e.target.value);
+                        if (aiError) setAiError('');
+                      }}
+                      onFocus={(e) => {
+                        const target = e.currentTarget;
+                        window.setTimeout(() => {
+                          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, 220);
+                      }}
+                      readOnly={aiBusy}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={aiBusy}
-                      onClick={() => void handleGenerateAiPractice()}
-                    >
-                      <Sparkles size={15} />{' '}
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={aiBusy}>
+                      {aiBusy ? <RefreshCw size={15} className="spin" /> : <Sparkles size={15} />}{' '}
                       {aiBusy
-                        ? 'יוצר שאלות מותאמות...'
+                        ? `יוצר שאלות... (${aiElapsedSec || 1} שנ׳)`
                         : aiPrompt.trim()
                           ? '✨ צור לפי הבקשה!'
                           : '✨ צור 5 שאלות מותאמות לרמה שלי!'}
                     </button>
-                  </div>
+                  </form>
+
+                  {aiBusy && (
+                    <div className="ai-loading-banner" role="status" aria-live="polite">
+                      <span className="ai-loading-text">
+                        <RefreshCw size={16} className="spin" />
+                        מכין 5 שאלות מותאמות אישית עם Gemini AI... ({aiElapsedSec || 1} שנ׳)
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-xs"
+                        onClick={handleCancelAiPractice}
+                      >
+                        <X size={14} /> ביטול
+                      </button>
+                    </div>
+                  )}
+
+                  {aiError && (
+                    <div className="ai-error-box" role="alert">
+                      <span>⚠️ {aiError}</span>
+                      <div className="chip-row">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-xs"
+                          onClick={() => void handleGenerateAiPractice()}
+                        >
+                          <RefreshCw size={14} /> נסה שוב עם AI
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-xs"
+                          onClick={handleFallbackInstantPractice}
+                        >
+                          <Zap size={14} /> התחל מיד תרגול מותאם (מנוע מובנה)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="ai-quick-ideas">
                     {(effectiveSubject === 'english'
                       ? ['מילים שימושיות ליום-יום', 'השלמת משפטים בזמנים', 'הבנת הנקרא קצרה ומעניינת']
@@ -1301,7 +1405,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 </>
               )}
 
-              {aiError && <div className="info-banner" style={{ marginTop: 8 }}>{aiError}</div>}
+              {!geminiApiKey?.trim() && aiError && (
+                <div className="ai-error-box" role="alert">
+                  <span>⚠️ {aiError}</span>
+                </div>
+              )}
             </section>
 
             {/* Quick Mode Action Cards: Learn New Material + Exam Prep + Quick Games */}

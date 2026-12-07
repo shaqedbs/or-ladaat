@@ -8202,6 +8202,53 @@ select.text-input {
 .ai-prompt-row .text-input {
   flex: 1 1 240px;
   min-width: 0;
+  min-height: 46px;
+  background: #ffffff;
+  border: 1.5px solid rgba(99, 102, 241, 0.35);
+  touch-action: manipulation;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.ai-prompt-row .text-input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+}
+
+.ai-loading-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  background: #eef2ff;
+  border: 1.5px solid #a5b4fc;
+  color: #312e81;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.ai-loading-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: #fef2f2;
+  border: 1.5px solid #fca5a5;
+  color: #991b1b;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .ai-quick-ideas {
