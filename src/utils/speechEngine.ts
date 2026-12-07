@@ -261,7 +261,7 @@ export function listenEnglishSpeech(
   onResult: (res: SpeechListenResult) => void,
   onError: (msg: string) => void,
   onEnd?: () => void
-): () => void {
+): (abort?: boolean) => void {
   const opts: SpeechListenOptions =
     typeof accentOrOpts === 'string' ? { accent: accentOrOpts } : accentOrOpts || {};
   const accent = opts.accent || 'en-US';
@@ -291,15 +291,36 @@ export function listenEnglishSpeech(
           const h1 = await androidPlugin.addListener('speechRms', (ev) => {
             if (!cancelled && typeof ev.level === 'number') opts.onLevel?.(ev.level);
           });
+          if (cancelled) {
+            try { h1.remove(); } catch { /* ignore */ }
+            return;
+          }
+          handles.push(h1);
           const h2 = await androidPlugin.addListener('speechPartial', (ev) => {
             if (!cancelled && typeof ev.text === 'string') opts.onPartial?.(ev.text);
           });
+          if (cancelled) {
+            try { h2.remove(); } catch { /* ignore */ }
+            cleanupListeners();
+            return;
+          }
+          handles.push(h2);
           const h3 = await androidPlugin.addListener('speechState', (ev) => {
             if (cancelled) return;
             if (ev.status === 'ready') opts.onStatus?.('🎙️ המיקרופון פתוח — אמרו את המשפט באנגלית!');
             else if (ev.status === 'processing') opts.onStatus?.('⏳ מזהה את ההגייה...');
           });
-          handles.push(h1, h2, h3);
+          if (cancelled) {
+            try { h3.remove(); } catch { /* ignore */ }
+            cleanupListeners();
+            return;
+          }
+          handles.push(h3);
+        }
+
+        if (cancelled) {
+          cleanupListeners();
+          return;
         }
 
         opts.onStatus?.('🎙️ מפעיל מיקרופון...');
@@ -560,6 +581,10 @@ export function listenEnglishSpeech(
           lang: accent,
           expectedPhrases,
         });
+        if (canceledByUnmount) {
+          URL.revokeObjectURL(recordedAudioUrl);
+          return;
+        }
         if (sapiRes?.ok && sapiRes.transcript && sapiRes.transcript.trim().length > 0) {
           const text = sapiRes.transcript.trim();
           onResult({
@@ -577,11 +602,24 @@ export function listenEnglishSpeech(
       }
     }
 
+    if (canceledByUnmount) {
+      URL.revokeObjectURL(recordedAudioUrl);
+      return;
+    }
+
     // Step 3B: Universal Neural OpenAI Whisper (works on 100% of Hebrew & English Windows PCs!)
     try {
       const transcriber = await getWhisperPipeline(opts.onStatus);
+      if (canceledByUnmount) {
+        URL.revokeObjectURL(recordedAudioUrl);
+        return;
+      }
       opts.onStatus?.('🧠 מנתח את ההגייה באנגלית...');
       const out = await transcriber(pcm16k);
+      if (canceledByUnmount) {
+        URL.revokeObjectURL(recordedAudioUrl);
+        return;
+      }
       const rawText = (out?.text || '')
         .replace(/\[.*?\]|\(.*?\)/g, '')
         .replace(/\s+/g, ' ')
@@ -599,11 +637,13 @@ export function listenEnglishSpeech(
         onError('קלטנו קול מהמיקרופון אך לא זוהתה מילה ברורה באנגלית — נסו לומר שוב לאט וברור!');
       }
     } catch {
-      onError(
-        'הקלטנו את הקול שלך בהצלחה (אפשר לשמוע למטה!), אך מנוע הזיהוי זקוק לחיבור אינטרנט בהפעלה הראשונה להורדה חד-פעמית.'
-      );
+      if (!canceledByUnmount) {
+        onError(
+          'הקלטנו את הקול שלך בהצלחה (אפשר לשמוע למטה!), אך מנוע הזיהוי זקוק לחיבור אינטרנט בהפעלה הראשונה להורדה חד-פעמית.'
+        );
+      }
     } finally {
-      onEnd?.();
+      if (!canceledByUnmount) onEnd?.();
     }
   };
 
@@ -617,7 +657,7 @@ export function listenEnglishSpeech(
           autoGainControl: true,
         },
       });
-      if (finished) {
+      if (finished || canceledByUnmount) {
         teardownAudio();
         return;
       }
@@ -632,7 +672,7 @@ export function listenEnglishSpeech(
       opts.onStatus?.('🎙️ המיקרופון פעיל — אמרו עכשיו באנגלית! (או לחצו שוב לסיום)');
 
       processor.onaudioprocess = (ev) => {
-        if (finished) return;
+        if (finished || canceledByUnmount) return;
         const input = ev.inputBuffer.getChannelData(0);
         const copy = new Float32Array(input.length);
         copy.set(input);
@@ -667,20 +707,29 @@ export function listenEnglishSpeech(
       }, 6500);
     } catch (err) {
       teardownAudio();
-      const name = err instanceof Error ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        onError('הגישה למיקרופון נחסמה — יש לאשר גישה למיקרופון בהגדרות הפרטיות של Windows.');
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        onError('לא נמצא מיקרופון מחובר במחשב — חברו מיקרופון או אוזניות ונסו שוב.');
-      } else {
-        onError('שגיאה בהפעלת המיקרופון במחשב. בדקו את הגדרות השמע ונסו שוב.');
+      if (!canceledByUnmount) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          onError('הגישה למיקרופון נחסמה — יש לאשר גישה למיקרופון בהגדרות הפרטיות של Windows.');
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          onError('לא נמצא מיקרופון מחובר במחשב — חברו מיקרופון או אוזניות ונסו שוב.');
+        } else {
+          onError('שגיאה בהפעלת המיקרופון במחשב. בדקו את הגדרות השמע ונסו שוב.');
+        }
+        onEnd?.();
       }
-      onEnd?.();
     }
   })();
 
-  // Calling the returned stop() function finalizes & recognizes whatever was spoken so far!
-  return () => {
+  // Calling stop(true) aborts without transcribing (used on unmount / next word);
+  // calling stop() / stop(false) finalizes & recognizes whatever was spoken so far!
+  return (abort = false) => {
+    if (abort) {
+      canceledByUnmount = true;
+      finished = true;
+      teardownAudio();
+      return;
+    }
     if (!finished) {
       if (chunks.length > 0 && peakRms >= 0.01) {
         void processRecordedAudio();

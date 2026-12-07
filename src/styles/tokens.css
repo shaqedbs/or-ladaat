@@ -43,6 +43,10 @@
   --coin-gold: #E69D18;
   --star-gold: #F2B705;
 
+  /* Semantic text aliases used across components */
+  --ink: var(--text-main, #12263A);
+  --text-soft: var(--text-muted, #52657A);
+
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 150ms;

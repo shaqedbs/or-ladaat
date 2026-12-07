@@ -210,25 +210,36 @@ public class OrLaDaatUpdaterPlugin extends Plugin {
                     FileOutputStream out = new FileOutputStream(tmpFile)
                 ) {
                     byte[] buffer = new byte[16384];
+                    byte[] magicBuf = new byte[4];
+                    int magicFilled = 0;
                     long downloaded = 0;
                     long lastEmitMs = 0;
                     boolean checkedMagic = false;
                     int read;
                     while ((read = in.read(buffer)) != -1) {
-                        if (!checkedMagic && read >= 4) {
-                            checkedMagic = true;
-                            boolean isZip = buffer[0] == 0x50 && buffer[1] == 0x4B && buffer[2] == 0x03 && buffer[3] == 0x04;
-                            if (!isZip) {
-                                // Probably a Google Drive HTML confirmation page
-                                out.close();
-                                //noinspection ResultOfMethodCallIgnored
-                                tmpFile.delete();
-                                JSObject ret = new JSObject();
-                                ret.put("ok", false);
-                                ret.put("status", "html_fallback");
-                                ret.put("error", "הקישור החזיר עמוד אינטרנט במקום קובץ APK — נפתח בדפדפן להורדה.");
-                                call.resolve(ret);
-                                return;
+                        if (!checkedMagic && read > 0) {
+                            int need = Math.min(read, 4 - magicFilled);
+                            System.arraycopy(buffer, 0, magicBuf, magicFilled, need);
+                            magicFilled += need;
+                            if (magicFilled == 4) {
+                                checkedMagic = true;
+                                boolean isZip =
+                                    magicBuf[0] == 0x50 &&
+                                    magicBuf[1] == 0x4B &&
+                                    magicBuf[2] == 0x03 &&
+                                    magicBuf[3] == 0x04;
+                                if (!isZip) {
+                                    // Probably a Google Drive HTML confirmation page
+                                    out.close();
+                                    //noinspection ResultOfMethodCallIgnored
+                                    tmpFile.delete();
+                                    JSObject ret = new JSObject();
+                                    ret.put("ok", false);
+                                    ret.put("status", "html_fallback");
+                                    ret.put("error", "הקישור החזיר עמוד אינטרנט במקום קובץ APK — נפתח בדפדפן להורדה.");
+                                    call.resolve(ret);
+                                    return;
+                                }
                             }
                         }
                         out.write(buffer, 0, read);

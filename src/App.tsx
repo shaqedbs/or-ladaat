@@ -16,6 +16,7 @@ import {
   generateQuestionForTopic,
   recordDiagnosticAnswer,
 } from './engine/diagnostic';
+import { buildCustomVocabDrillQuestions } from './engine/examPrep';
 import type {
   AppState,
   ChildId,
@@ -38,15 +39,15 @@ import {
 import { UpdateModal } from './components/UpdateModal';
 import { checkForAppUpdate, type UpdateCheckResult } from './utils/appUpdater';
 import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
-import { configureSpeechSettings, getDefaultVoiceForChild, playSound, stopSpeaking } from './utils/sound';
-import { loadLocalState, saveLocalState, syncWithCloud } from './utils/storage';
+import { configureSpeechSettings, getDefaultVoiceForChild, playSound, speakHebrew, stopSpeaking } from './utils/sound';
+import { loadLocalState, mergeAppStates, saveLocalState, syncWithCloud } from './utils/storage';
 
-const APP_VERSION = '3.2.1';
+const APP_VERSION = '3.2.2';
 
 type Screen =
   | { name: 'welcome' }
   | { name: 'hub' }
-  | { name: 'arena'; mode: ArenaMode; returnTo: 'hub' | 'exam'; activeExamDay?: number }
+  | { name: 'arena'; mode: ArenaMode; returnTo: 'hub' | 'exam'; activeExamDay?: number; sessionNonce?: number }
   | { name: 'exam' }
   | { name: 'games'; initialTab?: 'writing' | 'match' }
   | { name: 'world' }
@@ -114,6 +115,9 @@ export const App: React.FC = () => {
   const activeChildIdRef = useRef(activeChildId);
   const hubSubjectChosenRef = useRef(hubSubjectChosen);
   const syncTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef(false);
+  const pendingResyncRef = useRef(false);
+  const tehilaGreetedSessionRef = useRef(false);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -122,6 +126,9 @@ export const App: React.FC = () => {
   }, [screen]);
   useEffect(() => {
     activeChildIdRef.current = activeChildId;
+    if (activeChildId !== 'tehila') {
+      tehilaGreetedSessionRef.current = false;
+    }
   }, [activeChildId]);
   useEffect(() => {
     hubSubjectChosenRef.current = hubSubjectChosen;
@@ -156,6 +163,7 @@ export const App: React.FC = () => {
   }, [
     activeChildId,
     activeChildVoice,
+    screen.name,
     state.settings.englishSpeechRate,
     state.settings.hebrewSpeechRate,
     state.settings.englishVoiceName,
@@ -164,6 +172,23 @@ export const App: React.FC = () => {
     state.settings.externalTtsProvider,
     state.settings.externalTtsApiKey,
   ]);
+
+  // Greet Tehila ONCE per login session in her configured voice (never cut off or replayed after returning from practice!)
+  useEffect(() => {
+    if (
+      activeChildId !== 'tehila' ||
+      screen.name !== 'hub' ||
+      !state.settings.soundEnabled ||
+      tehilaGreetedSessionRef.current
+    ) {
+      return;
+    }
+    tehilaGreetedSessionRef.current = true;
+    const t = window.setTimeout(() => {
+      speakHebrew('שָׁלוֹם תְּהִילָּה! לַחֲצִי עַל הַכַּפְתּוֹר הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק, אוֹ בַּחֲרִי תְּמוּנָה!', false);
+    }, 320);
+    return () => window.clearTimeout(t);
+  }, [activeChildId, screen.name, state.settings.soundEnabled]);
 
   // Capture PWA install prompt
   useEffect(() => {
@@ -180,7 +205,8 @@ export const App: React.FC = () => {
     saveLocalState(state);
   }, [state]);
 
-  // Cloud sync runner
+  // Cloud sync runner (guarded against concurrent runs & merges against latest local state so edits never get wiped!)
+  const runCloudSyncRef = useRef<() => Promise<void>>(async () => {});
   const runCloudSync = useCallback(async () => {
     const current = stateRef.current;
     if (current.settings.sync.provider === 'none') {
@@ -193,23 +219,44 @@ export const App: React.FC = () => {
       setSyncMessage('מצב אופליין — יסתנכרן אוטומטית בחיבור לאינטרנט');
       return;
     }
+    if (syncInFlightRef.current) {
+      pendingResyncRef.current = true;
+      return;
+    }
+    syncInFlightRef.current = true;
+    pendingResyncRef.current = false;
     setSyncStatus('syncing');
     setSyncMessage('מסנכרן לענן...');
-    const res = await syncWithCloud(current);
-    if (res.ok && res.mergedState) {
-      setState(res.mergedState);
-      setSyncStatus('synced');
-      setSyncMessage(
-        `מסונכרן (${new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })})`
-      );
-    } else if (res.error === 'offline') {
-      setSyncStatus('offline');
-      setSyncMessage('אין חיבור רשת כרגע');
-    } else if (res.error !== 'unconfigured') {
-      setSyncStatus('error');
-      setSyncMessage(res.error || 'שגיאת סנכרון');
+    try {
+      const res = await syncWithCloud(current);
+      if (res.ok && res.mergedState) {
+        const syncedState = res.mergedState;
+        setState((latest) => mergeAppStates(latest, syncedState));
+        setSyncStatus('synced');
+        setSyncMessage(
+          `מסונכרן (${new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })})`
+        );
+      } else if (res.error === 'offline') {
+        setSyncStatus('offline');
+        setSyncMessage('אין חיבור רשת כרגע');
+      } else if (res.error !== 'unconfigured') {
+        setSyncStatus('error');
+        setSyncMessage(res.error || 'שגיאת סנכרון');
+      }
+    } finally {
+      syncInFlightRef.current = false;
+      if (pendingResyncRef.current) {
+        pendingResyncRef.current = false;
+        window.setTimeout(() => {
+          void runCloudSyncRef.current();
+        }, 400);
+      }
     }
   }, []);
+
+  useEffect(() => {
+    runCloudSyncRef.current = runCloudSync;
+  }, [runCloudSync]);
 
   // Sync on startup, reconnect, and visibility return
   useEffect(() => {
@@ -233,6 +280,10 @@ export const App: React.FC = () => {
   // Debounced auto-sync after meaningful edits
   const scheduleSync = useCallback(() => {
     if (stateRef.current.settings.sync.provider === 'none') return;
+    if (syncInFlightRef.current) {
+      pendingResyncRef.current = true;
+      return;
+    }
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(() => {
       runCloudSync();
@@ -693,11 +744,15 @@ export const App: React.FC = () => {
   }
 
   if (screen.name === 'arena') {
+    const activeExamForArena =
+      'examId' in screen.mode && screen.mode.examId ? state.exams[screen.mode.examId] : undefined;
     return (
       <PracticeArena
         key={`${screen.mode.type}_${screen.mode.subject}_${'topicId' in screen.mode ? screen.mode.topicId : ''}_${
           'examId' in screen.mode ? screen.mode.examId : ''
-        }_${'resume' in screen.mode && screen.mode.resume ? screen.mode.resume.savedAt : 'new'}`}
+        }_${'resume' in screen.mode && screen.mode.resume ? screen.mode.resume.savedAt : 'new'}_${
+          screen.sessionNonce ?? 0
+        }`}
         child={activeChild}
         mode={screen.mode}
         soundEnabled={state.settings.soundEnabled}
@@ -709,7 +764,10 @@ export const App: React.FC = () => {
         onSaveProgressAndExit={(saved) => {
           updateActiveChild((c) => ({
             ...c,
-            savedPractice: saved,
+            savedPractice: {
+              ...saved,
+              examDayIndex: screen.activeExamDay ?? saved.examDayIndex,
+            },
             updatedAt: Date.now(),
           }));
           setActiveQuestionSnap(undefined);
@@ -719,12 +777,14 @@ export const App: React.FC = () => {
         onActiveQuestionChange={setActiveQuestionSnap}
         onRetryMissed={(missed) => {
           const seen = new Set<string>();
-          const fresh = missed.map((q) =>
-            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen)
-          );
+          const fresh = missed.map((q) => {
+            if (q.isAiGenerated || q.topicId === 'custom-exam-vocab') return q;
+            return generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen);
+          });
           setScreen({
             name: 'arena',
             returnTo: screen.returnTo,
+            sessionNonce: Date.now(),
             mode: {
               type: 'exam-practice',
               subject: screen.mode.subject,
@@ -734,6 +794,7 @@ export const App: React.FC = () => {
             },
           });
         }}
+        customVocabWords={activeExamForArena?.customVocabWords}
         onExit={() => {
           setActiveQuestionSnap(undefined);
           setScreen(screen.returnTo === 'exam' ? { name: 'exam' } : { name: 'hub' });
@@ -762,20 +823,47 @@ export const App: React.FC = () => {
           updateState((prev) => {
             const next = { ...prev.exams };
             delete next[examId];
-            return { ...prev, exams: next };
+            return {
+              ...prev,
+              exams: next,
+              deletedExamIds: { ...(prev.deletedExamIds || {}), [examId]: Date.now() },
+            };
           })
         }
         onStartExamPractice={(exam, topicIds, dayIndex) => {
           const qs: Question[] = [];
           const seen = new Set<string>();
           const list = topicIds.length ? topicIds : exam.topicIds;
-          for (let i = 0; i < 8; i++) {
-            qs.push(generateQuestionForTopic(list[i % list.length], activeChild.grade, undefined, seen));
+          const customWords = exam.subject === 'english' ? exam.customVocabWords || [] : [];
+          const aiQs = exam.customAiQuestions || [];
+
+          if (customWords.length > 0 && list.length === 0) {
+            qs.push(...buildCustomVocabDrillQuestions(customWords, activeChild.grade, Math.max(8, customWords.length)));
+          } else {
+            const customVocabPool =
+              customWords.length > 0 ? buildCustomVocabDrillQuestions(customWords, activeChild.grade, 4) : [];
+            let vocabCursor = 0;
+            let topicCursor = 0;
+            for (let i = 0; i < 8; i++) {
+              if (customVocabPool.length > 0 && i % 2 === 0 && vocabCursor < customVocabPool.length) {
+                qs.push(customVocabPool[vocabCursor++]);
+              } else if (aiQs.length > 0 && i < aiQs.length && list.length === 0) {
+                qs.push(aiQs[i]);
+              } else if (list.length > 0) {
+                qs.push(
+                  generateQuestionForTopic(list[topicCursor++ % list.length], activeChild.grade, undefined, seen)
+                );
+              }
+            }
+          }
+          if (qs.length === 0) {
+            qs.push(...buildDailyChallengeQuestions(activeChild, exam.subject, 5));
           }
           setScreen({
             name: 'arena',
             returnTo: 'exam',
             activeExamDay: dayIndex,
+            sessionNonce: Date.now(),
             mode: {
               type: 'exam-practice',
               subject: exam.subject,
@@ -785,10 +873,26 @@ export const App: React.FC = () => {
             },
           });
         }}
+        onStartExamVocabDrill={(exam, questions, dayIndex) => {
+          setScreen({
+            name: 'arena',
+            returnTo: 'exam',
+            activeExamDay: dayIndex,
+            sessionNonce: Date.now(),
+            mode: {
+              type: 'exam-practice',
+              subject: exam.subject,
+              examId: exam.id,
+              title: `תרגול מילים — ${exam.title}`,
+              questions,
+            },
+          });
+        }}
         onStartMockExam={(exam, questions) => {
           setScreen({
             name: 'arena',
             returnTo: 'exam',
+            sessionNonce: Date.now(),
             mode: {
               type: 'mock-exam',
               subject: exam.subject,
@@ -800,12 +904,14 @@ export const App: React.FC = () => {
         }}
         onRetryMissed={(exam, missed) => {
           const seen = new Set<string>();
-          const fresh = missed.map((q) =>
-            q.isAiGenerated ? q : generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen)
-          );
+          const fresh = missed.map((q) => {
+            if (q.isAiGenerated || q.topicId === 'custom-exam-vocab') return q;
+            return generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen);
+          });
           setScreen({
             name: 'arena',
             returnTo: 'exam',
+            sessionNonce: Date.now(),
             mode: {
               type: 'exam-practice',
               subject: exam.subject,
@@ -1061,6 +1167,7 @@ export const App: React.FC = () => {
           setScreen({
             name: 'arena',
             returnTo: 'hub',
+            sessionNonce: Date.now(),
             mode: {
               type: 'topic',
               subject: sp.subject,
@@ -1074,6 +1181,7 @@ export const App: React.FC = () => {
           setScreen({
             name: 'arena',
             returnTo: 'hub',
+            sessionNonce: Date.now(),
             mode: {
               type: 'daily-challenge',
               subject: sp.subject,
@@ -1086,6 +1194,8 @@ export const App: React.FC = () => {
           setScreen({
             name: 'arena',
             returnTo: 'exam',
+            activeExamDay: sp.examDayIndex,
+            sessionNonce: Date.now(),
             mode: {
               type: 'mock-exam',
               subject: sp.subject,
@@ -1099,6 +1209,8 @@ export const App: React.FC = () => {
           setScreen({
             name: 'arena',
             returnTo: sp.examId ? 'exam' : 'hub',
+            activeExamDay: sp.examDayIndex,
+            sessionNonce: Date.now(),
             mode: {
               type: 'exam-practice',
               subject: sp.subject,

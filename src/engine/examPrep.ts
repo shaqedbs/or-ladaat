@@ -16,10 +16,12 @@ const TOPIC_SYNONYMS: Record<string, string[]> = {
   'math-add-0': ['חיבור עד 10', 'חיבור לגן', 'תרגילי חיבור פשוטים'],
   'math-sub-0': ['חיסור עד 10', 'חיסור לגן', 'פחות'],
   'math-shapes-0': ['צורות לגן', 'עיגול', 'משולש', 'ריבוע', 'מלבן', 'כוכב'],
-  'math-add-sub-2': ['חיבור וחיסור', 'חיבור עד 100', 'חיסור עד 100', 'חיבור וחיסור עד 1000', 'המרה'],
+  'math-add-sub-2': ['חיבור וחיסור', 'חיבור עד 100', 'חיסור עד 100', 'חיבור וחיסור עד 1000', 'חיבור במאונך', 'חיסור במאונך', 'המרה'],
+  'math-place-value-3': ['מבנה עשרוני עד 10000', 'עיגול לעשרות', 'עיגול למאות', 'אלפים', 'ערך הספרה כיתה ג'],
+  'math-frac-basic-3': ['חצי', 'רבע', 'שליש', 'שבר יחידה', 'שברים כיתה ג'],
   'math-mul-div-3': ['כפל', 'חילוק', 'לוח הכפל', 'כפל וחילוק', 'כפולות', 'מכפלה', 'מנה'],
   'math-place-value-4': ['מבנה עשרוני', 'ערך הספרה', 'ספרת העשרות', 'ספרת המאות', 'ספרת האלפים', 'מיליון', 'מספרים גדולים', 'עיגול מספרים'],
-  'math-vertical-ops-4': ['במאונך', 'כפל במאונך', 'חילוק ארוך', 'חיבור במאונך', 'חיסור במאונך', 'חילוק עם שארית', 'שארית'],
+  'math-vertical-ops-4': ['במאונך', 'כפל במאונך', 'חילוק ארוך', 'חילוק עם שארית', 'שארית'],
   'math-order-ops-4': ['סדר פעולות', 'סדר פעולות חשבון', 'סוגריים', 'כפל לפני חיבור'],
   'math-divisibility-5': ['התחלקות', 'סימני התחלקות', 'ראשוני', 'ראשוניים', 'פריק', 'פריקים', 'גורמים', 'מחלקים', 'מתחלק ב'],
   'math-powers-6': ['חזקות', 'חזקה', 'שורש', 'שורש ריבועי', 'ריבוע של מספר', 'מעריך'],
@@ -30,21 +32,29 @@ const TOPIC_SYNONYMS: Record<string, string[]> = {
   'math-dec-muldiv-6': ['כפל עשרוניים', 'חילוק עשרוניים', 'כפל שברים עשרוניים', 'חילוק שברים עשרוניים', 'הזזת נקודה'],
   'math-percent-6': ['אחוז', 'אחוזים', 'הנחה', 'התייקרות', 'מאה אחוז', 'אחוז משלם'],
   'math-ratio-6': ['יחס', 'יחסים', 'קנה מידה', 'פרופורציה', 'מפה', 'חלוקה לפי יחס'],
-  'geo-shapes-3': ['מצולעים', 'צורות הנדסיות', 'צלעות', 'קדקודים', 'סימטריה', 'מרובעים'],
-  'geo-angles-4': ['זווית', 'זוויות', 'זווית ישרה', 'זווית חדה', 'זווית קהה', 'זווית שטוחה', 'מד זווית', 'מעלות', 'מקבילים', 'מאונכים'],
+  'geo-shapes-3': ['מצולעים', 'צורות הנדסיות', 'צלעות', 'קדקודים', 'סימטריה', 'מרובעים', 'מקבילים', 'מאונכים'],
+  'geo-perimeter-3': ['היקף מצולע', 'היקף משולש', 'היקף ריבוע', 'היקף מלבן', 'מדידת היקף'],
+  'geo-angles-4': ['זווית', 'זוויות', 'זווית ישרה', 'זווית חדה', 'זווית קהה', 'זווית שטוחה', 'מד זווית', 'מעלות'],
   'geo-rect-area-4': ['מלבן', 'ריבוע', 'שטח מלבן', 'היקף מלבן', 'שטח והיקף', 'שטח ריבוע', 'היקף ריבוע'],
   'geo-triangles-5': ['משולש', 'משולשים', 'שטח משולש', 'גובה במשולש', 'משולש שווה שוקיים', 'משולש שווה צלעות', 'משולש ישר זווית', 'סכום זוויות במשולש'],
-  'geo-quads-5': ['מקבילית', 'טרפז', 'מעוין', 'דלתון', 'שטח מקבילית', 'שטח טרפז', 'מרובעים', 'אלכסונים'],
+  'geo-quads-5': ['מקבילית', 'מעוין', 'דלתון', 'שטח מקבילית', 'מרובעים', 'אלכסונים'],
   'geo-units-5': ['יחידות מידה', 'המרת יחידות', 'סנטימטר', 'מטר', 'קילומטר', 'גרם', 'קילוגרם', 'ליטר', 'שעות ודקות'],
   'geo-circle-6': ['מעגל', 'עיגול', 'רדיוס', 'קוטר', 'היקף מעגל', 'שטח עיגול', 'פאי'],
   'geo-solids-6': ['תיבה', 'קובייה', 'גופים', 'נפח', 'נפח תיבה', 'נפח קובייה', 'שטח פנים', 'מנסרה', 'גליל', 'פריסה'],
-  'math-word-4': ['בעיות מילוליות', 'בעיה מילולית', 'בעיות דו שלביות', 'ממוצע'],
+  'geo-angles-parallel-7': ['זוויות קודקודיות', 'זוויות צמודות', 'זוויות מתאימות', 'זוויות מתחלפות', 'ישרים מקבילים'],
+  'geo-polygons-area-7': ['שטח טרפז', 'טרפז', 'שטח מעוין', 'מצולע מורכב', 'שטח צורות מורכבות'],
+  'math-word-4': ['בעיות מילוליות', 'בעיה מילולית', 'בעיות דו שלביות'],
   'math-stats-5': ['ממוצע', 'גרף', 'גרפים', 'דיאגרמת עמודות', 'טבלה', 'נתונים', 'סטטיסטיקה'],
   'math-word-6': ['בעיות תנועה', 'מהירות זמן דרך', 'בעיות אחוזים', 'בעיות יחס', 'בעיות מילוליות'],
-  'math-enrich-7': ['מספרים שליליים', 'מספרים מכוונים', 'משוואות', 'נעלם', 'אלגברה', 'ציר המספרים'],
+  'math-enrich-7': ['העשרה', 'אתגר', 'בעיות אתגר'],
+  'math-integers-7': ['מספרים שליליים', 'מספרים מכוונים', 'מספר נגדי', 'ערך מוחלט', 'ציר המספרים'],
+  'math-algebra-expr-7': ['ביטוי אלגברי', 'ביטויים אלגבריים', 'כינוס איברים', 'הצבה', 'אלגברה'],
+  'math-equations-7': ['משוואות', 'משוואה', 'נעלם', 'פתרון משוואה'],
+  'math-coords-7': ['מערכת צירים', 'קואורדינטות', 'ציר x', 'ציר y', 'רביע'],
 
   // English
   'eng-phonics-3': ['צלילים', 'אותיות באנגלית', 'phonics', 'abc', 'קריאה ראשונה', 'שילובי אותיות', 'sh', 'ch', 'th'],
+  'eng-basics-3': ['ברכות', 'מספרים באנגלית', 'צבעים באנגלית', 'i am', 'this is', 'אנגלית כיתה ג'],
   'eng-vocab-4': ['אוצר מילים', 'מילים', 'vocab', 'vocabulary', 'משפחה', 'אוכל', 'חיות', 'צבעים', 'בית ספר'],
   'eng-vocab-5': ['אוצר מילים', 'מילים', 'vocab', 'vocabulary', 'עונות', 'מזג אוויר', 'טיול', 'שגרה', 'מקומות'],
   'eng-vocab-6': ['אוצר מילים', 'מילים', 'vocab', 'vocabulary', 'band 1', 'band i', 'בנד 1'],
@@ -55,7 +65,9 @@ const TOPIC_SYNONYMS: Record<string, string[]> = {
   'eng-pres-prog-5': ['present progressive', 'present continuous', 'הווה ממושך', 'ing', 'עכשיו'],
   'eng-past-simple-6': ['past simple', 'עבר פשוט', 'did', 'didn\'t', 'v2', 'פעלים יוצאי דופן', 'irregular'],
   'eng-future-comp-6': ['future', 'עתיד', 'will', 'going to', 'השוואת תארים', 'comparative', 'superlative', 'than'],
-  'eng-tenses-7': ['conditional', 'תנאי', 'modals', 'should', 'must', 'past progressive', 'זמנים מעורבים'],
+  'eng-tenses-7': ['זמנים מעורבים', 'mixed tenses'],
+  'eng-past-prog-7': ['past progressive', 'עבר ממושך', 'was were ing', 'while when'],
+  'eng-modals-cond-7': ['conditional', 'first conditional', 'תנאי', 'modals', 'should', 'must', 'have to'],
   'eng-reading-4': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה', 'טקסט'],
   'eng-reading-5': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה', 'טקסט'],
   'eng-reading-6': ['אנסין', 'הבנת הנקרא', 'unseen', 'reading', 'קטע קריאה', 'טקסט'],
@@ -211,7 +223,7 @@ export function parseTeacherVocabList(rawText: string): CustomVocabWord[] {
   const seen = new Set<string>();
 
   const addPair = (enRaw: string, heRaw: string) => {
-    const en = enRaw.replace(/^[\d.\-*•)\s]+/, '').trim();
+    const en = enRaw.replace(/^[\d.\-*•)\s]+/, '').trim().replace(/^[-–—\s]+|[-–—\s]+$/g, '');
     const he = heRaw.trim();
     if (!en || !/[a-zA-Z]/.test(en)) return;
     const key = en.toLowerCase();
@@ -221,8 +233,8 @@ export function parseTeacherVocabList(rawText: string): CustomVocabWord[] {
   };
 
   for (const line of lines) {
-    // Pair with separator (-, –, =, :, |, tab)
-    const sepMatch = line.match(/^(.+?)\s*(?:[-–—=:|]|\t)\s*(.+)$/);
+    // Pair with separator: require whitespace around ASCII hyphen so hyphenated English words like "ice-cream - גלידה" stay intact!
+    const sepMatch = line.match(/^(.+?)(?:\s+[-–—]\s+|\s*[–—=:|]\s*|\t)(.+)$/);
     if (sepMatch) {
       const left = sepMatch[1].trim();
       const right = sepMatch[2].trim();
@@ -273,7 +285,7 @@ export function buildStudySchedule(
   for (let offset = 0; offset <= rawRemaining + 6 && validDates.length < Math.min(8, rawRemaining); offset++) {
     const d = new Date(now.getTime() + offset * 86400000);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (iso > examDateIso && validDates.length > 0) break;
+    if (iso > examDateIso) break;
     if (!getExamDateBlockReason(iso, allowSummer)) {
       validDates.push(iso);
     }
@@ -372,7 +384,7 @@ export function createExamPlan(params: {
   };
 }
 
-/** Generate focused practice questions strictly from the exam's selected topics & teacher word list */
+/** Generate focused non-repeating practice questions strictly from the exam's teacher word list */
 export function buildCustomVocabDrillQuestions(
   words: CustomVocabWord[],
   childGrade: GradeLevel,
@@ -380,8 +392,16 @@ export function buildCustomVocabDrillQuestions(
 ): Question[] {
   if (!words || words.length === 0) return [];
   const questions: Question[] = [];
-  for (let i = 0; i < count; i++) {
-    questions.push(generateCustomVocabQuestion(words, childGrade, ENGLISH_VOCAB_LIST));
+  const seenPrompts = new Set<string>();
+  let tries = 0;
+  while (questions.length < count && tries < count * 5) {
+    tries++;
+    const q = generateCustomVocabQuestion(words, childGrade, ENGLISH_VOCAB_LIST);
+    const key = `${q.promptHe}|${q.stimulus || ''}|${q.correctAnswer}`;
+    if (!seenPrompts.has(key) || tries > count * 2) {
+      seenPrompts.add(key);
+      questions.push(q);
+    }
   }
   return questions;
 }
@@ -452,6 +472,7 @@ export function buildMockExamQuestions(
   }
 
   let i = 0;
+  let topicCursor = 0;
   let guard = 0;
   while (questions.length < count && guard < count * 6) {
     guard++;
@@ -459,7 +480,7 @@ export function buildMockExamQuestions(
       const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
       if (!pushUnique(q) && guard > count * 3) questions.push(q);
     } else if (weightedTopics.length > 0) {
-      const tid = weightedTopics[i % weightedTopics.length];
+      const tid = weightedTopics[topicCursor++ % weightedTopics.length];
       const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen);
       if (!pushUnique(q) && guard > count * 3) questions.push(q);
     } else {

@@ -650,6 +650,7 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
     const mySession = speechSessionId;
 
     const profile = getVoiceProfileDef(speechConfig.voiceProfile);
+    const capturedEnVoiceName = speechConfig.englishVoiceName || '';
     const baseRate = (speechConfig.englishRate || 0.74) * profile.rateMult;
     const rate = slow ? Math.max(0.38, Math.min(0.54, baseRate * 0.62)) : Math.max(0.45, Math.min(1.08, baseRate));
     const blankPauseMs = slow ? 1100 : 850;
@@ -712,12 +713,12 @@ export function speakEnglish(text: string, accent: 'en-US' | 'en-GB' = 'en-US', 
                   lang: accent,
                   rate,
                   pitch: profile.pitchEn,
-                  voiceName: speechConfig.englishVoiceName || '',
+                  voiceName: capturedEnVoiceName,
                   voiceGender: profile.gender,
                   voiceStyle: profile.styleIndex,
                 });
               } else {
-                const picked = pickWebVoiceForProfile('en', accent, speechConfig.englishVoiceName, profile, profile.pitchEn);
+                const picked = pickWebVoiceForProfile('en', accent, capturedEnVoiceName, profile, profile.pitchEn);
                 await speakSingleWebUtterance(step.text || '', accent, rate, picked.effectivePitch, picked.voice, mySession);
               }
             }
@@ -865,7 +866,16 @@ async function playExternalNeuralTts(
 
     if (speechConfig.externalTtsProvider === 'google-cloud') {
       const isHe = lang.toLowerCase().startsWith('he') || lang.toLowerCase().startsWith('iw');
-      const voiceName = isHe ? profile.googleCloudHe : profile.googleCloudEn;
+      const isGb = !isHe && lang.toLowerCase().startsWith('en-gb');
+      const gbVoiceMap: Record<VoiceProfileId, string> = {
+        'female-warm': 'en-GB-Neural2-A',
+        'female-cheerful': 'en-GB-Neural2-C',
+        'female-calm': 'en-GB-Neural2-F',
+        'male-teacher': 'en-GB-Neural2-B',
+        'male-energetic': 'en-GB-Neural2-D',
+        'male-storyteller': 'en-GB-Neural2-B',
+      };
+      const voiceName = isHe ? profile.googleCloudHe : isGb ? gbVoiceMap[profile.id] : profile.googleCloudEn;
       const resp = await fetch(
         `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
         {
@@ -874,7 +884,7 @@ async function playExternalNeuralTts(
           body: JSON.stringify({
             input: { text },
             voice: {
-              languageCode: isHe ? 'he-IL' : lang,
+              languageCode: isHe ? 'he-IL' : isGb ? 'en-GB' : 'en-US',
               name: voiceName,
               ssmlGender: profile.gender === 'male' ? 'MALE' : 'FEMALE',
             },
@@ -897,7 +907,7 @@ async function playExternalNeuralTts(
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: 'tts-1',
+          model: 'gpt-4o-mini-tts',
           voice: profile.openAiVoice,
           input: text,
           speed: Math.max(0.7, Math.min(1.2, rate + 0.14)),
@@ -934,6 +944,29 @@ async function playExternalNeuralTts(
   }
 }
 
+/** Play a local recorded audio URL tracked by stopSpeaking() so StopSpeechButton halts it immediately. */
+export function playTrackedAudioUrl(url: string): boolean {
+  if (typeof window === 'undefined' || !url) return false;
+  try {
+    stopSpeaking();
+    const mySession = speechSessionId;
+    const audio = new Audio(url);
+    audio.volume = 1.0;
+    activeWebFallbackAudio = audio;
+    setSpeakingState(true);
+    const finish = () => {
+      if (activeWebFallbackAudio === audio) activeWebFallbackAudio = null;
+      if (mySession === speechSessionId) setSpeakingState(false);
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.play().catch(finish);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function prepareHebrewForTTS(raw: string): string {
   return prepareAccurateHebrewForTTS(raw);
 }
@@ -947,6 +980,7 @@ export function speakHebrew(text: string, slow = false): boolean {
     stopSpeaking();
     const mySession = speechSessionId;
     const profile = getVoiceProfileDef(speechConfig.voiceProfile);
+    const capturedHeVoiceName = speechConfig.hebrewVoiceName || '';
     const baseRate = (speechConfig.hebrewRate || 0.78) * profile.rateMult;
     const rate = slow ? Math.max(0.45, Math.min(0.62, baseRate * 0.72)) : Math.max(0.5, Math.min(1.15, baseRate));
 
@@ -965,12 +999,12 @@ export function speakHebrew(text: string, slow = false): boolean {
                 lang: 'he-IL',
                 rate,
                 pitch: profile.pitchHe,
-                voiceName: speechConfig.hebrewVoiceName || '',
+                voiceName: capturedHeVoiceName,
                 voiceGender: profile.gender,
                 voiceStyle: profile.styleIndex,
               });
             } else {
-              const picked = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile, profile.pitchHe);
+              const picked = pickWebVoiceForProfile('he', 'he-IL', capturedHeVoiceName, profile, profile.pitchHe);
               await speakSingleWebUtterance(clean, 'he-IL', rate, picked.effectivePitch, picked.voice, mySession);
             }
           }
@@ -989,7 +1023,7 @@ export function speakHebrew(text: string, slow = false): boolean {
           lang: 'he-IL',
           rate,
           pitch: profile.pitchHe,
-          voiceName: speechConfig.hebrewVoiceName || '',
+          voiceName: capturedHeVoiceName,
           voiceGender: profile.gender,
           voiceStyle: profile.styleIndex,
         })
@@ -1001,7 +1035,7 @@ export function speakHebrew(text: string, slow = false): boolean {
     }
 
     // 2. WEB / WINDOWS ELECTRON PATH (gender-matched voice + automatic silent-failure MP3 fallback)
-    const picked = pickWebVoiceForProfile('he', 'he-IL', speechConfig.hebrewVoiceName, profile, profile.pitchHe);
+    const picked = pickWebVoiceForProfile('he', 'he-IL', capturedHeVoiceName, profile, profile.pitchHe);
 
     void speakSingleWebUtterance(clean, 'he-IL', rate, picked.effectivePitch, picked.voice, mySession).finally(() => {
       if (mySession === speechSessionId) setSpeakingState(false);

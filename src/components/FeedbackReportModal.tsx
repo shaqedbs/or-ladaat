@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bug, Camera, CheckCircle2, Send, Trash2, X } from 'lucide-react';
 import type { FeedbackCategory, ScreenReportContext, UserFeedbackReport } from '../types';
 import { registerBackHandler } from '../utils/backNavigation';
@@ -98,16 +98,34 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
   const [category, setCategory] = useState<FeedbackCategory>('bug');
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const closeModal = useCallback(() => {
+    clearCloseTimer();
+    setSent(false);
+    setOpen(false);
+    setScreenshotDataUrl(undefined);
+  }, [clearCloseTimer]);
+
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
   const openWithAutoScreenshot = useCallback(async () => {
     if (capturing) return;
+    clearCloseTimer();
     setSent(false);
     setCapturing(true);
     const shot = await captureViewportScreenshot();
     setScreenshotDataUrl(shot);
     setCapturing(false);
     setOpen(true);
-  }, [capturing]);
+  }, [capturing, clearCloseTimer]);
 
   useEffect(() => {
     const onExternalTrigger = () => {
@@ -119,11 +137,19 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
 
   useEffect(() => {
     if (!open) return;
-    return registerBackHandler(() => {
-      setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKey);
+    const unreg = registerBackHandler(() => {
+      closeModal();
       return true;
     });
-  }, [open]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unreg();
+    };
+  }, [open, closeModal]);
 
   const isMale = context.childId === 'eliav';
   const childLabel = context.childName || 'משתמש';
@@ -159,7 +185,9 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
     onSubmitReport(report);
     setSent(true);
     setMessage('');
-    window.setTimeout(() => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
       setSent(false);
       setOpen(false);
       setScreenshotDataUrl(undefined);
@@ -189,7 +217,7 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
         <div
           className="modal-backdrop report-modal-backdrop"
           data-report-ignore="true"
-          onClick={() => setOpen(false)}
+          onClick={closeModal}
         >
           <div
             className="modal-card report-modal"
@@ -205,7 +233,7 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
                   <h2>דווח על שגיאה או הצעה לשיפור</h2>
                 </div>
               </div>
-              <button type="button" className="icon-pill" onClick={() => setOpen(false)} aria-label="סגור">
+              <button type="button" className="icon-pill" onClick={closeModal} aria-label="סגור">
                 <X size={20} />
               </button>
             </div>
@@ -309,7 +337,7 @@ export const FloatingFeedbackReportControl: React.FC<FeedbackReportModalProps> =
                   <button type="submit" className="btn btn-primary" disabled={!message.trim()}>
                     <Send size={16} /> שלח דיווח להורים
                   </button>
-                  <button type="button" className="btn btn-soft" onClick={() => setOpen(false)}>
+                  <button type="button" className="btn btn-soft" onClick={closeModal}>
                     ביטול
                   </button>
                 </div>

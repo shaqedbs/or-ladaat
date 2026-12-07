@@ -102,7 +102,7 @@ const SCENE_FRAMES: Record<ClipScene, ClipFrame[]> = {
   ],
 };
 
-export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic, soundEnabled }) => {
+export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic }) => {
   const scene = pickSceneForTopic(topic);
   const frames = SCENE_FRAMES[scene];
   const [prevTopicId, setPrevTopicId] = useState(topic.id);
@@ -126,7 +126,6 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic, s
   const current = frames[frameIdx] || frames[0];
 
   const handleNarrate = () => {
-    if (!soundEnabled) return;
     speakHebrew(current.captionHe, false);
   };
 
@@ -251,25 +250,25 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic, s
 
           {scene === 'percent' && (
             <g>
-              {/* 10x10 compact grid */}
-              {Array.from({ length: 50 }).map((_, i) => {
+              {/* True 10x10 = 100 square grid so 25% = exactly 25 squares and 50% = exactly 50 squares! */}
+              {Array.from({ length: 100 }).map((_, i) => {
                 const col = i % 10;
                 const row = Math.floor(i / 10);
-                const lit = frameIdx === 0 ? true : frameIdx === 1 ? i < 13 : i < 25;
+                const lit = frameIdx === 0 ? true : frameIdx === 1 ? i < 25 : i < 50;
                 return (
                   <rect
                     key={i}
-                    x={70 + col * 22}
-                    y={20 + row * 19}
-                    width="18"
-                    height="15"
-                    rx="3"
+                    x={116 + col * 13}
+                    y={10 + row * 11}
+                    width="10.5"
+                    height="8.8"
+                    rx="2"
                     fill={lit ? (frameIdx === 0 ? '#2E8B6E' : frameIdx === 1 ? '#E0921B' : '#1976A5') : '#E4EEF4'}
                   />
                 );
               })}
-              <text x="180" y="136" textAnchor="middle" fill="#145374" fontSize="15" fontWeight="800">
-                {frameIdx === 0 ? '100% = השלם המלא' : frameIdx === 1 ? '25% = רבע מהלוח' : '50% = חצי מהלוח'}
+              <text x="180" y="140" textAnchor="middle" fill="#145374" fontSize="15" fontWeight="800">
+                {frameIdx === 0 ? '100% = השלם המלא (100/100)' : frameIdx === 1 ? '25% = 25 מתוך 100 (רבע!)' : '50% = 50 מתוך 100 (חצי!)'}
               </text>
             </g>
           )}

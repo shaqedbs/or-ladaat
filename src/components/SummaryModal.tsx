@@ -25,11 +25,22 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   };
 
   useEffect(() => {
-    return registerBackHandler(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopSpeaking();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const unreg = registerBackHandler(() => {
       stopSpeaking();
       onClose();
       return true;
     });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unreg();
+    };
   }, [onClose]);
 
   const isMathLike = topic.subject === 'math' || topic.subject === 'geometry';
@@ -97,11 +108,18 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
 
         <div className="modal-actions">
           {onStartPractice && (
-            <button type="button" className="btn btn-primary" onClick={onStartPractice}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                stopSpeaking();
+                onStartPractice();
+              }}
+            >
               מעולה! בואו נתרגל את הנושא ←
             </button>
           )}
-          <button type="button" className="btn btn-soft" onClick={onClose}>
+          <button type="button" className="btn btn-soft" onClick={handleClose}>
             סגור
           </button>
         </div>

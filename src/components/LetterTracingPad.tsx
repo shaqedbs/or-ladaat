@@ -168,7 +168,8 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
 
   const traceText = text.replace(/[\u0591-\u05C7]/g, '');
   const plainLen = traceText.length;
-  const guideFontSize = plainLen <= 1 ? '10.2rem' : plainLen <= 3 ? '7.2rem' : plainLen <= 5 ? '5.2rem' : '4.2rem';
+  const svgFontSize = plainLen <= 1 ? 186 : plainLen <= 3 ? 132 : plainLen <= 5 ? 102 : 84;
+  void soundEnabled;
 
   return (
     <div className="tracing-pad-wrap">
@@ -210,9 +211,30 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
       {/* Guided Notebook Canvas with Animated Finger Gesture Demo */}
       <div className="tracing-stage">
         <div className="tracing-notebook-lines" aria-hidden="true" />
-        <div className="tracing-ghost-text" dir="rtl" style={{ fontSize: guideFontSize }} aria-hidden="true">
-          {traceText}
-        </div>
+        <svg
+          viewBox="0 0 560 270"
+          preserveAspectRatio="none"
+          className="tracing-ghost-text"
+          style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, pointerEvents: 'none' }}
+          aria-hidden="true"
+        >
+          <text
+            x="280"
+            y="141"
+            textAnchor="middle"
+            dominantBaseline="central"
+            direction="rtl"
+            fontFamily='"Rubik", "Heebo", sans-serif'
+            fontWeight="800"
+            fontSize={svgFontSize}
+            fill="rgba(42, 74, 114, 0.14)"
+            stroke="rgba(42, 74, 114, 0.28)"
+            strokeWidth="2"
+            strokeDasharray="6 6"
+          >
+            {traceText}
+          </text>
+        </svg>
         {!hasStartedDrawing && !done && (
           <div className="tracing-finger-guide" aria-hidden="true">
             <span className="finger-glide-icon">✍️👆</span>
@@ -225,6 +247,7 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
           onPointerMove={handleMove}
           onPointerUp={handleUp}
           onPointerLeave={handleUp}
+          onPointerCancel={handleUp}
         />
         <canvas ref={maskCanvasRef} style={{ display: 'none' }} />
       </div>
@@ -246,7 +269,6 @@ export const LetterTracingPad: React.FC<LetterTracingPadProps> = ({
             disabled={coveragePct < 20 && !hasEnoughStroke}
             onClick={() => {
               setDone(true);
-              if (soundEnabled) speakHebrew(`כל הכבוד! כתבת את ${spokenText}!`);
               onComplete();
             }}
           >

@@ -4036,7 +4036,7 @@ p {
   resize: vertical;
   border-radius: 12px;
   border: 1.5px solid var(--border-soft);
-  background: #ffffff;
+  background: var(--surface);
   background-image: repeating-linear-gradient(
     transparent,
     transparent 30px,
@@ -4080,7 +4080,7 @@ p {
   padding: 4px 10px;
   border-radius: 10px;
   border: 1.5px solid var(--border-soft);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text-main);
   font-size: 1.02rem;
   font-weight: 800;
@@ -4102,22 +4102,22 @@ p {
 }
 
 .math-key-btn.op {
-  background: #f0f7fb;
+  background: var(--primary-soft);
   color: var(--primary);
 }
 
 .math-key-btn.action {
   min-width: 46px;
-  background: #fff7ed;
-  color: #c2410c;
-  border-color: #fed7aa;
+  background: var(--learn-bg);
+  color: var(--learn-text);
+  border-color: var(--learn-border);
 }
 
 .math-template-btn {
   padding: 6px 11px;
   border-radius: 10px;
   border: 1.5px solid var(--border-soft);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text-main);
   font-size: 0.84rem;
   font-weight: 800;
@@ -4134,7 +4134,7 @@ p {
 .scratchpad-fullscreen-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 1250;
   background: rgba(15, 23, 42, 0.58);
   backdrop-filter: blur(5px);
   display: flex;
@@ -6957,8 +6957,8 @@ select.text-input {
   position: sticky;
   top: 0;
   z-index: 1200;
-  background: rgba(255, 255, 255, 0.95);
-  box-shadow: 0 2px 10px rgba(15, 39, 60, 0.06);
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(15, 39, 60, 0.08);
 }
 
 .modal-backdrop {
@@ -6966,8 +6966,14 @@ select.text-input {
   z-index: 1050;
 }
 
+.modal-backdrop.report-modal-backdrop,
 .report-modal-backdrop {
   z-index: 1300;
+  padding-top: var(--space-4);
+}
+
+.modal-backdrop.exit-confirm-backdrop {
+  z-index: 1350;
   padding-top: var(--space-4);
 }
 
@@ -8722,7 +8728,7 @@ svg.stamp-svg {
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--surface);
   border: 1px solid var(--border-soft);
   font-size: 0.84rem;
   color: var(--text-main);

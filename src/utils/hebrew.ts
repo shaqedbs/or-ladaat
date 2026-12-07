@@ -14,6 +14,10 @@ export function resolveGenderedHebrew(text: string, genderOrChild: Gender | Chil
   if (!text || !text.includes('/')) return text;
   const isMale = (typeof genderOrChild === 'string' ? genderOrChild : genderOrChild.gender) === 'male';
   return text
+    .replace(/אלוף\s*\/\s*אלופה/g, isMale ? 'אלוף' : 'אלופה')
+    .replace(/חבר\s*\/\s*חברה/g, isMale ? 'חבר' : 'חברה')
+    .replace(/שכן\s*\/\s*שכנה/g, isMale ? 'שכן' : 'שכנה')
+    .replace(/מוֹדֶה\s*\/\s*מוֹדָה/g, isMale ? 'מוֹדֶה' : 'מוֹדָה')
     .replace(/אלוף\/ה/g, isMale ? 'אלוף' : 'אלופה')
     .replace(/אלוף\/ת/g, isMale ? 'אלוף' : 'אלופת')
     .replace(/יודע\/ת/g, isMale ? 'יודע' : 'יודעת')
@@ -25,14 +29,32 @@ export function resolveGenderedHebrew(text: string, genderOrChild: Gender | Chil
     .replace(/דובר\/ת/g, isMale ? 'דובר' : 'דוברת')
     .replace(/שליח\/ת/g, isMale ? 'שליח' : 'שליחת')
     .replace(/חכם\/ת/g, isMale ? 'חכם' : 'חכמת')
+    .replace(/חכם\/ה/g, isMale ? 'חכם' : 'חכמה')
+    .replace(/שמח\/ה/g, isMale ? 'שמח' : 'שמחה')
+    .replace(/בן\/בת/g, isMale ? 'בן' : 'בת')
+    .replace(/זה\/זאת/g, isMale ? 'זה' : 'זאת')
+    .replace(/אתה\/את/g, isMale ? 'אתה' : 'את')
     .replace(/את\/ה/g, isMale ? 'אתה' : 'את')
     .replace(/חבר\/ה/g, isMale ? 'חבר' : 'חברה')
     .replace(/מדהימ\/ה/g, isMale ? 'מדהים' : 'מדהימה')
     .replace(/מתרגל\/ת/g, isMale ? 'מתרגל' : 'מתרגלת')
+    .replace(/תרגל\/י/g, isMale ? 'תרגל' : 'תרגלי')
+    .replace(/בחר\/י/g, isMale ? 'בחר' : 'בחרי')
+    .replace(/חשב\/י/g, isMale ? 'חשב' : 'חשבי')
+    .replace(/תלמיד\/ה/g, isMale ? 'תלמיד' : 'תלמידה')
+    .replace(/מתכונן\/ת/g, isMale ? 'מתכונן' : 'מתכוננת')
     .replace(/בואי\/בוא/g, isMale ? 'בוא' : 'בואי')
     .replace(/בוא\/י/g, isMale ? 'בוא' : 'בואי')
     .replace(/עודכן\/ה/g, isMale ? 'עודכן' : 'עודכנה')
     .replace(/לילד\/ה/g, isMale ? 'לילד' : 'לילדה')
+    .replace(/ילד\/ה/g, isMale ? 'ילד' : 'ילדה')
+    .replace(/מוכן\s*\/\s*מוכנה/g, isMale ? 'מוכן' : 'מוכנה')
+    .replace(/אדריכל\/ית/g, isMale ? 'אדריכל' : 'אדריכלית')
+    .replace(/בלש\/ית/g, isMale ? 'בלש' : 'בלשית')
+    .replace(/מדען\/ית/g, isMale ? 'מדען' : 'מדענית')
+    .replace(/חוקר\/ת/g, isMale ? 'חוקר' : 'חוקרת')
+    .replace(/מפקד\/ת/g, isMale ? 'מפקד' : 'מפקדת')
+    .replace(/אמן\/ית/g, isMale ? 'אמן' : 'אמנית')
     .replace(/שמח\/ים/g, isMale ? 'שמח' : 'שמחה')
     .replace(/מוכן\/ים/g, isMale ? 'מוכן' : 'מוכנה')
     .replace(/עוזר\/ים/g, isMale ? 'עוזר' : 'עוזרת')
@@ -61,8 +83,17 @@ export function gradeLabel(grade: GradeLevel | number): string {
   return map[rounded] || `כיתה ${rounded}`;
 }
 
-export function gradeEstimateDescription(estGrade: number, childGrade: GradeLevel): string {
+export function gradeEstimateDescription(
+  estGrade: number,
+  childGrade: GradeLevel,
+  subject?: Subject
+): string {
   if (childGrade === 0) {
+    if (subject === 'math') {
+      if (estGrade >= 0.85) return 'מוכנה לחיבור, חיסור וחשבון של כיתה א׳!';
+      if (estGrade >= 0.45) return 'גן חובה מתקדמת — השוואת כמויות, חיבור וצורות!';
+      return 'גן חובה — מתחילים בחגיגת מספרים, ספירה וצורות!';
+    }
     if (estGrade >= 0.85) return 'מוכנה לקריאת מילים ומשפטים (כיתה א׳)!';
     if (estGrade >= 0.45) return 'גן חובה מתקדמת — ניקוד וחיבור הברות!';
     return 'גן חובה — מתחילים בחגיגת אותיות וצלילים!';
@@ -111,6 +142,11 @@ export function todayIso(): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Local-timezone day counter (aligned with todayIso() so daily riddles/challenges flip at local midnight, not UTC!) */
+export function getLocalDayNumber(date: Date = new Date()): number {
+  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+}
+
 export function formatHebrewDate(iso: string): string {
   if (!iso) return '';
   const parts = iso.split('-').map(Number);
@@ -149,7 +185,7 @@ export const WISDOM_QUOTES: WisdomQuote[] = [
 ];
 
 export function getDailyQuote(): WisdomQuote {
-  const dayNum = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
+  const dayNum = getLocalDayNumber();
   return WISDOM_QUOTES[dayNum % WISDOM_QUOTES.length];
 }
 

@@ -48,7 +48,13 @@ export const HebrewDateInput: React.FC<HebrewDateInputProps> = ({
     return months.find((m) => m.days.some((d) => d.iso === valueIso)) || months[0];
   }, [months, valueIso]);
 
+  const [prevActiveKey, setPrevActiveKey] = useState<string>(activeMonth?.key || '');
   const [viewingMonthKey, setViewingMonthKey] = useState<string>(activeMonth?.key || '');
+
+  if (activeMonth?.key && activeMonth.key !== prevActiveKey) {
+    setPrevActiveKey(activeMonth.key);
+    setViewingMonthKey(activeMonth.key);
+  }
 
   const displayedMonth = months.find((m) => m.key === viewingMonthKey) || activeMonth || months[0];
   const leadingBlanks = displayedMonth?.days[0]?.weekday ?? 0;

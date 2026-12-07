@@ -293,6 +293,7 @@ export interface ChildProfile {
     modeType: 'topic' | 'exam-practice' | 'mock-exam' | 'daily-challenge';
     topicId?: string;
     examId?: string;
+    examDayIndex?: number;
     title: string;
     isJourney?: boolean;
     questions: Question[];
@@ -427,6 +428,9 @@ export interface AppState {
   profiles: Record<ChildId, ChildProfile>;
   exams: Record<string, ExamPlan>;
   feedbackReports?: UserFeedbackReport[];
+  /** Tombstone timestamps (id -> deletedAt ms) so cloud sync never resurrects deleted items */
+  deletedExamIds?: Record<string, number>;
+  deletedFeedbackIds?: Record<string, number>;
   settings: AppSettings;
 }
 

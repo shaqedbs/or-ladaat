@@ -1,5 +1,5 @@
 import type { ChildProfile, CurriculumTopic, Question } from '../types';
-import { g, resolveGenderedHebrew } from '../utils/hebrew';
+import { g, resolveGenderedHebrew, stripNikud } from '../utils/hebrew';
 
 export interface AlternativeExplanation {
   id: string;
@@ -20,26 +20,37 @@ export function sanitizeHintNoSpoiler(
 ): string {
   const clean = resolveGenderedHebrew(hint || '', child).trim();
   const ans = (correctAnswer || '').trim();
-  if (!clean) {
-    return g(
-      child,
-      'קרא שוב את השאלה לאט, סמן את הנתונים החשובים ובדוק באיזו פעולה צריך להשתמש.',
-      'קראי שוב את השאלה לאט, סמני את הנתונים החשובים ובדקי באיזו פעולה צריך להשתמש.'
-    );
-  }
-  if (!ans || ans.length < 2) return clean;
+  const safeGeneric = g(
+    child,
+    'קרא שוב את השאלה לאט, סמן את הנתונים החשובים ובדוק באיזו פעולה או כלל צריך להשתמש!',
+    'קראי שוב את השאלה לאט, סמני את הנתונים החשובים ובדקי באיזו פעולה או כלל צריך להשתמש!'
+  );
+  if (!clean) return safeGeneric;
+  if (!ans) return clean;
 
-  // Check if hint literally says "= <correctAnswer>" or prints an exact word answer
-  const escaped = ans.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const eqSpoiler = new RegExp(`=\\s*${escaped}(?![\\d.])`, 'i');
-  if (eqSpoiler.test(clean)) {
-    return clean.replace(eqSpoiler, `= ? (${g(child, 'נסה לחשב את השלב הזה!', 'נסי לחשב את השלב הזה!')})`);
+  const cleanNoNikud = stripNikud(clean);
+  const ansNoNikud = stripNikud(ans).trim();
+  if (!ansNoNikud) return clean;
+
+  const escaped = ansNoNikud.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // 1. Direct equation/reveal patterns (even for 1-digit numbers or 2-letter answers like `= 7`, `שווה 10`, `בא 6`, `→ ate`, `: יָד`)
+  const directRevealRe = new RegExp(
+    `(?:=|שווה|בא|הוא|היא|נבחר|שמים|→|:)\\s*["״']?${escaped}(?![\\d.a-zA-Z\\u0590-\\u05FF])`,
+    'i'
+  );
+  if (directRevealRe.test(cleanNoNikud)) {
+    const eqOnly = new RegExp(`=\\s*${escaped}(?![\\d.])`, 'i');
+    if (eqOnly.test(clean)) {
+      return clean.replace(eqOnly, `= ? (${g(child, 'נסה לחשב את השלב הזה!', 'נסי לחשב את השלב הזה!')})`);
+    }
+    return safeGeneric;
   }
 
-  // For multiple-choice word/phrase answers (length >= 4, not a pure short number), mask exact leak
-  if (ans.length >= 4 && !/^\d+$/.test(ans)) {
+  // 2. Quoted or standalone non-numeric answer leaks (length >= 2)
+  if (ansNoNikud.length >= 2 && !/^\d+$/.test(ansNoNikud)) {
     const wordSpoiler = new RegExp(`(^|[\\s"״'(])${escaped}(?=[\\s"״'.,!?)]|$)`, 'i');
-    if (wordSpoiler.test(clean)) {
+    if (wordSpoiler.test(cleanNoNikud)) {
       return g(
         child,
         'חפש רמז ישיר בשאלה או במשפט — נסה לפסול תשובות שברור שאינן מתאימות!',
@@ -57,10 +68,13 @@ export function sanitizeHintNoSpoiler(
 export function getLessonStoryIntro(topic: CurriculumTopic, child: ChildProfile): string {
   const you = g(child, 'תראה', 'תראי');
   const ready = g(child, 'מוכן', 'מוכנה');
+  const architect = g(child, 'אדריכל אמיתי', 'אדריכלית אמיתית');
+  const detective = g(child, 'בלש חכם', 'בלשית חכמה');
+  const detectiveShort = g(child, 'בלש', 'בלשית');
 
   if (topic.subject === 'geometry') {
     const geoMap: Record<string, string> = {
-      'geo-shapes-3': `בכל מקום סביבנו יש צורות: חלונות, תמרורים, אריחי רצפה ועלים! בשיעור הזה ${you} איך לזהות מצולעים, ישרים מקבילים ומאונכים, וצירי סימטריה כמו אדריכל אמיתי.`,
+      'geo-shapes-3': `בכל מקום סביבנו יש צורות: חלונות, תמרורים, אריחי רצפה ועלים! בשיעור הזה ${you} איך לזהות מצולעים, ישרים מקבילים ומאונכים, וצירי סימטריה כמו ${architect}.`,
       'geo-angles-4': `כשפותחים דלת, מסובבים מחוגי שעון או פותחים ספר — נוצרת זווית! בשיעור הזה נלמד לזהות בקלות כל זווית (חדה, ישרה, קהה ושטוחה) ולחשב זוויות חסרות בלי להתבלבל.`,
       'geo-rect-area-4': `איך יודעים כמה שטיח צריך לרצפת הסוכה (שטח) וכמה שרשרת קישוטים צריך סביב הדפנות (היקף)? בשיעור הזה ${you} את ההבדל הפשוט והברור בין היקף לשטח!`,
       'geo-triangles-5': `המשולש הוא הצורה הכי חזקה בעולם — לכן בונים ממנו גשרים וגגות! נגלה יחד את סוד ה-180° שלו ואיך מוצאים שטח משולש בשני צעדים פשוטים.`,
@@ -79,7 +93,7 @@ export function getLessonStoryIntro(topic: CurriculumTopic, child: ChildProfile)
     const enByStrand: Record<string, string> = {
       vocabulary: `מילים חדשות באנגלית הן כמו מפתחות שפותחים סיפורים, שלטים ושיחות בכל העולם! נשמע כל מילה לאט וברור ונזכור אותה בקלות.`,
       grammar: `דקדוק באנגלית הוא כמו חוקי משחק פשוטים: ברגע שמבינים את התבנית הקבועה, כל משפט נהיה קל וטבעי!`,
-      reading: `בקריאת קטע באנגלית לא צריך להבין כל מילה ומילה — מספיק לדעת לחפש מילות מפתח כמו בלש חכם!`,
+      reading: `בקריאת קטע באנגלית לא צריך להבין כל מילה ומילה — מספיק לדעת לחפש מילות מפתח כמו ${detective}!`,
       skills: `כאן מתאמנים על הקשבה, איות והרכבת משפטים באנגלית — בדיוק כמו שמדברים באמת!`,
     };
     return enByStrand[topic.strand] || `נלמד יחד את "${topic.title}" באנגלית בצורה רגועה, ברורה ועם הקראה קולית!`;
@@ -93,7 +107,7 @@ export function getLessonStoryIntro(topic: CurriculumTopic, child: ChildProfile)
   const mathByStrand: Record<string, string> = {
     numbers: `פעולות החשבון הן ארגז הכלים של כל יום — מקניות במכולת ועד חידות מתמטיקה! נפרק כל תרגיל לחלקים קטנים ונוחים, תמיד משמאל לימין.`,
     fractions: `שברים, עשרוניים ואחוזים הם פשוט שלוש דרכים שונות לתאר "חלק משלם" — כמו מגש פיצה, מטבעות שקלים או הנחה בחנות! ברגע שרואים את הקשר, הכול נהיה פשוט.`,
-    reasoning: `בבעיה מילולית או בגרף, המספרים מספרים סיפור אמיתי! נלמד איך לקרוא את הסיפור כמו בלש, לזהות את הנתונים ולפתור שלב אחרי שלב.`,
+    reasoning: `בבעיה מילולית או בגרף, המספרים מספרים סיפור אמיתי! נלמד איך לקרוא את הסיפור כמו ${detectiveShort}, לזהות את הנתונים ולפתור שלב אחרי שלב.`,
   };
   return mathByStrand[topic.strand] || `${g(child, 'בוא נלמד', 'בואי נלמד')} יחד את "${topic.title}" שלב אחר שלב, כמו עם מורה פרטי סבלני!`;
 }
@@ -172,7 +186,7 @@ export function getAlternativeExplanations(
   // --- LAYER 3: Ultra-Simple Golden Secret (2-sentence summary directly from topic) ---
   const goldenRule = topic?.summary?.tip || question.hints?.[0] || 'קוראים לאט, מפרקים לצעדים קטנים ובודקים בסוף!';
   const firstRuleBody = topic?.summary?.rules?.[0]
-    ? `${topic.summary.rules[0].heading}: ${topic.summary.rules[0].body}`
+    ? resolveGenderedHebrew(`${topic.summary.rules[0].heading}: ${topic.summary.rules[0].body}`, child)
     : '';
 
   return [
@@ -187,7 +201,7 @@ export function getAlternativeExplanations(
     {
       id: 'super-simple',
       badge: 'דרך הסבר 3 — הכי פשוט שיש! 💡',
-      title: isMale ? 'סוד המורה ב-2 משפטים קצרים:' : 'סוד המורה ב-2 משפטים קצרים:',
+      title: 'סוד המורה ב-2 משפטים קצרים:',
       body: [
         firstRuleBody,
         `✨ כלל הזהב לזכור: ${resolveGenderedHebrew(goldenRule, child)}`,

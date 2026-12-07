@@ -71,8 +71,8 @@ export const HEBREW_WORD_BANK: HebrewWordEntry[] = [
   { nikud: 'תְּהִילָּה', plain: 'תהילה', emoji: '🌟', vowelGroup: 'ie', tiles: ['תְּ', 'הִי', 'לָּ', 'ה'], spokenHint: 'השם המיוחד והיפה שלך — תְּהִילָּה!' },
   { nikud: 'אִמָּא', plain: 'אמא', emoji: '👩', vowelGroup: 'ie', tiles: ['אִ', 'מָּ', 'א'], spokenHint: 'מתחיל בצליל אִי: אִמָּא!' },
   { nikud: 'אֱלִיאָב', plain: 'אליאב', emoji: '🔭', vowelGroup: 'ie', tiles: ['אֱ', 'לִי', 'אָ', 'ב'], spokenHint: 'שם של אח גדול ואלוף: אֱלִיאָב!' },
-  { nikud: 'הוֹדָיָה', plain: 'הודיה', emoji: '🦋', vowelGroup: 'ou', tiles: ['הוֹ', 'דָ', 'יָ', 'ה'], spokenHint: 'שם של אחות נהדרת: הוֹדָיָה!' },
-  { nikud: 'שַׁבָּת', plain: 'שבת', emoji: '🕯️', vowelGroup: 'a', tiles: ['שַׁ', 'בָּ', 'ת'], spokenHint: 'שַׁבָּת שָׁלוֹם!' },
+  { nikud: 'הוֹדָיָה', plain: 'הודיה', emoji: '🌺', vowelGroup: 'ou', tiles: ['הוֹ', 'דָ', 'יָ', 'ה'], spokenHint: 'שם של אחות נהדרת: הוֹדָיָה!' },
+  { nikud: 'שַׁבָּת', plain: 'שבת', emoji: '🍷', vowelGroup: 'a', tiles: ['שַׁ', 'בָּ', 'ת'], spokenHint: 'שַׁבָּת שָׁלוֹם!' },
   { nikud: 'חַלָּה', plain: 'חלה', emoji: '🍞', vowelGroup: 'a', tiles: ['חַ', 'לָּ', 'ה'], spokenHint: 'אוכלים אותה בסעודת שַׁבָּת: חַלָּה!' },
   { nikud: 'דָּג', plain: 'דג', emoji: '🐟', vowelGroup: 'a', tiles: ['דָּ', 'ג'], spokenHint: 'שוחה במים: דָּג!' },
   { nikud: 'יָד', plain: 'יד', emoji: '✋', vowelGroup: 'a', tiles: ['יָ', 'ד'], spokenHint: 'יש לנו שתיים כאלה: יָד!' },
@@ -98,7 +98,7 @@ export const HEBREW_WORD_BANK: HebrewWordEntry[] = [
   { nikud: 'חָתוּל', plain: 'חתול', emoji: '🐱', vowelGroup: 'a', tiles: ['חָ', 'תוּ', 'ל'], spokenHint: 'אומר מיאו ומגרגר: חָתוּל!' },
   { nikud: 'אַרְיֵה', plain: 'אריה', emoji: '🦁', vowelGroup: 'a', tiles: ['אַרְ', 'יֵ', 'ה'], spokenHint: 'מלך החיות האמיץ: אַרְיֵה!' },
   { nikud: 'אָרְנָב', plain: 'ארנב', emoji: '🐰', vowelGroup: 'a', tiles: ['אָרְ', 'נָ', 'ב'], spokenHint: 'קופץ ואוהב גזר: אָרְנָב!' },
-  { nikud: 'בָּרוָז', plain: 'ברווז', emoji: '🦆', vowelGroup: 'a', tiles: ['בָּרְ', 'וָ', 'ז'], spokenHint: 'שוחה באגם ואומר גע גע: בָּרוָז!' },
+  { nikud: 'בַּרְוָז', plain: 'ברווז', emoji: '🦆', vowelGroup: 'a', tiles: ['בַּרְ', 'וָ', 'ז'], spokenHint: 'שוחה באגם ואומר גע גע: בַּרְוָז!' },
 
   // Chirik / Tzere / Segol (I & E) — 26 words
   { nikud: 'נֵר', plain: 'נר', emoji: '🕯️', vowelGroup: 'ie', tiles: ['נֵ', 'ר'], spokenHint: 'מדליקים בערב שַׁבָּת וחנוכה: נֵר!' },
@@ -125,12 +125,12 @@ export const HEBREW_WORD_BANK: HebrewWordEntry[] = [
   { nikud: 'צִפּוֹר', plain: 'ציפור', emoji: '🐦', vowelGroup: 'ie', tiles: ['צִ', 'פּוֹ', 'ר'], spokenHint: 'עפה בשמיים ומצייצת בבוקר: צִפּוֹר!' },
   { nikud: 'כִּסֵּא', plain: 'כיסא', emoji: '🪑', vowelGroup: 'ie', tiles: ['כִּ', 'סֵּ', 'א'], spokenHint: 'יושבים עליו ליד השולחן: כִּסֵּא!' },
   { nikud: 'יֶלֶד', plain: 'ילד', emoji: '👦', vowelGroup: 'ie', tiles: ['יֶ', 'לֶ', 'ד'], spokenHint: 'חבר טוב מהגן: יֶלֶד!' },
-  { nikud: 'יַלְדָּה', plain: 'ילדה', emoji: '👧', vowelGroup: 'ie', tiles: ['יַלְ', 'דָּ', 'ה'], spokenHint: 'חברה מתוקה מהגן: יַלְדָּה!' },
+  { nikud: 'יַלְדָּה', plain: 'ילדה', emoji: '👧', vowelGroup: 'a', tiles: ['יַלְ', 'דָּ', 'ה'], spokenHint: 'חברה מתוקה מהגן: יַלְדָּה!' },
   { nikud: 'בֵּיצָה', plain: 'ביצה', emoji: '🥚', vowelGroup: 'ie', tiles: ['בֵּי', 'צָ', 'ה'], spokenHint: 'אוכלים בארוחת בוקר: בֵּיצָה!' },
 
   // Cholam / Shuruk / Kubutz (O & U) — 24 words
   { nikud: 'אוֹר', plain: 'אור', emoji: '✨', vowelGroup: 'ou', tiles: ['אוֹ', 'ר'], spokenHint: 'מאיר לנו את הדרך: אוֹר!' },
-  { nikud: 'שָׁלוֹם', plain: 'שלום', emoji: '🕊️', vowelGroup: 'ou', tiles: ['שָׁ', 'לוֹ', 'ם'], spokenHint: 'ברכה יפה בכל בוקר ובשבת: שָׁלוֹם!' },
+  { nikud: 'שָׁלוֹם', plain: 'שלום', emoji: '🤝', vowelGroup: 'ou', tiles: ['שָׁ', 'לוֹ', 'ם'], spokenHint: 'ברכה יפה בכל בוקר ובשבת: שָׁלוֹם!' },
   { nikud: 'תּוֹרָה', plain: 'תורה', emoji: '📜', vowelGroup: 'ou', tiles: ['תּוֹ', 'רָ', 'ה'], spokenHint: 'המתנה היקרה של עם ישראל: תּוֹרָה!' },
   { nikud: 'סוּס', plain: 'סוס', emoji: '🐴', vowelGroup: 'ou', tiles: ['סוּ', 'ס'], spokenHint: 'דוהר מהר בשדה: סוּס!' },
   { nikud: 'תּוּת', plain: 'תות', emoji: '🍓', vowelGroup: 'ou', tiles: ['תּוּ', 'ת'], spokenHint: 'פרי אדום ומתוק: תּוּת!' },
@@ -148,7 +148,7 @@ export const HEBREW_WORD_BANK: HebrewWordEntry[] = [
   { nikud: 'אַרְמוֹן', plain: 'ארמון', emoji: '🏰', vowelGroup: 'ou', tiles: ['אַרְ', 'מוֹ', 'ן'], spokenHint: 'בונים בחול בים או לסיפור על מלך: אַרְמוֹן!' },
   { nikud: 'עוּגָה', plain: 'עוגה', emoji: '🎂', vowelGroup: 'ou', tiles: ['עוּ', 'גָ', 'ה'], spokenHint: 'אופים לשבת וליום הולדת: עוּגָה!' },
   { nikud: 'סֻכָּה', plain: 'סוכה', emoji: '🌿', vowelGroup: 'ou', tiles: ['סֻ', 'כָּ', 'ה'], spokenHint: 'יושבים בה בחג הסוכות: סֻכָּה!' },
-  { nikud: 'לוּלָב', plain: 'לולב', emoji: '🌴', vowelGroup: 'ou', tiles: ['לוּ', 'לָ', 'ב'], spokenHint: 'מארבעת המינים בסוכות: לוּלָב!' },
+  { nikud: 'לוּלָב', plain: 'לולב', emoji: '🌾', vowelGroup: 'ou', tiles: ['לוּ', 'לָ', 'ב'], spokenHint: 'מארבעת המינים בסוכות: לוּלָב!' },
   { nikud: 'כַּדּוּר', plain: 'כדור', emoji: '⚽', vowelGroup: 'ou', tiles: ['כַּ', 'דּוּ', 'ר'], spokenHint: 'משחקים ומתמסרים איתו בחצר: כַּדּוּר!' },
   { nikud: 'בֻּבָּה', plain: 'בובה', emoji: '🪆', vowelGroup: 'ou', tiles: ['בֻּ', 'בָּ', 'ה'], spokenHint: 'משחק אהוב בבית ובגן: בֻּבָּה!' },
   { nikud: 'שֻׁלְחָן', plain: 'שולחן', emoji: '🍽️', vowelGroup: 'ou', tiles: ['שֻׁלְ', 'חָ', 'ן'], spokenHint: 'יושבים סביבו בסעודת שבת: שֻׁלְחָן!' },
@@ -185,12 +185,12 @@ export const TRACING_SPECIAL_WORDS: { text: string; label: string; emoji: string
 
 const NIKUD_SYLLABLES = {
   a: [
-    { syl: 'אָ', sound: 'אַה (אָלֶף עִם קָמַץ)', spokenSyl: 'אַה', word: 'אַבָּא', emoji: '👨' },
-    { syl: 'בָּ', sound: 'בַּה (בֵּת עִם קָמַץ)', spokenSyl: 'בַּה', word: 'בַּיִת', emoji: '🏠' },
-    { syl: 'גָּ', sound: 'גַּה (גִּימֶל עִם קָמַץ)', spokenSyl: 'גַּה', word: 'גַּן', emoji: '🌻' },
+    { syl: 'אַ', sound: 'אַה (אָלֶף עִם פַּתַח)', spokenSyl: 'אַה', word: 'אַבָּא', emoji: '👨' },
+    { syl: 'בַּ', sound: 'בַּה (בֵּת עִם פַּתַח)', spokenSyl: 'בַּה', word: 'בַּיִת', emoji: '🏠' },
+    { syl: 'גַּ', sound: 'גַּה (גִּימֶל עִם פַּתַח)', spokenSyl: 'גַּה', word: 'גַּן', emoji: '🌻' },
     { syl: 'דָּ', sound: 'דַּה (דָּאלֶת עִם קָמַץ)', spokenSyl: 'דַּה', word: 'דָּג', emoji: '🐟' },
     { syl: 'חַ', sound: 'חַה (חֵת עִם פַּתַח)', spokenSyl: 'חַה', word: 'חַלָּה', emoji: '🍞' },
-    { syl: 'שַׁ', sound: 'שַׁה (שִׁין עִם פַּתַח)', spokenSyl: 'שַׁה', word: 'שַׁבָּת', emoji: '🕯️' },
+    { syl: 'שַׁ', sound: 'שַׁה (שִׁין עִם פַּתַח)', spokenSyl: 'שַׁה', word: 'שַׁבָּת', emoji: '🍷' },
     { syl: 'תַּ', sound: 'תַּה (תָּאו עִם פַּתַח)', spokenSyl: 'תַּה', word: 'תַּפּוּחַ', emoji: '🍏' },
     { syl: 'מַ', sound: 'מַה (מֵם עִם פַּתַח)', spokenSyl: 'מַה', word: 'מַיִם', emoji: '💧' },
     { syl: 'סַ', sound: 'סַה (סָאמֶךְ עִם פַּתַח)', spokenSyl: 'סַה', word: 'סַבָּא', emoji: '👴' },
@@ -241,7 +241,7 @@ const SENTENCES_GRADE1 = [
     options: ['🍞 חַלָּה', '🐟 דָּג', '🐴 סוּס', '🌈 קֶשֶׁת'],
     correct: '🍞 חַלָּה',
     hint1: 'חַפְּשִׂי אֶת הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט — הִיא מַתְחִילָה בָּאוֹת חֵת!',
-    hint2: 'חַלָּה!',
+    hint2: 'אוֹכְלִים אֶת זֶה בִּסְעוּדַת שַׁבָּת — הִסְתַּכְּלִי בַּתְּמוּנוֹת!',
   },
   {
     sentence: 'אִמָּא מַדְלִיקָה נֵרוֹת שַׁבָּת.',
@@ -251,7 +251,7 @@ const SENTENCES_GRADE1 = [
     options: ['🕯️ נֵרוֹת שַׁבָּת', '🌳 עֵץ', '📖 סֵפֶר', '🍓 תּוּת'],
     correct: '🕯️ נֵרוֹת שַׁבָּת',
     hint1: 'חַפְּשִׂי מִלָּה שֶׁמַּתְחִילָה בָּאוֹת נוּן!',
-    hint2: 'נֵרוֹת שַׁבָּת!',
+    hint2: 'זֶה מֵאִיר אֶת הַבַּיִת בְּעֶרֶב שַׁבָּת!',
   },
   {
     sentence: 'תְּהִילָּה קוֹטֶפֶת פֶּרַח יָפֶה בַּגָּן.',
@@ -261,7 +261,7 @@ const SENTENCES_GRADE1 = [
     options: ['🌻 בַּגָּן', '⛰️ בָּהָר', '🌊 בַּיָּם', '🏠 בַּבַּיִת'],
     correct: '🌻 בַּגָּן',
     hint1: 'חַפְּשִׂי אֶת הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'בַּגָּן!',
+    hint2: 'יֵשׁ בַּמָּקוֹם הַזֶּה הַרְבֵּה פְּרָחִים וּמַתְחִיל בְּבֵית וְגִּימֶל!',
   },
   {
     sentence: 'הַשֶּׁמֶשׁ זוֹרַחַת בַּשָּׁמַיִם בַּבֹּקֶר.',
@@ -271,7 +271,7 @@ const SENTENCES_GRADE1 = [
     options: ['☀️ הַשֶּׁמֶשׁ', '🐟 הַדָּג', '🍎 הָרִמּוֹן', '🐶 הַכֶּלֶב'],
     correct: '☀️ הַשֶּׁמֶשׁ',
     hint1: 'הַמִּלָּה הָרִאשׁוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'הַשֶּׁמֶשׁ!',
+    hint2: 'הִיא צְהֻבָּה וְחַמָּה בַּשָּׁמַיִם בַּבֹּקֶר!',
   },
   {
     sentence: 'אֲנִי אוֹהֶבֶת לִקְרֹא סֵפֶר טוֹב.',
@@ -281,7 +281,7 @@ const SENTENCES_GRADE1 = [
     options: ['📖 סֵפֶר טוֹב', '🍏 תַּפּוּחַ', '🐪 גָּמָל', '⭐ כּוֹכָב'],
     correct: '📖 סֵפֶר טוֹב',
     hint1: 'חַפְּשִׂי מִלָּה שֶׁמַּתְחִילָה בָּאוֹת סָאמֶךְ!',
-    hint2: 'סֵפֶר טוֹב!',
+    hint2: 'יֵשׁ בּוֹ דַּפִּים וְסִפּוּרִים יָפִים!',
   },
   {
     sentence: 'סַבָּא וְסַבְתָּא בָּאוּ לְבַקֵּר עִם עוּגָה.',
@@ -291,7 +291,7 @@ const SENTENCES_GRADE1 = [
     options: ['🎂 עוּגָה', '⚽ כַּדּוּר', '🎒 תִּיק', '☂️ מִטְרִיָּה'],
     correct: '🎂 עוּגָה',
     hint1: 'הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט מַתְחִילָה בָּאוֹת עַיִן!',
-    hint2: 'עוּגָה!',
+    hint2: 'מַשֶּׁהוּ מָתוֹק שֶׁאוֹפִים בַּתַּנּוּר לְיוֹם הֻלֶּדֶת!',
   },
   {
     sentence: 'הַפַּרְפַּר הַצִּבְעוֹנִי עָף עַל הַוֶּרֶד.',
@@ -301,7 +301,7 @@ const SENTENCES_GRADE1 = [
     options: ['🦋 הַפַּרְפַּר', '🐢 הַצַּב', '🐘 הַפִּיל', '🐻 הַדֹּב'],
     correct: '🦋 הַפַּרְפַּר',
     hint1: 'הַמִּלָּה הָרִאשׁוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'הַפַּרְפַּר!',
+    hint2: 'יֵשׁ לוֹ כְּנָפַיִם צִבְעוֹנִיּוֹת וְהוּא עָף מֵעַל הַפְּרָחִים!',
   },
   {
     sentence: 'אֱלִיאָב וְהוֹדָיָה שָׁרִים שִׁיר שָׂמֵחַ.',
@@ -311,7 +311,7 @@ const SENTENCES_GRADE1 = [
     options: ['🎵 שָׁרִים שִׁיר', '🏊 שׁוֹחִים בַּיָּם', '🛏️ יְשֵׁנִים', '🚗 נוֹסְעִים'],
     correct: '🎵 שָׁרִים שִׁיר',
     hint1: 'חַפְּשִׂי מִלָּה עִם הָאוֹת שִׁין!',
-    hint2: 'שָׁרִים שִׁיר!',
+    hint2: 'הַקְשִׁיבִי לַמּוּזִיקָה — בַּחֲרִי בַּתְּשׁוּבָה עִם הַתָּוִים!',
   },
   {
     sentence: 'הַדָּג הַקָּטָן שׁוֹחֶה בַּמַּיִם הַכְּחֻלִּים.',
@@ -320,8 +320,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🐟',
     options: ['💧 בַּמַּיִם', '🌳 עַל הָעֵץ', '⛰️ עַל הָהָר', '☁️ בֶּעָנָן'],
     correct: '💧 בַּמַּיִם',
-    hint1: 'הַדָּג צָרִיךְ מַיִם כְּדֵי לִשְׂחוֹת!',
-    hint2: 'בַּמַּיִם!',
+    hint1: 'חַפְּשִׂי בַּמִּשְׁפָּט מִלָּה עִם הָאוֹת מֵם!',
+    hint2: 'הַדָּג שׁוֹחֶה בְּמַשֶּׁהוּ כָּחֹל וְרָטֹב!',
   },
   {
     sentence: 'אֲנַחְנוּ אוֹכְלִים תַּפּוּחַ בִּדְבַשׁ בְּרֹאשׁ הַשָּׁנָה.',
@@ -330,8 +330,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🍯',
     options: ['🍏 תַּפּוּחַ בִּדְבַשׁ', '🥕 גֶּזֶר', '🍌 בָּנָנָה', '🥖 לֶחֶם'],
     correct: '🍏 תַּפּוּחַ בִּדְבַשׁ',
-    hint1: 'פְּרִי מָתוֹק שֶׁטּוֹבְלִים בִּדְבַשׁ!',
-    hint2: 'תַּפּוּחַ בִּדְבַשׁ!',
+    hint1: 'חַפְּשִׂי פְּרִי מָתוֹק שֶׁמַּתְחִיל בָּאוֹת תָּו!',
+    hint2: 'טוֹבְלִים אֶת הַפְּרִי הַזֶּה בְּמַשֶּׁהוּ מָתוֹק שֶׁל דְּבוֹרִים!',
   },
   {
     sentence: 'הַיּוֹנָה הַלְּבָנָה מְבִיאָה עֲלֵה זַיִת.',
@@ -340,8 +340,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🕊️',
     options: ['🫒 עֲלֵה זַיִת', '🍓 תּוּת', '🎈 בָּלוֹן', '⏰ שָׁעוֹן'],
     correct: '🫒 עֲלֵה זַיִת',
-    hint1: 'הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'עֲלֵה זַיִת!',
+    hint1: 'הַמִּלִּים הָאַחֲרוֹנוֹת בַּמִּשְׁפָּט!',
+    hint2: 'זֶה עָלֶה יָרֹק מֵעֵץ מְיֻחָד שֶׁל אֶרֶץ יִשְׂרָאֵל!',
   },
   {
     sentence: 'בַּלַּיְלָה נוֹצֵץ כּוֹכָב זָהָב בַּשָּׁמַיִם.',
@@ -350,8 +350,8 @@ const SENTENCES_GRADE1 = [
     emoji: '⭐',
     options: ['⭐ כּוֹכָב', '🐴 סוּס', '🪑 כִּסֵּא', '🥄 כַּף'],
     correct: '⭐ כּוֹכָב',
-    hint1: 'מַתְחִיל בָּאוֹת כַּף!',
-    hint2: 'כּוֹכָב!',
+    hint1: 'הַמִּלָּה מַתְחִילָה בָּאוֹת כַּף!',
+    hint2: 'רוֹאִים אוֹתוֹ נוֹצֵץ לְמַעְלָה בַּלַּיְלָה!',
   },
   {
     sentence: 'הָאָרְנָב הַלָּבָן אוֹהֵב לֶאֱכֹל גֶּזֶר.',
@@ -360,8 +360,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🥕',
     options: ['🥕 גֶּזֶר', '📖 סֵפֶר', '🧢 כּוֹבַע', '🚗 אוֹטוֹ'],
     correct: '🥕 גֶּזֶר',
-    hint1: 'יֶרֶק כָּתֹם וְטָעִים!',
-    hint2: 'גֶּזֶר!',
+    hint1: 'יֶרֶק כָּתֹם וְטָעִים שֶׁמַּתְחִיל בְּגִּימֶל!',
+    hint2: 'הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט — חַפְּשִׂי אֶת הַיֶּרֶק הַכָּתֹם!',
   },
   {
     sentence: 'בְּחַג הַסֻּכּוֹת יוֹשְׁבִים בַּסֻּכָּה הַמְּקֻשֶּׁטֶת.',
@@ -370,8 +370,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🌿',
     options: ['🌿 בַּסֻּכָּה', '🌊 בַּיָּם', '⛰️ בָּהָר', '🚗 בָּאוֹטוֹ'],
     correct: '🌿 בַּסֻּכָּה',
-    hint1: 'חַפְּשִׂי מִלָּה שֶׁמַּתְחִילָה בְּסָאמֶךְ!',
-    hint2: 'בַּסֻּכָּה!',
+    hint1: 'חַפְּשִׂי מִלָּה שֶׁמַּתְחִילָה בְּבֵית וְסָאמֶךְ!',
+    hint2: 'יֵשׁ לָהּ סְכָךְ יָרֹק מֵעָנָפִים לְמַעְלָה!',
   },
   {
     sentence: 'אַחֲרֵי הַגֶּשֶׁם הוֹפִיעָה קֶשֶׁת בַּשָּׁמַיִם.',
@@ -380,8 +380,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🌈',
     options: ['🌈 קֶשֶׁת', '🐪 גָּמָל', '🎒 תִּיק', '🥛 חָלָב'],
     correct: '🌈 קֶשֶׁת',
-    hint1: 'יֵשׁ לָהּ שִׁבְעָה צְבָעִים יָפִים!',
-    hint2: 'קֶשֶׁת!',
+    hint1: 'יֵשׁ לָהּ שִׁבְעָה צְבָעִים יָפִים בַּשָּׁמַיִם!',
+    hint2: 'הַמִּלָּה מַתְחִילָה בָּאוֹת קוֹף!',
   },
   {
     sentence: 'הַצְּבִי רָץ מַהֵר עַל הָהָר.',
@@ -391,7 +391,7 @@ const SENTENCES_GRADE1 = [
     options: ['🦌 הַצְּבִי', '🐢 הַצַּב', '🐟 הַדָּג', '🥚 הַבֵּיצָה'],
     correct: '🦌 הַצְּבִי',
     hint1: 'הַמִּלָּה הָרִאשׁוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'הַצְּבִי!',
+    hint2: 'זוֹ חַיָּה מְהִירָה עִם קַרְנַיִם יָפוֹת (לֹא הַצַּב הָאִטִּי)!',
   },
   {
     sentence: 'יֵשׁ לָנוּ תּוּת אָדֹם וְתָמָר מָתוֹק.',
@@ -400,8 +400,8 @@ const SENTENCES_GRADE1 = [
     emoji: '🍓',
     options: ['🔴 אָדֹם', '🔵 כָּחֹל', '⚫ שָׁחֹר', '⚪ לָבָן'],
     correct: '🔴 אָדֹם',
-    hint1: 'הַמִּלָּה שֶׁאַחֲרֵי "תּוּת"!',
-    hint2: 'אָדֹם!',
+    hint1: 'הַמִּלָּה שֶׁאַחֲרֵי "תּוּת" בַּמִּשְׁפָּט!',
+    hint2: 'הַצֶּבַע שֶׁל תּוּת מַתְחִיל בָּאוֹת אָלֶף!',
   },
   {
     sentence: 'הַיַּלְדָּה שָׂמָה תִּיק עַל הַגַּב וְהוֹלֶכֶת לַגַּן.',
@@ -411,7 +411,7 @@ const SENTENCES_GRADE1 = [
     options: ['🌻 לַגַּן', '🌊 לַיָּם', '🏰 לָאַרְמוֹן', '☁️ לֶעָנָן'],
     correct: '🌻 לַגַּן',
     hint1: 'הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'לַגַּן!',
+    hint2: 'מָקוֹם שָׂמֵחַ עִם חֲבֵרִים שֶׁלּוֹמְדִים וּמְשַׂחֲקִים בּוֹ!',
   },
   {
     sentence: 'הַכֶּלֶב הַשָּׂמֵחַ מְשַׂחֵק עִם כַּדּוּר.',
@@ -421,7 +421,7 @@ const SENTENCES_GRADE1 = [
     options: ['⚽ כַּדּוּר', '🕯️ נֵר', '📜 תּוֹרָה', '🥄 כַּף'],
     correct: '⚽ כַּדּוּר',
     hint1: 'הַמִּלָּה הָאַחֲרוֹנָה בַּמִּשְׁפָּט!',
-    hint2: 'כַּדּוּר!',
+    hint2: 'הוּא עָגֹל וּמִתְגַּלְגֵּל עַל הַדֶּשֶׁא!',
   },
   {
     sentence: 'בַּחֹרֶף יוֹרֵד שֶׁלֶג לָבָן עַל הָהָר.',
@@ -430,8 +430,8 @@ const SENTENCES_GRADE1 = [
     emoji: '❄️',
     options: ['❄️ שֶׁלֶג', '🍌 בָּנָנָה', '🦁 אַרְיֵה', '🎈 בָּלוֹן'],
     correct: '❄️ שֶׁלֶג',
-    hint1: 'לָבָן וְקַר מְאוֹד!',
-    hint2: 'שֶׁלֶג!',
+    hint1: 'לָבָן וְקַר מְאוֹד בַּחֹרֶף!',
+    hint2: 'חַפְּשִׂי מִלָּה שֶׁמַּתְחִילָה בָּאוֹת שִׁין!',
   },
 ];
 
@@ -482,8 +482,8 @@ function genLetters(subSkill?: string): Question {
       options: shuffle([target.letter, ...others.map((o) => o.letter)]),
       correctAnswer: target.letter,
       hints: [
-        `הִסְתַּכְּלִי עַל הָאוֹת הָאַחֲרוֹנָה בַּמִּלָּה ${target.wordNikud}!`,
-        `הָאוֹת ${target.name} הִיא "${target.letter}".`,
+        `הִסְתַּכְּלִי עַל הָאוֹת הָאַחֲרוֹנָה בְּצַד שְׂמֹאל שֶׁל "${target.wordNikud}"!`,
+        `חַפְּשִׂי אֶת הָאוֹת שֶׁנִּרְאֵית בְּדִיּוּק כְּמוֹ סוֹף הַמִּלָּה ${target.wordNikud}!`,
       ],
       explanationSteps: [
         `כָּל הַכָּבוֹד! זוֹ הָאוֹת ${target.name}: "${target.letter}".`,
@@ -515,7 +515,7 @@ function genLetters(subSkill?: string): Question {
       correctAnswer: `${target.emoji} ${target.wordNikud}`,
       hints: [
         `אַמְרִי בְּקוֹל אֶת שֵׁם כָּל תְּמוּנָה וְהַקְשִׁיבִי לַצְּלִיל הָרִאשׁוֹן!`,
-        `${target.letter} כְּמוֹ ${target.wordNikud} ${target.emoji}!`,
+        `חַפְּשִׂי מִלָּה שֶׁהָאוֹת הָרִאשׁוֹנָה שֶׁלָּהּ בְּצַד יָמִין הִיא "${target.letter}"!`,
       ],
       explanationSteps: [
         `הַמִּלָּה ${target.wordNikud} ${target.emoji} מַתְחִילָה בָּאוֹת ${target.name} (${target.letter})!`,
@@ -538,7 +538,7 @@ function genLetters(subSkill?: string): Question {
     correctAnswer: target.letter,
     hints: [
       `חַפְּשִׂי אֶת הָאוֹת שֶׁמַּתְחִילָה אֶת הַמִּלָּה ${target.wordNikud}!`,
-      `הָאוֹת ${target.name} נִרְאֵית כָּךְ: ${target.letter}`,
+      `הִסְתַּכְּלִי עַל הָאוֹת הָרִאשׁוֹנָה מִיָּמִין בַּמִּלָּה "${target.wordNikud}"!`,
     ],
     explanationSteps: [
       `זוֹ הָאוֹת ${target.name}: "${target.letter}" — כְּמוֹ ${target.wordNikud} ${target.emoji}!`,
@@ -567,7 +567,7 @@ function genPhonemic(subSkill?: string): Question {
       correctAnswer: correctOpt,
       hints: [
         `חֲרוּזִים נִגְמָרִים בְּאוֹתוֹ הַצְּלִיל בַּסּוֹף!`,
-        `${r.word} מִתְחָרֵז עִם ${r.rhyme}!`,
+        `אַמְרִי בְּקוֹל "${r.word}" וּבִדְקִי אֵיזוֹ תְּשׁוּבָה מִסְתַּיֶּמֶת בְּאוֹתָהּ הַסִּיֹּמֶת!`,
       ],
       explanationSteps: [`כָּל הַכָּבוֹד! ${r.word} ${r.emoji} וְ-${r.rhyme} ${r.rhymeEmoji} הֵם חֲרוּזִים!`],
     };
@@ -594,10 +594,10 @@ function genPhonemic(subSkill?: string): Question {
       correctAnswer: lastChar,
       hints: [
         `הִסְתַּכְּלִי עַל הָאוֹת הָאַחֲרוֹנָה בְּצַד שְׂמֹאל שֶׁל "${target.nikud}"!`,
-        `הַמִּלָּה מִסְתַּיֶּמֶת בָּאוֹת "${lastChar}"${lastDef ? ` (${lastDef.name})` : ''}!`,
+        `אַמְרִי לְאַט אֶת הַמִּלָּה וְשִׂימִי לֵב לַצְּלִיל הַסּוֹפִי שֶׁלָּהּ!`,
       ],
       explanationSteps: [
-        `מְצֻיָּן! הַמִּלָּה ${target.nikud} ${target.emoji} מִסְתַּיֶּמֶת בָּאוֹת "${lastChar}"!`,
+        `מְצֻיָּן! הַמִּלָּה ${target.nikud} ${target.emoji} מִסְתַּיֶּמֶת בָּאוֹת "${lastChar}"${lastDef ? ` (${lastDef.name})` : ''}!`,
       ],
     };
   }
@@ -622,7 +622,7 @@ function genPhonemic(subSkill?: string): Question {
     correctAnswer: firstChar,
     hints: [
       `אַמְרִי לְאַט: "${target.nikud}"... מָה הַצְּלִיל הָרִאשׁוֹן שֶׁשּׁוֹמְעִים?`,
-      `הַמִּלָּה ${target.nikud} מַתְחִילָה בָּאוֹת ${firstDef ? firstDef.name : firstChar}!`,
+      `הִסְתַּכְּלִי עַל הָאוֹת הָרִאשׁוֹנָה בְּצַד יָמִין שֶׁל "${target.nikud}"!`,
     ],
     explanationSteps: [
       `הַמִּלָּה ${target.nikud} ${target.emoji} מַתְחִילָה בָּאוֹת "${firstChar}"${firstDef ? ` (${firstDef.name})` : ''}!`,
@@ -646,12 +646,12 @@ function genNikud(group: 'a' | 'ie' | 'ou', topicId: string): Question {
       kind: 'multiple-choice',
       visualEmoji: target.emoji,
       promptHe: `אֵיזוֹ הֲבָרָה מַתְחִילָה אֶת הַמִּלָּה "${target.word}"?`,
-      audioHe: `אֵיזֶה צְלִיל פּוֹתֵחַ אֶת הַמִּלָּה ${target.word}? הַצְּלִיל ${target.spokenSyl}.`,
+      audioHe: `אֵיזֶה צְלִיל פּוֹתֵחַ אֶת הַמִּלָּה ${target.word}? הַקְשִׁיבִי לַצְּלִיל הָרִאשׁוֹן!`,
       options: shuffle([target.syl, ...others.map((o) => o.syl)]),
       correctAnswer: target.syl,
       hints: [
         `הַקְשִׁיבִי לַצְּלִיל הָרִאשׁוֹן שֶׁל ${target.word} ${target.emoji}!`,
-        `זֶהוּ הַצְּלִיל ${target.sound}: "${target.syl}"!`,
+        `הִסְתַּכְּלִי עַל הָאוֹת הָרִאשׁוֹנָה וְהַנִּקּוּד שֶׁלָּהּ בְּתַחִלַּת הַמִּלָּה "${target.word}"!`,
       ],
       explanationSteps: [
         `הַמִּלָּה ${target.word} ${target.emoji} מַתְחִילָה בַּהֲבָרָה "${target.syl}" (${target.sound})!`,
@@ -661,7 +661,8 @@ function genNikud(group: 'a' | 'ie' | 'ou', topicId: string): Question {
 
   const words = HEBREW_WORD_BANK.filter((w) => w.vowelGroup === group);
   const target = pickNonRepeating(`heb-nk-${group}`, words.length ? words : HEBREW_WORD_BANK, (w) => w.plain);
-  const others = shuffle(HEBREW_WORD_BANK.filter((w) => w.plain !== target.plain)).slice(0, 3);
+  const others = shuffle(HEBREW_WORD_BANK.filter((w) => w.plain !== target.plain && w.emoji !== target.emoji)).slice(0, 3);
+  const clueWithoutAnswer = target.spokenHint.split(':')[0].trim();
   return {
     id: uid('hnw'),
     topicId,
@@ -676,8 +677,8 @@ function genNikud(group: 'a' | 'ie' | 'ou', topicId: string): Question {
     options: shuffle([`${target.emoji} ${target.nikud}`, ...others.map((o) => `${o.emoji} ${o.nikud}`)]),
     correctAnswer: `${target.emoji} ${target.nikud}`,
     hints: [
-      `הַמִּלָּה מַתְחִילָה בָּאוֹת "${target.plain[0]}".`,
-      target.spokenHint,
+      `הַמִּלָּה מַתְחִילָה בָּאוֹת "${target.plain[0]}" וּמִסְתַּיֶּמֶת בָּאוֹת "${target.plain[target.plain.length - 1]}".`,
+      clueWithoutAnswer ? `רֶמֶז קָטָן: ${clueWithoutAnswer}!` : `חַפְּשִׂי בֵּין הַתְּשׁוּבוֹת מִלָּה זֵהָה לְזוֹ שֶׁלְּמַעְלָה!`,
     ],
     explanationSteps: [
       `הַמִּלָּה הִיא ${target.nikud} ${target.emoji}!`,
@@ -689,6 +690,7 @@ function genNikud(group: 'a' | 'ie' | 'ou', topicId: string): Question {
 function genWordTiles(): Question {
   const target = pickNonRepeating('heb-tiles', HEBREW_WORD_BANK, (w) => w.plain);
   const correctJoined = target.tiles.join('');
+  const clueWithoutAnswer = target.spokenHint.split(':')[0].trim();
   return {
     id: uid('hwt'),
     topicId: 'heb-syllables-0',
@@ -704,8 +706,8 @@ function genWordTiles(): Question {
     correctAnswer: correctJoined,
     acceptedAnswers: [target.nikud, target.plain],
     hints: [
-      `הָאוֹת הָרִאשׁוֹנָה הִיא "${target.tiles[0]}"!`,
-      target.spokenHint,
+      `הָאוֹת הָרִאשׁוֹנָה מִיָּמִין הִיא "${target.tiles[0]}"!`,
+      clueWithoutAnswer ? `חַבְּרִי אֶת הָאוֹתִיּוֹת לְפִי הַסֵּדֶר — ${clueWithoutAnswer}!` : 'סַדְּרִי אֶת הַלְּבֵנִים מִיָּמִין לִשְׂמֹאל!',
     ],
     explanationSteps: [
       `מְצֻיָּן! כְּשֶׁמְּחַבְּרִים: ${target.tiles.join(' + ')} = ${target.nikud} ${target.emoji}!`,
@@ -715,8 +717,16 @@ function genWordTiles(): Question {
 
 function genReadWord(): Question {
   const target = pickNonRepeating('heb-read', HEBREW_WORD_BANK, (w) => w.plain);
-  const others = shuffle(HEBREW_WORD_BANK.filter((w) => w.plain !== target.plain)).slice(0, 3);
+  const seenEmojis = new Set<string>([target.emoji]);
+  const others: HebrewWordEntry[] = [];
+  for (const cand of shuffle(HEBREW_WORD_BANK)) {
+    if (cand.plain === target.plain || seenEmojis.has(cand.emoji)) continue;
+    seenEmojis.add(cand.emoji);
+    others.push(cand);
+    if (others.length >= 3) break;
+  }
   const picToWord = Math.random() > 0.5;
+  const clueWithoutAnswer = target.spokenHint.split(':')[0].trim();
 
   if (picToWord) {
     return {
@@ -733,7 +743,7 @@ function genReadWord(): Question {
       correctAnswer: target.nikud,
       hints: [
         `חַפְּשִׂי מִלָּה שֶׁמַּתְחִילָה בָּאוֹת "${target.plain[0]}"!`,
-        target.spokenHint,
+        `בַּמִּלָּה הַזּוֹ יֵשׁ ${target.plain.length} אוֹתִיּוֹת וְהִיא מִסְתַּיֶּמֶת בָּאוֹת "${target.plain[target.plain.length - 1]}".`,
       ],
       explanationSteps: [`כָּאן כָּתוּב ${target.nikud} ${target.emoji}! ${target.spokenHint}`],
     };
@@ -754,7 +764,7 @@ function genReadWord(): Question {
     correctAnswer: target.emoji,
     hints: [
       `הַמִּלָּה מַתְחִילָה בָּאוֹת "${target.plain[0]}"!`,
-      target.spokenHint,
+      clueWithoutAnswer ? `רֶמֶז: ${clueWithoutAnswer}!` : 'נַסִּי לִקְרֹא אֶת הַהֲבָרוֹת לְאַט לְאַט!',
     ],
     explanationSteps: [`הַמִּלָּה ${target.nikud} הִיא ${target.emoji}!`],
   };

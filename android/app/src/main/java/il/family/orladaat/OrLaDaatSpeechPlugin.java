@@ -85,6 +85,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
 
     private final Object playerLock = new Object();
     private MediaPlayer fallbackPlayer;
+    private CountDownLatch activeFallbackLatch;
 
     private AudioFocusRequest audioFocusRequest;
 
@@ -183,7 +184,7 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             public void onStart(String utteranceId) {
                 if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
                     activeUtteranceStarted = true;
-                    cancelWatchdogs();
+                    cancelStartWatchdog();
                 }
             }
 
@@ -230,6 +231,15 @@ public class OrLaDaatSpeechPlugin extends Plugin {
         int gen = speakGeneration.get();
         cancelWatchdogs();
         ttsExecutor.execute(() -> playOnlineTtsFallback(pending, utteranceId, gen, text, lang, rate, pitch, voiceGender));
+    }
+
+    private void cancelStartWatchdog() {
+        mainHandler.post(() -> {
+            if (activeStartWatchdog != null) {
+                mainHandler.removeCallbacks(activeStartWatchdog);
+                activeStartWatchdog = null;
+            }
+        });
     }
 
     private void cancelWatchdogs() {
@@ -306,6 +316,10 @@ public class OrLaDaatSpeechPlugin extends Plugin {
 
     private void stopFallbackPlayer() {
         synchronized (playerLock) {
+            if (activeFallbackLatch != null) {
+                activeFallbackLatch.countDown();
+                activeFallbackLatch = null;
+            }
             if (fallbackPlayer != null) {
                 try {
                     if (fallbackPlayer.isPlaying()) fallbackPlayer.stop();
@@ -765,20 +779,6 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                 });
                 mp.prepare();
 
-                // Apply child-friendly playback speed AND distinct gender/character pitch on Android 6+ (API 23+)
-                try {
-                    float clampedSpeed = Math.max(0.65f, Math.min(1.25f, rate + 0.12f));
-                    boolean wantMale = "male".equalsIgnoreCase(voiceGender);
-                    // Google translate TTS base voice is female -> lower pitch clearly when male voice is chosen!
-                    float fbPitch = wantMale
-                        ? Math.max(0.68f, Math.min(0.90f, pitch * 0.80f))
-                        : Math.max(0.88f, Math.min(1.26f, pitch));
-                    PlaybackParams pp = mp.getPlaybackParams();
-                    pp.setSpeed(clampedSpeed);
-                    pp.setPitch(fbPitch);
-                    mp.setPlaybackParams(pp);
-                } catch (Exception ignored) {}
-
                 synchronized (playerLock) {
                     if (myGen != speakGeneration.get()) {
                         mp.release();
@@ -786,8 +786,27 @@ public class OrLaDaatSpeechPlugin extends Plugin {
                     }
                     stopFallbackPlayer();
                     fallbackPlayer = mp;
+                    activeFallbackLatch = doneLatch;
+                    // Apply child-friendly playback speed AND distinct gender/character pitch AFTER verifying generation
+                    try {
+                        float clampedSpeed = Math.max(0.65f, Math.min(1.25f, rate + 0.12f));
+                        boolean wantMale = "male".equalsIgnoreCase(voiceGender);
+                        // Google translate TTS base voice is female -> lower pitch clearly when male voice is chosen!
+                        float fbPitch = wantMale
+                            ? Math.max(0.68f, Math.min(0.90f, pitch * 0.80f))
+                            : Math.max(0.88f, Math.min(1.26f, pitch));
+                        PlaybackParams pp = mp.getPlaybackParams();
+                        pp.setSpeed(clampedSpeed);
+                        pp.setPitch(fbPitch);
+                        mp.setPlaybackParams(pp);
+                    } catch (Exception ignored) {}
+                    try {
+                        if (!mp.isPlaying()) mp.start();
+                    } catch (Exception startEx) {
+                        stopFallbackPlayer();
+                        throw startEx;
+                    }
                 }
-                mp.start();
                 doneLatch.await(20, TimeUnit.SECONDS);
                 stopFallbackPlayer();
 
@@ -1143,6 +1162,20 @@ public class OrLaDaatSpeechPlugin extends Plugin {
             if (recognizer != null) {
                 try {
                     recognizer.stopListening();
+                } catch (Exception ignored) {}
+                try {
+                    recognizer.cancel();
+                    recognizer.destroy();
+                } catch (Exception ignored) {}
+                recognizer = null;
+            }
+            if (activeListenCall != null) {
+                PluginCall stale = activeListenCall;
+                activeListenCall = null;
+                try {
+                    JSObject ret = new JSObject();
+                    ret.put("stopped", true);
+                    stale.resolve(ret);
                 } catch (Exception ignored) {}
             }
             call.resolve();

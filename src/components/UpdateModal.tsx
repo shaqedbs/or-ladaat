@@ -402,10 +402,18 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   onClose,
 }) => {
   useEffect(() => {
-    return registerBackHandler(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const unreg = registerBackHandler(() => {
       onClose();
       return true;
     });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unreg();
+    };
   }, [onClose]);
 
   useEffect(() => {

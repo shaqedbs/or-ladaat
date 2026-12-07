@@ -110,6 +110,16 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
     onFinishRef.current = onFinish;
   }, [onFinish]);
 
+  const statsRef = useRef(stats);
+  useEffect(() => {
+    statsRef.current = stats;
+  }, [stats]);
+
+  const soundEnabledRef = useRef(soundEnabled);
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
   const [hud, setHud] = useState({
     score: 0,
     timeLeft: cappedDurationSec,
@@ -204,11 +214,12 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
       invuln: 0,
     };
 
+    const initStats = statsRef.current;
     const companion = {
       x: -0.38,
       y: 0.28,
       z: 1.15,
-      dashCooldown: Math.max(2.0, 4.8 - stats.petStageIdx * 0.8),
+      dashCooldown: Math.max(2.0, 4.8 - initStats.petStageIdx * 0.8),
       dashTimer: 1.8,
       targetX: -0.38,
       targetY: 0.28,
@@ -225,7 +236,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
     let seq = 1;
     let timeLeft = cappedDurationSec;
     let combo = 0;
-    let shields = stats.startShields;
+    let shields = initStats.startShields;
     let spawnTimer = 0.22;
     let laserCooldown = 0;
     let hudSyncTimer = 0;
@@ -234,7 +245,10 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
     let elapsed = 0;
     let screenShake = 0;
 
-    const magnetWorldRadius = stats.magnetRadius > 0 ? Math.min(0.95, 0.26 + stats.magnetRadius / 320) : 0;
+    const getMagnetWorldRadius = () => {
+      const m = statsRef.current.magnetRadius;
+      return m > 0 ? Math.min(0.95, 0.26 + m / 320) : 0;
+    };
 
     const spawnBurst3D = (x: number, y: number, z: number, color: string, count = 14) => {
       for (let i = 0; i < count; i++) {
@@ -258,7 +272,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
 
     const fireTwinLasers = () => {
       if (tier !== 'senior' || laserCooldown > 0) return;
-      const fireRateMult = 1 + (stats.laserRateBonus || 0);
+      const fireRateMult = 1 + (statsRef.current.laserRateBonus || 0);
       laserCooldown = Math.max(0.16, 0.34 / fireRateMult);
       lasers.push(
         { x: player.x - 0.08, y: player.y - 0.02, z: 1.05, vz: 13.5 },
@@ -267,6 +281,8 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
     };
 
     const collectEntity = (ent: Entity3D, byCompanion = false, byLaser = false) => {
+      const curStats = statsRef.current;
+      const snd = soundEnabledRef.current;
       const p = project(ent.x, ent.y, ent.z);
 
       if (ent.isHazard && !byLaser) {
@@ -277,7 +293,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
           screenShake = 0.16;
           spawnBurst3D(ent.x, ent.y, ent.z, '#60A5FA', 18);
           floats.push({ sx: p.sx, sy: p.sy - 20, text: '🛡️ מגן 3D חסם!', life: 1.0, color: '#93C5FD' });
-          playSound('pop', soundEnabled);
+          playSound('pop', snd);
         } else {
           combo = 0;
           player.invuln = 1.0;
@@ -285,7 +301,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
           scoreRef.current = Math.max(0, scoreRef.current - 15);
           spawnBurst3D(ent.x, ent.y, ent.z, '#F87171', 16);
           floats.push({ sx: p.sx, sy: p.sy - 20, text: '-15 💥', life: 0.9, color: '#FCA5A5' });
-          playSound('gentle-try', soundEnabled);
+          playSound('gentle-try', snd);
         }
         return;
       }
@@ -297,7 +313,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
 
       const comboMult = combo >= 12 ? 2.2 : combo >= 6 ? 1.6 : combo >= 3 ? 1.25 : 1;
       const basePts = byLaser ? 22 : ent.points;
-      const gained = Math.round(basePts * stats.scoreMult * comboMult);
+      const gained = Math.round(basePts * curStats.scoreMult * comboMult);
       scoreRef.current += gained;
 
       const burstColor = byLaser
@@ -319,20 +335,21 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
           : ent.kind === 'ring'
             ? `🌈 +${gained}!`
             : byCompanion
-              ? `${stats.petEmoji} +${gained}`
+              ? `${curStats.petEmoji} +${gained}`
               : `+${gained}`,
         life: 0.95,
         color: ent.isRare || ent.kind === 'ring' ? '#FDE047' : '#FFFFFF',
       });
 
       if (byCompanion) {
-        activeToast = `${stats.petEmoji} ${stats.petName} תפס כוכב ב-3D! (+${gained})`;
+        activeToast = `${curStats.petEmoji} ${curStats.petName} תפס כוכב ב-3D! (+${gained})`;
         toastTimer = 1.7;
       }
-      playSound(ent.isRare || ent.kind === 'ring' ? 'magic' : 'pop', soundEnabled);
+      playSound(ent.isRare || ent.kind === 'ring' ? 'magic' : 'pop', snd);
     };
 
     const spawnOne = () => {
+      const curStats = statsRef.current;
       const roll = Math.random();
       const speedBoost = 1 + (1 - timeLeft / cappedDurationSec) * 0.38;
       const startZ = 11.2 + Math.random() * 1.4;
@@ -349,7 +366,9 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
           { emoji: '💖', pts: 22, rare: false, kind: 'bubble' as Entity3DKind },
         ];
         const pick =
-          roll < stats.goldChance ? pool[1 + (Math.random() < 0.5 ? 1 : 0)] : pool[Math.floor(Math.random() * pool.length)];
+          roll < curStats.goldChance
+            ? pool[1 + (Math.random() < 0.5 ? 1 : 0)]
+            : pool[Math.floor(Math.random() * pool.length)];
         entities.push({
           id: seq++,
           x: wx * 0.92,
@@ -415,7 +434,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
             hue: Math.floor(Math.random() * 360),
             hp: 1,
           });
-        } else if (roll < 0.34 + stats.goldChance * 0.55) {
+        } else if (roll < 0.34 + curStats.goldChance * 0.55) {
           entities.push({
             id: seq++,
             x: wx * 0.9,
@@ -480,7 +499,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
           hue: 25,
           hp: 1,
         });
-      } else if (roll < 0.24 + stats.goldChance * 0.45) {
+      } else if (roll < 0.24 + curStats.goldChance * 0.45) {
         entities.push({
           id: seq++,
           x: wx * 0.9,
@@ -500,7 +519,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
           hue: 45,
           hp: 1,
         });
-      } else if (roll < 0.24 + stats.goldChance) {
+      } else if (roll < 0.24 + curStats.goldChance) {
         entities.push({
           id: seq++,
           x: wx * 0.9,
@@ -597,6 +616,9 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === ' ') {
+        e.preventDefault();
+      }
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
       if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = true;
@@ -617,6 +639,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
@@ -704,6 +727,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
 
     // Custom 3D Butterfly Sky-Glider for Hodaya
     const drawButterflyGlider3D = (sx: number, sy: number, bank: number) => {
+      const curStats = statsRef.current;
       const flap = 0.68 + Math.sin(elapsed * 14) * 0.32;
       ctx.save();
       ctx.translate(sx, sy);
@@ -753,8 +777,8 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
       ctx.fill();
 
       // Equipped Smiley charm glowing beside Hodaya!
-      if (stats.equippedSmileyEmoji) {
-        ctx.fillStyle = stats.equippedSmileyColor || '#F472B6';
+      if (curStats.equippedSmileyEmoji) {
+        ctx.fillStyle = curStats.equippedSmileyColor || '#F472B6';
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -765,13 +789,15 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '15px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-        ctx.fillText(stats.equippedSmileyEmoji, 28, -17);
+        ctx.fillText(curStats.equippedSmileyEmoji, 28, -17);
       }
       ctx.restore();
     };
 
     const frame = (ts: number) => {
       if (finishedRef.current) return;
+      const curStats = statsRef.current;
+      const magnetWorldRadius = getMagnetWorldRadius();
       const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
       elapsed += dt;
@@ -790,14 +816,14 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
       }
 
       // Keyboard movement in 3D plane
-      const keySpd = 1.65 * stats.speedMult;
+      const keySpd = 1.65 * curStats.speedMult;
       if (keys.left) player.tx = Math.max(-1.05, player.tx - keySpd * dt);
       if (keys.right) player.tx = Math.min(1.05, player.tx + keySpd * dt);
       if (keys.up) player.ty = Math.max(-0.48, player.ty - keySpd * dt);
       if (keys.down) player.ty = Math.min(0.84, player.ty + keySpd * dt);
 
       const prevX = player.x;
-      const lerp = Math.min(1, dt * (9.5 * stats.speedMult));
+      const lerp = Math.min(1, dt * (9.5 * curStats.speedMult));
       player.x += (player.tx - player.x) * lerp;
       player.y += (player.ty - player.y) * lerp;
       player.vx = (player.x - prevX) / dt;
@@ -1231,7 +1257,7 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
       ctx.arc(compProj.sx, compProj.sy, Math.max(14, 21 * compProj.scale), 0, Math.PI * 2);
       ctx.fill();
       ctx.font = `${Math.max(18, Math.round(25 * compProj.scale))}px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif`;
-      ctx.fillText(stats.petEmoji, compProj.sx, compProj.sy);
+      ctx.fillText(curStats.petEmoji, compProj.sx, compProj.sy);
       ctx.restore();
 
       // 7. Player Craft / 3D Butterfly Glider / 3D Fairy
@@ -1256,13 +1282,13 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
         ctx.fill();
         ctx.font = '40px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
         ctx.fillText('🧚‍♀️', playerProj.sx, playerProj.sy);
-        if (stats.equippedSmileyEmoji) {
-          ctx.fillStyle = stats.equippedSmileyColor || 'rgba(253, 224, 71, 0.7)';
+        if (curStats.equippedSmileyEmoji) {
+          ctx.fillStyle = curStats.equippedSmileyColor || 'rgba(253, 224, 71, 0.7)';
           ctx.beginPath();
           ctx.arc(playerProj.sx + 28, playerProj.sy - 20, 14, 0, Math.PI * 2);
           ctx.fill();
           ctx.font = '17px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-          ctx.fillText(stats.equippedSmileyEmoji, playerProj.sx + 28, playerProj.sy - 19);
+          ctx.fillText(curStats.equippedSmileyEmoji, playerProj.sx + 28, playerProj.sy - 19);
         }
       }
       ctx.restore();
@@ -1312,10 +1338,11 @@ export const WorldCanvasGame: React.FC<WorldCanvasGameProps> = ({
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [tier, soundEnabled, stats, cappedDurationSec, finishNow]);
+  }, [tier, cappedDurationSec, finishNow]);
 
   return (
     <div className="world-canvas-game-wrap is-3d-engine">

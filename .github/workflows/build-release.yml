@@ -69,26 +69,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create or update GitHub Release v3.2.1
+      - name: Create or update GitHub Release v3.2.2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s\n' \
-            'גרסה 3.2.1 של **אור לדעת** — האצת Gemini AI פי 5–10 ותיקון מלא לתרגול החכם בהתאמה אישית!' \
+            'גרסה 3.2.2 של **אור לדעת** — בדיקת איכות יסודית ו-50+ תיקונים בכל רחבי האפליקציה!' \
             '' \
-            '- ⚡ **האצת חיבור ובדיקת Gemini AI פי 5–10**: העדפת מודלי Flash-Lite המהירים (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`) עם הגבלת רמת חשיבה (`MINIMAL`/`LOW`), שמירת המודל המהיר במטמון ו-timeout חכם שמונע המתנות ארוכות!' \
-            '- ✨ **תיקון מלא לכרטיס התרגול החכם בהתאמה אישית**: סינון חלקי חשיבה פנימיים של Gemini 3 שמנעו פיענוח JSON, תמיכה בשליחה במקש Enter/Go בכל מקלדת, מד טעינה חי + כפתור **ביטול** מיידי וכפתור גיבוי לתרגול מותאם מהיר!' \
-            '- 🔄 **כולל מרכז העדכונים הישיר מתוך האפליקציה (GitHub ו-Google Drive)** — ב-Android, ב-Windows ובדפדפן!' \
-            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`, `versionCode 15`)** — מתעדכן חלק על גבי `v3.2.0` ישירות מתוך האפליקציה!' \
+            '- 🛡️ **יציבות, ענן ואנדרואיד**: סנכרון ענן מוגן מתנגשויות כולל שמירת מחיקות מבחנים ודיווחים, תיקון נעילת מיקרופון/קול באנדרואיד, תיקון ניגודיות בערכת הכוכבים ויציאה חלקה מכפתור חזור!' \
+            '- 🧮 **דיוק מתמטי, שברים, שרטוטים ותכנים**: הצגת שברים צמודים למילים (`ב-3/4`), מספרים שליליים ושורשים (`√49`), שדרוג מד-הזווית והסרגל בטיוטה, הסרת רמזים שגילו תשובות ותיקוני תוכן בחשבון, גאומטריה, אנגלית ועברית!' \
+            '- 🎮 **עולם, משחק 3D, שיעורים ומבחנים**: שדרוגי התחנות משפיעים בפועל במשחק ה-60 שניות בלי איפוס בזמן סנכרון, אימוני מילים מותאמים למבחן, שיעורים מונחים עם אודיו וקטעי קריאה, ויישור 1:1 בלוח הכתיבה של תהילה!' \
+            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`, `versionCode 16`)** — מתעדכן חלק על גבי `v3.2.1` ישירות מתוך האפליקציה!' \
             > release-notes.md
-          if gh release view v3.2.1 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v3.2.1 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          if gh release view v3.2.2 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v3.2.2 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
           else
-            gh release create v3.2.1 \
+            gh release create v3.2.2 \
               -R "${{ github.repository }}" \
               --target main \
               artifacts/or-ladaat-windows-exe/*.exe \
               artifacts/or-ladaat-android-apk/*.apk \
-              --title "אור לדעת v3.2.1 — האצת Gemini AI פי 5–10 ותיקון מלא לתרגול החכם בהתאמה אישית!" \
+              --title "אור לדעת v3.2.2 — בדיקה מקיפה ו-50+ תיקוני איכות ויציבות בכל האפליקציה!" \
               --notes-file release-notes.md
           fi

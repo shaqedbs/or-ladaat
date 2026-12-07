@@ -9,15 +9,16 @@ interface BidiMathTextProps {
 
 /**
  * Regex detecting an isolated mathematical expression or equation:
- * - Equations/expressions with operators (+, -, ×, ÷, *, /, =, <, >, ≤, ≥, ≈, ?)
- * - Mixed numbers like `2 1/4` and fractions like `3/4`, `x/3`
- * - Powers like `2³`, degrees like `90°`, percentages like `25%`, negative numbers like `-5`
+ * - Equations/expressions with operators (+, -, ×, ÷, *, /, :, =, <, >, ≤, ≥, ≈, ?)
+ * - Square roots (`√49`, `√49 = 7`), powers (`2³`), degrees (`90°`), percentages (`25%`)
+ * - Mixed numbers (`2 1/4`), fractions (`3/4`, `x/3`), ratios (`2:3`), coordinates `(-2, 5)`, negative numbers (`-5`)
+ * - Explicitly avoids consuming Hebrew prefix hyphens (`ב-3/4`, `ל-1/2`, `ב-7×8`) as minus signs!
  */
 const MATH_EXPR_RE =
-  /((?:-?\d+\s+\d+\/\d+|\(?-?\d[\d,.]*\)?)(?:\s*(?:[+\-×÷*/=<>≤≥≈]|\^|²|³|°|%)\s*(?:-?\d+\s+\d+\/\d+|\(?-?[a-zA-Z0-9?][\d,.a-zA-Z°%²³]*\)?(?:\/[a-zA-Z0-9]+)?))+|-?\d+\s+\d+\/\d+(?!\/\d)|-?\d+\/\d+(?!\/\d)|\b\d+[a-zA-Z]\/\d+(?!\/\d)|\b[a-zA-Z]\/\d+(?!\/\d)|\b\d+(?:\.\d+)?[°%]|\b[a-zA-Z]\s*=\s*-?\d[\d,.]*(?:\s*[+\-×÷*/]\s*\d[\d,.]*)*|\b\d*[a-zA-Z]\s*[+-]\s*\d+\s*=\s*-?\d+|\(-?\d+,\s*-?\d+\)|\b-\d+(?:\.\d+)?\b)/g;
+  /((?:√?\(?-?(?<![\u0590-\u05FF]-)\d+\s+\d+\/\d+|\(?√?(?<![\u0590-\u05FF])-\d[\d,.]*\)?|\(?√?\d[\d,.]*\)?[²³⁴⁵°%]?)(?:\s*(?:[+\-×÷*/=<>≤≥≈:]|\^)\s*(?:√?\d+\s+\d+\/\d+|\(?√?-?[a-zA-Z0-9?][\d,.a-zA-Z°%²³⁴⁵]*\)?(?:\/[a-zA-Z0-9]+)?))+|√\d[\d,.]*|(?<![\u0590-\u05FF])-\d+\s+\d+\/\d+(?!\/\d)|\b\d+\s+\d+\/\d+(?!\/\d)|(?<![\u0590-\u05FF])-\d+\/\d+(?!\/\d)|\b\d+\/\d+(?!\/\d)|\b\d+[a-zA-Z]\/\d+(?!\/\d)|\b[a-zA-Z]\/\d+(?!\/\d)|\b\d+(?:\.\d+)?[°%²³⁴⁵]|\b[a-zA-Z]\s*=\s*-?\d[\d,.]*(?:\s*[+\-×÷*/:]\s*\d[\d,.]*)*|\b\d*[a-zA-Z]\s*[+-]\s*\d+\s*=\s*-?\d+|\(-?\d+,\s*-?\d+\)|(?<![\u0590-\u05FF\w])-\d+(?:\.\d+)?(?![\w]))/g;
 
 const PURE_EQUATION_RE =
-  /^[\s()[\]0-9a-zA-Z.,+\-×÷*/=<>≤≥≈?°%²³π✓₪]+$/;
+  /^[\s()[\]0-9a-zA-Z.,+\-×÷*/:=<>≤≥≈?°%²³⁴⁵π√✓₪]+$/;
 
 /**
  * Matches mixed numbers (`2 1/4`) or simple fractions (`3/4`, `12/5`, `x/3`)
@@ -31,12 +32,21 @@ function hasHebrew(s: string): boolean {
 }
 
 function hasMathOperators(s: string): boolean {
-  return /[+\-×÷=<>≤≥≈/]/.test(s) && /\d/.test(s);
+  return /[+\-×÷=<>≤≥≈/√²³⁴⁵°%]/.test(s) && /\d/.test(s);
+}
+
+function isPureMathExpression(s: string): boolean {
+  if (!PURE_EQUATION_RE.test(s)) return false;
+  // Reject English prose sentences with digits like "The 10-year-old boy ran fast." (multiple 2+ letter English words)
+  const words = s.match(/[a-zA-Z]{2,}/g) || [];
+  if (words.length >= 2) return false;
+  return hasMathOperators(s) || /\d\s*:\s*\d/.test(s);
 }
 
 function isLikelyDateFraction(num: string, den: string): boolean {
   if (/^\d{4}$/.test(den)) return true; // e.g., 05/2026
   if (/^\d{4}$/.test(num)) return true;
+  if (/^0\d+/.test(den) || /^0\d+/.test(num)) return true; // e.g., 15/05 or 03/09
   return false;
 }
 
@@ -118,7 +128,15 @@ function renderInlineBidi(segment: string): React.ReactNode {
 
   while ((match = re.exec(segment)) !== null) {
     const start = match.index;
-    const raw = match[0];
+    let raw = match[0];
+    // Keep trailing sentence punctuation (e.g. `.` or `,`) outside the LTR math span
+    let trailingPunct = '';
+    const punctMatch = raw.match(/([.,;!?:]+)$/);
+    if (punctMatch && !raw.endsWith('?')) {
+      trailingPunct = punctMatch[1];
+      raw = raw.slice(0, -trailingPunct.length);
+    }
+    if (!raw) continue;
     if (start > lastIndex) {
       parts.push(segment.slice(lastIndex, start));
     }
@@ -127,7 +145,10 @@ function renderInlineBidi(segment: string): React.ReactNode {
         {renderMathWithStackedFractions(raw)}
       </span>
     );
-    lastIndex = start + raw.length;
+    if (trailingPunct) {
+      parts.push(trailingPunct);
+    }
+    lastIndex = start + match[0].length;
   }
 
   if (lastIndex < segment.length) {
@@ -136,11 +157,26 @@ function renderInlineBidi(segment: string): React.ReactNode {
   return parts.length > 0 ? parts : segment;
 }
 
+/** Finds a Hebrew label colon `:` that is NOT an arithmetic division/ratio colon between digits (e.g. `54 : 9 = 6`). */
+function findLabelColonIndex(text: string): number {
+  for (let i = 1; i < text.length - 3; i++) {
+    if (text[i] !== ':') continue;
+    const before = text.slice(0, i).trimEnd();
+    const after = text.slice(i + 1).trimStart();
+    if (/\d$/.test(before) && /^\d/.test(after)) {
+      continue;
+    }
+    return i;
+  }
+  return -1;
+}
+
 /**
  * Guarantees crystal-clear Bidirectional rendering for Hebrew (RTL) + Math (LTR)
  * WITH true textbook vertical stacked fractions (numerator / horizontal bar / denominator):
  * - Hebrew explanations stay cleanly aligned right-to-left.
- * - Math equations (e.g. `640 - 200 = 440`, `(8 × 6) ÷ 2 = 24`, `3/4 + 1/4 = 1`) are ALWAYS
+ * - Pure English prose sentences stay cleanly aligned left-to-right (`dir="ltr"`).
+ * - Math equations (e.g. `640 - 200 = 440`, `(8 × 6) ÷ 2 = 24`, `3/4 + 1/4 = 1`, `√49 = 7`, `2:3`) are ALWAYS
  *   rendered left-to-right (`dir="ltr"`, `unicode-bidi: isolate`), with vertical stacked fractions!
  */
 export const BidiMathText: React.FC<BidiMathTextProps> = ({
@@ -153,33 +189,39 @@ export const BidiMathText: React.FC<BidiMathTextProps> = ({
   const trimmed = text.trim();
 
   // Case 1: Pure math equation or fraction line (zero Hebrew letters) -> full clean LTR math block
-  if (separateEquations && !hasHebrew(trimmed) && hasMathOperators(trimmed)) {
+  if (!hasHebrew(trimmed)) {
+    if (isPureMathExpression(trimmed)) {
+      if (separateEquations) {
+        return (
+          <span className={`bidi-math-block ${className}`} dir="ltr">
+            {renderMathWithStackedFractions(trimmed)}
+          </span>
+        );
+      }
+      return (
+        <span className={`math-ltr-inline ${className}`} dir="ltr">
+          {renderMathWithStackedFractions(trimmed)}
+        </span>
+      );
+    }
+    // Pure non-Hebrew text (e.g., English explanation sentences like "Does he play football?") -> clean LTR!
     return (
-      <span className={`bidi-math-block ${className}`} dir="ltr">
-        {renderMathWithStackedFractions(trimmed)}
-      </span>
-    );
-  }
-
-  // Case 1b: Pure standalone math expression even when inline (e.g. multiple-choice option "3/4" or "2 1/5")
-  if (!hasHebrew(trimmed) && hasMathOperators(trimmed)) {
-    return (
-      <span className={`math-ltr-inline ${className}`} dir="ltr">
-        {renderMathWithStackedFractions(trimmed)}
+      <span className={`bidi-mixed-inline ${className}`} dir="ltr">
+        {renderInlineBidi(trimmed)}
       </span>
     );
   }
 
   // Case 2: "Hebrew prefix: equation [optional short unit]" -> separate lines (RTL label + LTR equation)
   if (separateEquations && hasHebrew(trimmed)) {
-    const colonIdx = trimmed.indexOf(':');
+    const colonIdx = findLabelColonIndex(trimmed);
     if (colonIdx > 1 && colonIdx < trimmed.length - 3) {
       const label = trimmed.slice(0, colonIdx + 1).trim();
       const rest = trimmed.slice(colonIdx + 1).trim();
       const unitMatch = rest.match(
-        /^([()[\]0-9a-zA-Z.,\s+\-×÷*/=<>≤≥≈?°%²³π✓]+?)(?:\s+([\u0590-\u05FF"״׳'().\s]+))?$/
+        /^([()[\]0-9a-zA-Z.,\s+\-×÷*/:=<>≤≥≈?°%²³⁴⁵π√✓]+?)(?:\s+([\u0590-\u05FF"״׳'().\s]+))?$/
       );
-      if (unitMatch && hasMathOperators(unitMatch[1]) && PURE_EQUATION_RE.test(unitMatch[1].trim())) {
+      if (unitMatch && isPureMathExpression(unitMatch[1].trim())) {
         const eq = unitMatch[1].trim();
         const trailingHe = unitMatch[2]?.trim();
         return (
@@ -204,9 +246,9 @@ export const BidiMathText: React.FC<BidiMathTextProps> = ({
 
     // Case 3: Starts directly with a full equation followed by Hebrew unit (e.g. `180° - 65° = 115°.`)
     const leadingEq = trimmed.match(
-      /^([()[\]0-9a-zA-Z.,\s+\-×÷*/=<>≤≥≈?°%²³π]+)(?:\s+([\u0590-\u05FF"״׳'.,!\s]+))?$/
+      /^([()[\]0-9a-zA-Z.,\s+\-×÷*/:=<>≤≥≈?°%²³⁴⁵π√]+)(?:\s+([\u0590-\u05FF"״׳'.,!\s]+))?$/
     );
-    if (leadingEq && hasMathOperators(leadingEq[1]) && leadingEq[1].includes('=')) {
+    if (leadingEq && isPureMathExpression(leadingEq[1].trim()) && leadingEq[1].includes('=')) {
       const eq = leadingEq[1].trim();
       const tail = leadingEq[2]?.trim();
       return (

@@ -36,11 +36,22 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
 
   useEffect(() => {
     void getTtsDiagnostics().then(setDiag);
-    return registerBackHandler(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopSpeaking();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const unreg = registerBackHandler(() => {
       stopSpeaking();
       onClose();
       return true;
     });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unreg();
+    };
   }, [onClose]);
 
   const handleClose = () => {

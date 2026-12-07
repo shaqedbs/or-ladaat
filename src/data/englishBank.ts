@@ -55,7 +55,7 @@ const BASE_ENGLISH_VOCAB_LIST: VocabEntry[] = [
   { en: 'season', he: 'עונה', sentence: 'Spring is my favorite season.', grade: 5, category: 'טבע' },
   { en: 'breakfast', he: 'ארוחת בוקר', sentence: 'I eat a healthy breakfast every morning.', grade: 5, category: 'שגרה' },
   { en: 'library', he: 'ספרייה', sentence: 'We borrow books from the library.', grade: 5, category: 'מקומות' },
-  { en: 'mountain', he: 'הר', sentence: 'Mount Hermon has snow in the winter.', grade: 5, category: 'ארץ ישראל' },
+  { en: 'mountain', he: 'הר', sentence: 'Mount Hermon is a tall mountain with snow in winter.', grade: 5, category: 'ארץ ישראל' },
   { en: 'bridge', he: 'גשר', sentence: 'We walked across the wooden bridge.', grade: 5, category: 'טיול' },
   { en: 'neighbor', he: 'שכן / שכנה', sentence: 'We brought cake to our new neighbor.', grade: 5, category: 'ערכים' },
   { en: 'umbrella', he: 'מטרייה', sentence: 'Take an umbrella because it is rainy today.', grade: 5, category: 'מזג אוויר' },
@@ -171,7 +171,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'She is a kind sister.',
       options: ['am', 'is', 'are', 'be'],
       correct: 'is',
-      hints: ['עם He / She / It תמיד משתמשים ב-is!', 'She היא יחידה (נקבה).'],
+      hints: ['בדקו אם She היא יחידה או רבים.', 'עם He / She / It משתמשים בצורת היחיד של To Be!'],
       steps: ['לפי כלל To Be: He / She / It → is. לכן: She is a kind sister.'],
     },
     {
@@ -180,7 +180,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'We are ready for Shabbat!',
       options: ['am', 'is', 'are', 'was'],
       correct: 'are',
-      hints: ['We (אנחנו) הוא גוף רבים.', 'ברבים (We / You / They) משתמשים ב-are.'],
+      hints: ['We (אנחנו) הוא גוף רבים בהווה.', 'איזו צורה של To Be שייכת לגופי רבים (We / You / They)?'],
       steps: ['We → are. המשפט המלא: We are ready for Shabbat!'],
     },
     {
@@ -189,7 +189,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'I am happy to learn English.',
       options: ['am', 'is', 'are', 'has'],
       correct: 'am',
-      hints: ['ל-I יש פועל מיוחד רק לו!', 'I → am.'],
+      hints: ['ל-I יש פועל To Be מיוחד שמופיע רק איתו!', 'לא is ולא are — בחרו את הצורה הייחודית לגוף ראשון יחיד.'],
       steps: ['עם I משתמשים תמיד ב-am: I am happy to learn English.'],
     },
     {
@@ -198,7 +198,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Hodaya eats an orange after lunch.',
       options: ['a', 'an', 'are', 'is'],
       correct: 'an',
-      hints: ['בדקו את האות הראשונה של orange — האם זו תנועה (a, e, i, o, u)?', 'o היא תנועה, ולכן שמים an!'],
+      hints: ['בדקו את האות הראשונה של orange — האם זו תנועה (a, e, i, o, u)?', 'לפני צליל תנועה (o) מוסיפים n קטנה כדי שהקריאה תזרום!'],
       steps: ['המילה orange מתחילה בצליל תנועה (o), ולכן משתמשים ב-an: an orange.'],
     },
     {
@@ -207,7 +207,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'They are playing.',
       options: ['He', 'She', 'We', 'They'],
       correct: 'They',
-      hints: ['מדובר ביותר מילד אחד (רבים), ואנחנו מדברים עליהם.', 'They = הם / הן.'],
+      hints: ['מדובר ביותר מילד אחד (רבים), ואנחנו מדברים עליהם (לא עלינו).', 'בחרו את כינוי הגוף שפירושו "הם / הן".'],
       steps: ['The boys הם ברבים → מחליפים ב-They.'],
     },
   ],
@@ -218,7 +218,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Eliav has a new blue telescope.',
       options: ['have', 'has', 'is', 'are'],
       correct: 'has',
-      hints: ['אליאב הוא He (יחיד).', 'עם He / She / It משתמשים ב-has!'],
+      hints: ['אליאב הוא He (יחיד).', 'איזו צורה של הפועל "יש ל-" מסתיימת ב-s ומתאימה ל-He / She / It?'],
       steps: ['Eliav = He → has. לכן: Eliav has a new blue telescope.'],
     },
     {
@@ -227,7 +227,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'There are seven candles on the table.',
       options: ['There is', 'There are', 'It is', 'They has'],
       correct: 'There are',
-      hints: ['בדקו אם מדובר בנר אחד (יחיד) או שבעה נרות (רבים).', 'seven candles = רבים → There are!'],
+      hints: ['בדקו אם מדובר בנר אחד (יחיד) או שבעה נרות (רבים).', 'seven candles = רבים! איזו צורה של "יש" מתאימה לרבים?'],
       steps: ['מכיוון שיש שבעה נרות (רבים), משתמשים ב-There are.'],
     },
     {
@@ -236,7 +236,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'two boxes',
       options: ['boxs', 'boxes', 'boxies', 'box'],
       correct: 'boxes',
-      hints: ['מילים שנגמרות ב-x, s, sh, ch מקבלות es ברבים!', 'box + es = boxes.'],
+      hints: ['מילים שנגמרות ב-x, s, sh, ch מקבלות סיומת מיוחדת ברבים!', 'הוסיפו es בסוף המילה box.'],
       steps: ['מכיוון ש-box מסתיימת ב-x, מוסיפים es ומקבלים boxes.'],
     },
     {
@@ -245,7 +245,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'many children',
       options: ['childs', 'childes', 'children', 'childrens'],
       correct: 'children',
-      hints: ['זו מילה יוצאת דופן מפורסמת באנגלית!', 'רבים של child הוא children (בלי s בסוף!).'],
+      hints: ['זו מילה יוצאת דופן מפורסמת באנגלית — לא מוסיפים לה s!', 'צורת הרבים שלה מסתיימת ב-ren (בלי s בסוף!).'],
       steps: ['child (יחיד) → children (רבים).'],
     },
     {
@@ -254,7 +254,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Birds can fly high in the sky.',
       options: ['fly', 'flies', 'flying', 'to fly'],
       correct: 'fly',
-      hints: ['אחרי can הפועל תמיד נשאר בצורתו הפשוטה והנקייה (V1)!', 'בלי s ובלי ing.'],
+      hints: ['אחרי can הפועל תמיד נשאר בצורתו הפשוטה והנקייה (V1)!', 'בחרו את הצורה הנקייה בלי s, בלי ing ובלי to.'],
       steps: ['אחרי can כותבים פועל בסיסי: Birds can fly.'],
     },
   ],
@@ -274,7 +274,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: "Dan doesn't like rainy days.",
       options: ["don't", "doesn't", "isn't", "aren't"],
       correct: "doesn't",
-      hints: ['Dan = He. איזו מילת שלילה מתאימה ל-He/She/It בהווה פשוט?', "He/She/It → doesn't (והפועל like נשאר בלי s!)."],
+      hints: ['Dan = He. איזו מילת שלילה של Present Simple מתאימה ליחיד?', 'בחרו במילת השלילה שיש בה es (ליחיד), לא של רבים!'],
       steps: ["בשלילה של He/She/It משתמשים ב-doesn't + פועל בסיסי: Dan doesn't like."],
     },
     {
@@ -283,7 +283,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Does your sister play the piano?',
       options: ['Do', 'Does', 'Is', 'Are'],
       correct: 'Does',
-      hints: ['your sister = She.', 'שאלת Present Simple עם She מתחילה ב-Does!'],
+      hints: ['your sister = She, ויש כאן פועל ראשי (play).', 'איזו מילת עזר של Present Simple מתאימה ל-He / She / It?'],
       steps: ['your sister = She, והפועל הוא play → Does your sister play...?'],
     },
     {
@@ -292,7 +292,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'We always visit our grandparents on Shabbat.',
       options: ['visit', 'visits', 'visiting', 'visited'],
       correct: 'visit',
-      hints: ['הגוף הוא We (אנחנו) — האם מוסיפים s?', 'רק ל-He/She/It מוסיפים s; ל-We הפועל נשאר רגיל!'],
+      hints: ['הגוף הוא We (אנחנו) — האם מוסיפים s?', 'רק ל-He/She/It מוסיפים s; ל-We הפועל נשאר בצורת הבסיס (V1)!'],
       steps: ['עם I/You/We/They בהווה פשוט הפועל נשאר בצורת הבסיס: We always visit.'],
     },
     {
@@ -312,7 +312,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Listen! The children are singing a Shabbat song right now.',
       options: ['sing', 'sings', 'are singing', 'is singing'],
       correct: 'are singing',
-      hints: ['Listen! ו-right now מסמנים פעולה שמתרחשת כרגע (Present Progressive).', 'The children = רבים → are + V-ing!'],
+      hints: ['Listen! ו-right now מסמנים פעולה שמתרחשת כרגע (Present Progressive).', 'The children = רבים → בחרו פועל עזר לרבים + V-ing!'],
       steps: ['The children (רבים) + are + singing → are singing.'],
     },
     {
@@ -321,7 +321,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Eliav is writing a letter to his cousin right now.',
       options: ['writeing', 'writing', 'writting', 'writes'],
       correct: 'writing',
-      hints: ['הפועל write מסתיים ב-e שותקת.', 'משמיטים את ה-e לפני שמוסיפים ing!'],
+      hints: ['הפועל write מסתיים ב-e שותקת.', 'משמיטים את ה-e לפני שמוסיפים ing (ובלי להכפיל את ה-t)!'],
       steps: ['write → מורידים e ומוסיפים ing → writing.'],
     },
     {
@@ -330,7 +330,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'The cat is sleeping under the warm chair.',
       options: ['under', 'between', 'into', 'from'],
       correct: 'under',
-      hints: ['איזו מילה פירושה "מתחת ל-"?', 'under = מתחת.'],
+      hints: ['חשבו איפה חתול אוהב להתחבא ולישון ליד כיסא — "מתחת ל-".', 'המילה שפירושה "מתחת" מתחילה באות u!'],
       steps: ['under פירושו מתחת ל-: The cat is sleeping under the chair.'],
     },
     {
@@ -339,7 +339,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Look! I am building a tall tower with blocks.',
       options: ['am building', 'is building', 'build', 'builds'],
       correct: 'am building',
-      hints: ['Look! מציין פעולה שמתרחשת ברגע זה.', 'עם I משתמשים ב-am + V-ing.'],
+      hints: ['Look! מציין פעולה שמתרחשת ברגע זה.', 'עם I משתמשים בצורת To Be של גוף ראשון + V-ing.'],
       steps: ['I + am + building = I am building.'],
     },
   ],
@@ -368,7 +368,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Did you see the rainbow after the rain?',
       options: ['Do', 'Did', 'Was', 'Were'],
       correct: 'Did',
-      hints: ['יש במשפט פועל ראשי (see) ומדובר בעבר.', 'שאלות עבר עם פועל ראשי מתחילות תמיד ב-Did!'],
+      hints: ['יש במשפט פועל ראשי (see) ומדובר בעבר.', 'איזו מילת עזר של זמן עבר פותחת שאלה כשיש פועל ראשי?'],
       steps: ['שאלה בעבר פשוט: Did + גוף + V1 → Did you see...?'],
     },
     {
@@ -377,7 +377,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'For breakfast, Hodaya ate a banana and yogurt.',
       options: ['eated', 'eat', 'ate', 'eaten'],
       correct: 'ate',
-      hints: ['eat הוא פועל יוצא דופן (לא מוסיפים ed).', 'eat → ate.'],
+      hints: ['eat הוא פועל יוצא דופן (לא מוסיפים ed).', 'צורת ה-V2 הקצרה שלו מורכבת מ-3 אותיות בלבד ומתחילה ב-a!'],
       steps: ['צורת העבר (V2) של eat היא ate!'],
     },
     {
@@ -415,7 +415,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'Practice makes your English even better!',
       options: ['gooder', 'more good', 'better', 'best'],
       correct: 'better',
-      hints: ['good הוא תואר יוצא דופן — לא אומרים gooder!', 'good → better (טוב יותר) → the best (הכי טוב).'],
+      hints: ['good הוא תואר יוצא דופן — לא אומרים gooder ולא more good!', 'כאן משווים ("טוב יותר"), לא "הכי טוב" (the best) — בחרו את צורת ה-Comparative!'],
       steps: ['צורת היותר של good היא better!'],
     },
     {
@@ -435,7 +435,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'It is very hot in the desert. You must carry plenty of water.',
       options: ['must', "mustn't", 'was', 'did'],
       correct: 'must',
-      hints: ['מדובר בכלל בטיחות חשוב מאוד במדבר.', 'must = חייב / מוכרח.'],
+      hints: ['מדובר בכלל בטיחות חשוב מאוד במדבר ("חייבים").', 'בחרו ב-Modal חיובי שמביע חובה והכרח!'],
       steps: ['must מביע חובה והכרח, ואחריו מופיע פועל בסיסי (carry).'],
     },
     {
@@ -444,7 +444,7 @@ const GRAMMAR_BANK: Record<string, StaticQ[]> = {
       audioText: 'While we were walking in the forest, we saw a deer!',
       options: ['walked', 'were walking', 'are walking', 'walk'],
       correct: 'were walking',
-      hints: ['המילה While ("בזמן ש...") מתארת פעולה ממושכת בעבר.', 'עם We בעבר ממושך משתמשים ב-were + V-ing!'],
+      hints: ['המילה While ("בזמן ש...") מתארת פעולה ממושכת בעבר.', 'עם We בעבר ממושך משתמשים בפועל עזר לרבים בעבר + V-ing!'],
       steps: ['פעולה ממושכת בעבר: We + were + walking → While we were walking...'],
     },
     {
@@ -666,7 +666,16 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
     const grade = Number(topicId.split('-').pop()) as GradeLevel;
     const pool = ENGLISH_VOCAB_LIST.filter((v) => v.grade === grade);
     const target = pickNonRepeating(topicId, pool.length ? pool : ENGLISH_VOCAB_LIST, (v) => v.en);
-    const others = shuffle(ENGLISH_VOCAB_LIST.filter((v) => v.en !== target.en)).slice(0, 3);
+    const seenEn = new Set<string>([target.en.toLowerCase()]);
+    const seenHe = new Set<string>([target.he.trim()]);
+    const others: VocabEntry[] = [];
+    for (const v of shuffle(ENGLISH_VOCAB_LIST)) {
+      if (seenEn.has(v.en.toLowerCase()) || seenHe.has(v.he.trim())) continue;
+      seenEn.add(v.en.toLowerCase());
+      seenHe.add(v.he.trim());
+      others.push(v);
+      if (others.length >= 3) break;
+    }
     const mode = pick(['en-to-he', 'he-to-en', 'context']);
 
     if (mode === 'en-to-he') {
@@ -708,7 +717,7 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
         correctAnswer: target.en,
         hints: [
           `המילה מתחילה באות "${target.en[0].toUpperCase()}".`,
-          `נסו להאזין למילה בכפתור הרמקול!`,
+          `במילה יש ${target.en.length} אותיות והיא שייכת לנושא: ${target.category}.`,
         ],
         explanationSteps: [
           `"${target.he}" באנגלית היא "${target.en}".`,
@@ -798,7 +807,16 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
     const targetGrade = preferredGrade || 5;
     const pool = ENGLISH_VOCAB_LIST.filter((v) => Math.abs(v.grade - targetGrade) <= 1);
     const target = pickNonRepeating('eng-listening-4', pool.length ? pool : ENGLISH_VOCAB_LIST, (v) => v.en);
-    const others = shuffle(ENGLISH_VOCAB_LIST.filter((v) => v.en !== target.en)).slice(0, 3);
+    const seenEn = new Set<string>([target.en.toLowerCase()]);
+    const seenHe = new Set<string>([target.he.trim()]);
+    const others: VocabEntry[] = [];
+    for (const v of shuffle(ENGLISH_VOCAB_LIST)) {
+      if (seenEn.has(v.en.toLowerCase()) || seenHe.has(v.he.trim())) continue;
+      seenEn.add(v.en.toLowerCase());
+      seenHe.add(v.he.trim());
+      others.push(v);
+      if (others.length >= 3) break;
+    }
     return {
       id: uid('els'),
       topicId,
@@ -853,6 +871,7 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
     const targetGrade = preferredGrade || 5;
     const pool = ENGLISH_VOCAB_LIST.filter((v) => v.grade <= targetGrade + 1 && v.en.length <= 9);
     const item = pickNonRepeating('eng-spell', pool.length ? pool : ENGLISH_VOCAB_LIST, (v) => v.en);
+    const showLen = item.en.length <= 3 ? 1 : item.en.length <= 5 ? 2 : 3;
     return {
       id: uid('esw'),
       topicId,
@@ -866,7 +885,7 @@ export function generateEnglishQuestion(topicId: string, preferredGrade?: GradeL
       acceptedAnswers: [item.en.toLowerCase()],
       hints: [
         `המילה מתחילה באות "${item.en[0]}" ומכילה ${item.en.length} אותיות.`,
-        `תחילת המילה: "${item.en.slice(0, Math.min(3, item.en.length))}..."`,
+        `תחילת המילה: "${item.en.slice(0, showLen)}..."`,
       ],
       explanationSteps: [
         `האיות הנכון של "${item.he}" הוא: ${item.en}`,

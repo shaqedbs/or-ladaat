@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -26,7 +26,7 @@ import { analyzeExamSyllabusWithAI } from '../engine/gemini';
 import type { ChildProfile, CurriculumTopic, ExamPlan, Question, Subject } from '../types';
 import { daysUntil, formatHebrewDate, g, gradeLabel, resolveGenderedHebrew, subjectLabel } from '../utils/hebrew';
 import { formatHebrewCalendarDate, getDefaultSchoolYearStartYear, getNextValidExamDateIso } from '../utils/hebrewCalendar';
-import { speakEnglish } from '../utils/sound';
+import { speakEnglish, stopSpeaking } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -42,6 +42,7 @@ interface ExamPrepViewProps {
   onSaveExam: (exam: ExamPlan) => void;
   onDeleteExam: (examId: string) => void;
   onStartExamPractice: (exam: ExamPlan, topicIds: string[], dayIndex?: number) => void;
+  onStartExamVocabDrill?: (exam: ExamPlan, questions: Question[], dayIndex?: number) => void;
   onStartMockExam: (exam: ExamPlan, questions: Question[]) => void;
   onRetryMissed: (exam: ExamPlan, missed: Question[]) => void;
   onBack: () => void;
@@ -58,6 +59,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   onSaveExam,
   onDeleteExam,
   onStartExamPractice,
+  onStartExamVocabDrill,
   onStartMockExam,
   onRetryMissed,
   onBack,
@@ -70,6 +72,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   const [selectedExamId, setSelectedExamId] = useState<string | null>(myExams[0]?.id || null);
   const [creating, setCreating] = useState(myExams.length === 0);
   const [expandedReviewId, setExpandedReviewId] = useState<string | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+      stopSpeaking();
+    };
+  }, []);
 
   // Form state for new exam
   const [title, setTitle] = useState('');
@@ -102,6 +112,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   );
 
   const activeExam = myExams.find((e) => e.id === selectedExamId) || myExams[0] || null;
+  const showCreateForm = creating || !activeExam;
 
   const toggleTopic = (tid: string) => {
     setFormWarn('');
@@ -133,7 +144,10 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   };
 
   const handleAiAnalyze = async () => {
-    if (!geminiApiKey || !syllabus.trim()) return;
+    if (!geminiApiKey || !syllabus.trim() || aiLoading) return;
+    aiAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
     setAiLoading(true);
     setAiStatus('מנתח את חומר המבחן ויוצר שאלות מותאמות...');
     try {
@@ -141,8 +155,11 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         apiKey: geminiApiKey,
         subject,
         grade: child.grade,
+        gender: child.gender,
         syllabusText: syllabus,
+        signal: ctrl.signal,
       });
+      if (ctrl.signal.aborted) return;
       if (res.matchedTopicIds.length > 0) {
         setSelectedTopics(res.matchedTopicIds);
       }
@@ -151,9 +168,10 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         `✨ מעולה! ${resolveGenderedHebrew(res.studyTipHe, child)} (נוצרו גם ${res.customQuestions.length} שאלות מותאמות במיוחד לחומר שלך!)`
       );
     } catch (e) {
+      if (ctrl.signal.aborted) return;
       setAiStatus(e instanceof Error ? e.message : 'שגיאה בניתוח AI — אפשר להשתמש בזיהוי החכם המובנה.');
     } finally {
-      setAiLoading(false);
+      if (!ctrl.signal.aborted) setAiLoading(false);
     }
   };
 
@@ -218,14 +236,16 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
           <Target size={22} />
           <h1>מתכוננים למבחן — {subjectLabel(subject)}</h1>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating((v) => !v)}>
-          <Plus size={16} /> {creating ? 'הצג מבחנים קיימים' : 'מבחן חדש'}
-        </button>
+        {myExams.length > 0 && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating((v) => !v)}>
+            <Plus size={16} /> {showCreateForm ? 'הצג מבחנים קיימים' : 'מבחן חדש'}
+          </button>
+        )}
       </header>
 
       <main className="subpage-main">
         {/* Existing exams tabs */}
-        {myExams.length > 0 && !creating && (
+        {myExams.length > 0 && !showCreateForm && (
           <div className="exam-tabs-row">
             {myExams.map((ex) => {
               const left = daysUntil(ex.examDateIso);
@@ -252,7 +272,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         )}
 
         {/* CREATE NEW EXAM PLAN */}
-        {creating && (
+        {showCreateForm && (
           <form className="card-panel exam-form" onSubmit={handleCreateSubmit}>
             <h2>
               {g(
@@ -461,7 +481,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         )}
 
         {/* ACTIVE EXAM PLAN DASHBOARD */}
-        {!creating && activeExam && (
+        {!showCreateForm && activeExam && (
           <div className="exam-workspace">
             <section className="hero-card exam-hero">
               <div className="exam-hero-top">
@@ -529,12 +549,18 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() =>
-                        onStartMockExam(
-                          activeExam,
-                          buildCustomVocabDrillQuestions(activeCustomWords, child.grade, Math.min(12, Math.max(6, activeCustomWords.length)))
-                        )
-                      }
+                      onClick={() => {
+                        const drillQs = buildCustomVocabDrillQuestions(
+                          activeCustomWords,
+                          child.grade,
+                          Math.min(12, Math.max(6, activeCustomWords.length))
+                        );
+                        if (onStartExamVocabDrill) {
+                          onStartExamVocabDrill(activeExam, drillQs);
+                        } else {
+                          onStartExamPractice(activeExam, ['custom-exam-vocab']);
+                        }
+                      }}
                     >
                       ✍️ תרגול והכתבה על המילים שלי
                     </button>
@@ -657,7 +683,34 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                         <span className="done-chip">
                           <CheckCircle2 size={16} /> הושלם!
                         </span>
-                      ) : day.activityType === 'mock-exam' || day.topicIds.length === 0 ? (
+                      ) : day.activityType === 'mock-exam' ? (
+                        <button
+                          type="button"
+                          className="btn btn-accent btn-sm"
+                          onClick={() => onStartMockExam(activeExam, buildMockExamQuestions(activeExam, child))}
+                        >
+                          {g(child, 'התחל מבחן מוערך', 'התחילי מבחן מוערך')}
+                        </button>
+                      ) : day.topicIds.length === 0 && activeCustomWords.length > 0 ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            const drillQs = buildCustomVocabDrillQuestions(
+                              activeCustomWords,
+                              child.grade,
+                              Math.min(10, Math.max(6, activeCustomWords.length))
+                            );
+                            if (onStartExamVocabDrill) {
+                              onStartExamVocabDrill(activeExam, drillQs, day.dayIndex);
+                            } else {
+                              onStartExamPractice(activeExam, ['custom-exam-vocab'], day.dayIndex);
+                            }
+                          }}
+                        >
+                          {g(child, 'התחל תרגול מילים', 'התחילי תרגול מילים')}
+                        </button>
+                      ) : day.topicIds.length === 0 ? (
                         <button
                           type="button"
                           className="btn btn-accent btn-sm"

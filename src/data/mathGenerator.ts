@@ -1,4 +1,5 @@
 import type { GradeLevel, Question } from '../types';
+import { generateExpandedTopicQuestion } from './curriculumExpansion';
 
 let qSeq = 1;
 const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${qSeq++}`;
@@ -121,8 +122,13 @@ export function generateMathQuestion(topicId: string, subSkillHint?: string): Qu
       return genWord6(subSkillHint);
     case 'math-enrich-7':
       return genEnrich7(subSkillHint);
-    default:
+    default: {
+      const m = topicId.match(/-(\d)$/);
+      const inferredGrade = (m ? Math.max(0, Math.min(7, Number(m[1]))) : 5) as GradeLevel;
+      const expanded = generateExpandedTopicQuestion(topicId, inferredGrade);
+      if (expanded) return expanded;
       return genOrderOps4();
+    }
   }
 }
 
@@ -891,6 +897,28 @@ function genFracMulDiv6(subSkill?: string): Question {
     const [sn, sd] = simplifyFrac(n1 * n2, d1 * d2);
     const ans = `${sn}/${sd}`;
     const raw = `${n1 * n2}/${d1 * d2}`;
+    const optList: string[] = [ans];
+    const usedVals = new Set<string>([(sn / sd).toFixed(6)]);
+    const candidates: [number, number][] = [
+      [n1 + n2, d1 + d2],
+      [n1 * d2, d1 * n2],
+      [sn + 1, sd + 1],
+      [sn + 1, sd],
+      [Math.max(1, sn - 1), sd],
+      [sn, sd + 1],
+      [sn + 2, sd + 2],
+      [sn + 1, sd + 2],
+    ];
+    for (const [cn, cd] of candidates) {
+      if (optList.length >= 4) break;
+      if (cn <= 0 || cd <= 0) continue;
+      const [rn, rd] = simplifyFrac(cn, cd);
+      const valKey = (rn / rd).toFixed(6);
+      const label = rd === 1 ? String(rn) : `${rn}/${rd}`;
+      if (usedVals.has(valKey) || optList.includes(label)) continue;
+      usedVals.add(valKey);
+      optList.push(label);
+    }
     return {
       id: uid('m6fm'),
       topicId: 'math-frac-muldiv-6',
@@ -902,16 +930,7 @@ function genFracMulDiv6(subSkill?: string): Question {
       promptHe: 'חשבו את מכפלת השברים (וצמצמו במידת האפשר):',
       stimulus: `(${n1}/${d1}) × (${n2}/${d2}) = ?`,
       stimulusDir: 'ltr',
-      options: shuffle(
-        Array.from(
-          new Set([
-            ans,
-            `${n1 + n2}/${d1 + d2}`,
-            `${n1 * d2}/${d1 * n2}`,
-            `${sn + 1}/${sd + 1}`,
-          ])
-        )
-      ),
+      options: shuffle(optList),
       correctAnswer: ans,
       acceptedAnswers: [ans, raw],
       hints: [
@@ -934,6 +953,7 @@ function genFracMulDiv6(subSkill?: string): Question {
     { n1: 3, d1: 4, n2: 1, d2: 4, ans: '3', he: '3' },
   ];
   const c = pick(cases);
+  const divOpts = Array.from(new Set([c.he, '1/2', '3/4', '4', '1/4', '3'])).slice(0, 4);
   return {
     id: uid('m6fd'),
     topicId: 'math-frac-muldiv-6',
@@ -945,7 +965,7 @@ function genFracMulDiv6(subSkill?: string): Question {
     promptHe: 'חשבו את תרגיל חילוק השברים:',
     stimulus: `(${c.n1}/${c.d1}) ÷ (${c.n2}/${c.d2}) = ?`,
     stimulusDir: 'ltr',
-    options: shuffle(Array.from(new Set([c.he, '1/2', '3/4', '4', '1/4'])).slice(0, 4)),
+    options: shuffle(divOpts),
     correctAnswer: c.he,
     hints: [
       'זכרו: חילוק בשבר שווה לכפל בהופכי שלו!',
@@ -965,6 +985,21 @@ function genDecMulDiv6(subSkill?: string): Question {
     const isMul = Math.random() > 0.5;
     const fac = pick([10, 100]);
     const ans = isMul ? Number((base * fac).toFixed(2)) : Number((base / fac).toFixed(4));
+    const optList: string[] = [String(ans)];
+    const seenVals = new Set<number>([ans]);
+    const cands = [
+      Number((isMul ? base / fac : base * fac).toFixed(4)),
+      Number((isMul ? base * (fac === 10 ? 100 : 10) : base / (fac === 10 ? 100 : 10)).toFixed(4)),
+      Number((base + fac).toFixed(2)),
+      Number((ans * 10).toFixed(3)),
+      Number((ans + 1).toFixed(3)),
+    ];
+    for (const v of cands) {
+      if (optList.length >= 4) break;
+      if (seenVals.has(v)) continue;
+      seenVals.add(v);
+      optList.push(String(v));
+    }
     return {
       id: uid('m6dm'),
       topicId: 'math-dec-muldiv-6',
@@ -976,12 +1011,7 @@ function genDecMulDiv6(subSkill?: string): Question {
       promptHe: 'חשבו באמצעות הזזת הנקודה העשרונית:',
       stimulus: `${base} ${isMul ? '×' : '÷'} ${fac} = ?`,
       stimulusDir: 'ltr',
-      options: shuffle([
-        String(ans),
-        String(Number((isMul ? base / fac : base * fac).toFixed(4))),
-        String(Number((isMul ? base * (fac === 10 ? 100 : 10) : base / (fac === 10 ? 100 : 10)).toFixed(4))),
-        String(Number((base + fac).toFixed(2))),
-      ]),
+      options: shuffle(optList),
       correctAnswer: String(ans),
       hints: [
         isMul ? 'בכפל המספר גדל — הנקודה זזה ימינה.' : 'בחילוק המספר קטן — הנקודה זזה שמאלה.',
@@ -997,6 +1027,22 @@ function genDecMulDiv6(subSkill?: string): Question {
     const a = randInt(2, 9);
     const b = randInt(2, 8);
     const ans = Number(((a / 10) * (b / 10)).toFixed(2));
+    const ansLabel = ans.toFixed(2);
+    const optList: string[] = [ansLabel];
+    const seenVals = new Set<number>([ans]);
+    const cands: [number, string][] = [
+      [Number(((a * b) / 10).toFixed(2)), ((a * b) / 10).toFixed(1)],
+      [a * b, String(a * b)],
+      [Number(((a + b) / 10).toFixed(2)), ((a + b) / 10).toFixed(1)],
+      [Number(((a * b + 1) / 100).toFixed(2)), ((a * b + 1) / 100).toFixed(2)],
+      [Number(((a * b + 10) / 100).toFixed(2)), ((a * b + 10) / 100).toFixed(2)],
+    ];
+    for (const [numVal, label] of cands) {
+      if (optList.length >= 4) break;
+      if (seenVals.has(numVal)) continue;
+      seenVals.add(numVal);
+      optList.push(label);
+    }
     return {
       id: uid('m6dd'),
       topicId: 'math-dec-muldiv-6',
@@ -1008,24 +1054,15 @@ function genDecMulDiv6(subSkill?: string): Question {
       promptHe: 'חשבו את המכפלה:',
       stimulus: `0.${a} × 0.${b} = ?`,
       stimulusDir: 'ltr',
-      options: shuffle(
-        Array.from(
-          new Set([
-            ans.toFixed(2),
-            ((a * b) / 10).toFixed(1),
-            String(a * b),
-            ((a + b) / 10).toFixed(1),
-          ])
-        )
-      ),
-      correctAnswer: ans.toFixed(2),
+      options: shuffle(optList),
+      correctAnswer: ansLabel,
       hints: [
         `כפלו קודם בלי נקודות: ${a} × ${b} = ${a * b}.`,
         'יש ספרה אחת אחרי הנקודה בכל מספר → סך הכול 2 ספרות אחרי הנקודה בתוצאה!',
       ],
       explanationSteps: [
         `${a} × ${b} = ${a * b}.`,
-        `ממקמים 2 ספרות מימין לנקודה העשרונית ומקבלים ${ans.toFixed(2)}.`,
+        `ממקמים 2 ספרות מימין לנקודה העשרונית ומקבלים ${ansLabel}.`,
       ],
     };
   }
@@ -1075,7 +1112,9 @@ function genPercent6(subSkill?: string): Question {
       correctAnswer: String(ans),
       hints: [
         `${pct}% פירושו ${pct} חלקי 100 (כלומר ${pct === 50 ? 'חצי' : pct === 25 ? 'רבע' : pct === 10 ? 'עשירית' : pct === 20 ? 'חמישית' : 'שלושה רבעים'}).`,
-        `10% מתוך ${base} הם ${base / 10}. השתמשו בזה כדי למצוא ${pct}%!`,
+        pct === 10
+          ? `כדי למצוא 10% מתוך ${base}, חלקו את ${base} ב-10!`
+          : `10% מתוך ${base} הם ${base / 10}. השתמשו בזה כדי למצוא ${pct}%!`,
       ],
       explanationSteps: [
         `נחשב (${pct} ÷ 100) × ${base}.`,
@@ -1140,19 +1179,19 @@ function genRatio6(subSkill?: string): Question {
 // STRAND 3: GEOMETRY & MEASUREMENT (with SVG Diagrams!)
 // ---------------------------------------------------------------------------
 
-const STORY_NAMES = [
-  'איתי',
-  'תמר',
-  'נועם',
-  'יעל',
-  'אורי',
-  'שירה',
-  'יואב',
-  'מעיין',
-  'נדב',
-  'איילה',
-  'דביר',
-  'הילה',
+const STORY_NAMES: { name: string; m: boolean }[] = [
+  { name: 'איתי', m: true },
+  { name: 'תמר', m: false },
+  { name: 'נועם', m: true },
+  { name: 'יעל', m: false },
+  { name: 'אורי', m: true },
+  { name: 'שירה', m: false },
+  { name: 'יואב', m: true },
+  { name: 'מעיין', m: false },
+  { name: 'נדב', m: true },
+  { name: 'איילה', m: false },
+  { name: 'דביר', m: true },
+  { name: 'הילה', m: false },
 ];
 
 function genGeoShapes3(subSkill?: string): Question {
@@ -1230,10 +1269,10 @@ function genGeoShapes3(subSkill?: string): Question {
     { name: 'מתומן', sides: 8, otherExample: 'למשל: במשושה יש 6 צלעות (והתמרור "עצור" הוא מתומן!).' },
   ];
   const p = pick(polys);
-  const childName = pick(STORY_NAMES);
+  const child = pick(STORY_NAMES);
   const prompts = [
     `כמה צלעות יש למצולע שנקרא "${p.name}"?`,
-    `${childName} צייר במחברת הגאומטריה "${p.name}". כמה צלעות יש לצורה הזו?`,
+    `${child.name} ${child.m ? 'צייר' : 'ציירה'} במחברת הגאומטריה "${p.name}". כמה צלעות יש לצורה הזו?`,
   ];
   return {
     id: uid('g3pl'),
@@ -1340,15 +1379,15 @@ function genGeoRectArea4(subSkill?: string): Question {
   const h = randInt(3, 8);
   const person = pick(STORY_NAMES);
   const areaContexts = [
-    `משפחתו של ${person} בונה סוכה מלבנית שאורכה ${w} מטרים ורוחבה ${h} מטרים. מהו שטח רצפת הסוכה במ״ר?`,
-    `${person} מתכנן גינת פרחים מלבנית באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטח הגינה במ״ר?`,
-    `שטיח מלבני בחדר של ${person} הוא באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטח השטיח במ״ר?`,
-    `לוח המודעות המלבני בכיתה של ${person} הוא באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטחו במ״ר?`,
+    `${person.m ? 'משפחתו' : 'משפחתה'} של ${person.name} בונה סוכה מלבנית שאורכה ${w} מטרים ורוחבה ${h} מטרים. מהו שטח רצפת הסוכה במ״ר?`,
+    `${person.name} ${person.m ? 'מתכנן' : 'מתכננת'} גינת פרחים מלבנית באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטח הגינה במ״ר?`,
+    `שטיח מלבני בחדר של ${person.name} הוא באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטח השטיח במ״ר?`,
+    `לוח המודעות המלבני בכיתה של ${person.name} הוא באורך ${w} מטרים וברוחב ${h} מטרים. מהו שטחו במ״ר?`,
   ];
   const perimContexts = [
     `רוצים לתלות שרשרת קישוטים סביב כל דפנות הסוכה המלבנית (${w} מ׳ על ${h} מ׳). מהו היקף הסוכה במטרים?`,
-    `${person} רוצה לשים גדר עץ מסביב לגינה המלבנית (${w} מ׳ אורך ו-${h} מ׳ רוחב). מהו אורך הגדר (ההיקף) במטרים?`,
-    `מגרש משחקים מלבני הוא באורך ${w} מטרים וברוחב ${h} מטרים. כמה מטרים עובר ${person} כשהוא מקיף אותו סיבוב אחד שלם?`,
+    `${person.name} רוצה לשים גדר עץ מסביב לגינה המלבנית (${w} מ׳ אורך ו-${h} מ׳ רוחב). מהו אורך הגדר (ההיקף) במטרים?`,
+    `מגרש משחקים מלבני הוא באורך ${w} מטרים וברוחב ${h} מטרים. כמה מטרים ${person.m ? 'עובר' : 'עוברת'} ${person.name} ${person.m ? 'כשהוא מקיף' : 'כשהיא מקיפה'} אותו סיבוב אחד שלם?`,
   ];
 
   if (mode === 'area') {
@@ -1385,7 +1424,7 @@ function genGeoRectArea4(subSkill?: string): Question {
       kind: 'numeric-input',
       subSkill: 'missing-side',
       promptHe: `שטח של מלבן הוא ${area} מ״ר, ואורך אחת הצלעות שלו הוא ${w} מטרים. מהו אורך הצלע השנייה במטרים?`,
-      diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳' } },
+      diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'מ׳', hideHeight: true, areaLabel: `${area} מ״ר` } },
       correctAnswer: String(h),
       hints: [
         `אנחנו יודעים ש-אורך × רוחב = שטח (${area}).`,
@@ -1461,7 +1500,7 @@ function genGeoTriangles5(subSkill?: string): Question {
       kind: 'numeric-input',
       subSkill: 'isosceles-perim',
       promptHe: `למשולש שווה-שוקיים יש שתי שוקיים שוות שאורך כל אחת מהן ${leg} ס״מ, ובסיס שאורכו ${base} ס״מ. מהו היקף המשולש בס״מ?`,
-      diagram: { type: 'triangle', data: { mode: 'area', base, height: leg } },
+      diagram: { type: 'triangle', data: { mode: 'isosceles', base, leg } },
       correctAnswer: String(ans),
       hints: [
         'במשולש שווה-שוקיים יש שתי צלעות באורך זהה ועוד צלע בסיס אחת.',
@@ -1640,7 +1679,7 @@ function genGeoUnits5(subSkill?: string): Question {
       strand: 'geometry',
       kind: 'numeric-input',
       subSkill: 'm-to-cm',
-      promptHe: `${person} מדד חבל באורך ${meters} מטרים. כמה סנטימטרים אורך החבל?`,
+      promptHe: `${person.name} ${person.m ? 'מדד' : 'מדדה'} חבל באורך ${meters} מטרים. כמה סנטימטרים אורך החבל?`,
       correctAnswer: String(cm),
       hints: ['בכל 1 מטר יש 100 ס"מ.', `כפלו ${meters} × 100!`],
       explanationSteps: [`1 מטר = 100 ס"מ.`, `${meters} × 100 = ${cm} ס"מ.`],
@@ -1659,7 +1698,7 @@ function genGeoUnits5(subSkill?: string): Question {
       strand: 'geometry',
       kind: 'numeric-input',
       subSkill: 'kg-to-g',
-      promptHe: `לטיול המשפחתי של ${person} לקחו ${kg} קילוגרם ${fruit}. כמה גרמים זה?`,
+      promptHe: `לטיול המשפחתי של ${person.name} לקחו ${kg} קילוגרם ${fruit}. כמה גרמים זה?`,
       correctAnswer: String(gVal),
       hints: ['בכל 1 ק"ג יש 1,000 גרם.', `כפלו ${kg} × 1,000!`],
       explanationSteps: [`1 ק"ג = 1,000 גרם.`, `${kg} × 1,000 = ${gVal} גרם.`],
@@ -1678,7 +1717,7 @@ function genGeoUnits5(subSkill?: string): Question {
       strand: 'geometry',
       kind: 'numeric-input',
       subSkill: 'hours-to-min',
-      promptHe: `פעילות בכיתה של ${person} נמשכה ${hrsWord} ו-${mins} דקות. כמה דקות זה בסך הכול?`,
+      promptHe: `פעילות בכיתה של ${person.name} נמשכה ${hrsWord} ו-${mins} דקות. כמה דקות זה בסך הכול?`,
       correctAnswer: String(ans),
       hints: ['בשעה אחת יש 60 דקות (לא 100!).', `חשבו קודם ${hrs} × 60 = ${hrs * 60}, ואז הוסיפו ${mins}.`],
       explanationSteps: [`${hrsWord} = ${hrs} × 60 = ${hrs * 60} דקות.`, `${hrs * 60} + ${mins} = ${ans} דקות.`],
@@ -1696,7 +1735,7 @@ function genGeoUnits5(subSkill?: string): Question {
       strand: 'geometry',
       kind: 'numeric-input',
       subSkill: 'km-to-m',
-      promptHe: `מסלול ההליכה בטיול השנתי של ${person} הוא באורך ${km} קילומטרים. כמה מטרים זה?`,
+      promptHe: `מסלול ההליכה בטיול השנתי של ${person.name} הוא באורך ${km} קילומטרים. כמה מטרים זה?`,
       correctAnswer: String(mVal),
       hints: ['בכל 1 קילומטר יש 1,000 מטרים.', `כפלו ${km} × 1,000.`],
       explanationSteps: [`1 ק"מ = 1,000 מטר.`, `${km} × 1,000 = ${mVal} מטרים.`],
@@ -1721,7 +1760,7 @@ function genGeoUnits5(subSkill?: string): Question {
 
 function genGeoCircle6(subSkill?: string): Question {
   const mode = subSkill || pick(['circumference', 'area', 'diameter']);
-  const r = pick([2, 3, 4, 5, 6, 7, 8, 9, 10, 12]);
+  const r = pick([3, 4, 5, 6, 7, 8, 9, 10, 12]);
   if (mode === 'diameter') {
     const d = r * 2;
     return {
@@ -1745,6 +1784,15 @@ function genGeoCircle6(subSkill?: string): Question {
   if (mode === 'circumference') {
     const d = r * 2;
     const ans = Number((d * 3.14).toFixed(2));
+    const optSet = new Set<string>([`${ans} ס"מ`]);
+    for (const cand of [
+      `${Number((r * 3.14).toFixed(2))} ס"מ`,
+      `${Number((r * r * 3.14).toFixed(2))} ס"מ`,
+      `${d * 3} ס"מ`,
+      `${Number(((d + 2) * 3.14).toFixed(2))} ס"מ`,
+    ]) {
+      if (optSet.size < 4) optSet.add(cand);
+    }
     return {
       id: uid('g6cc'),
       topicId: 'geo-circle-6',
@@ -1755,12 +1803,7 @@ function genGeoCircle6(subSkill?: string): Question {
       subSkill: 'circumference',
       promptHe: `חשבו את היקף המעגל שרדיוסו r = ${r} ס״מ (השתמשו ב-π ≈ 3.14):`,
       diagram: { type: 'circle', data: { radius: r } },
-      options: shuffle([
-        `${ans} ס"מ`,
-        `${Number((r * 3.14).toFixed(2))} ס"מ`,
-        `${Number((r * r * 3.14).toFixed(2))} ס"מ`,
-        `${d * 3} ס"מ`,
-      ]),
+      options: shuffle(Array.from(optSet)),
       correctAnswer: `${ans} ס"מ`,
       hints: [
         `קודם מצאו את הקוטר: d = 2 × ${r} = ${d} ס"מ.`,
@@ -1773,6 +1816,15 @@ function genGeoCircle6(subSkill?: string): Question {
     };
   }
   const ans = Number((r * r * 3.14).toFixed(2));
+  const areaOptSet = new Set<string>([`${ans} סמ"ר`]);
+  for (const cand of [
+    `${Number((2 * r * 3.14).toFixed(2))} סמ"ר`,
+    `${Number((r * 3.14).toFixed(2))} סמ"ר`,
+    `${r * r} סמ"ר`,
+    `${Number(((r + 1) * (r + 1) * 3.14).toFixed(2))} סמ"ר`,
+  ]) {
+    if (areaOptSet.size < 4) areaOptSet.add(cand);
+  }
   return {
     id: uid('g6ca'),
     topicId: 'geo-circle-6',
@@ -1783,12 +1835,7 @@ function genGeoCircle6(subSkill?: string): Question {
     subSkill: 'area',
     promptHe: `חשבו את שטח העיגול שרדיוסו r = ${r} ס״מ (π ≈ 3.14):`,
     diagram: { type: 'circle', data: { radius: r, shadeArea: true } },
-    options: shuffle([
-      `${ans} סמ"ר`,
-      `${Number((2 * r * 3.14).toFixed(2))} סמ"ר`,
-      `${Number((r * 3.14).toFixed(2))} סמ"ר`,
-      `${r * r} סמ"ר`,
-    ]),
+    options: shuffle(Array.from(areaOptSet)),
     correctAnswer: `${ans} סמ"ר`,
     hints: [
       'נוסחת שטח עיגול: r × r × π (רדיוס בריבוע כפול 3.14).',
@@ -1815,7 +1862,7 @@ function genGeoSolids6(subSkill?: string): Question {
       strand: 'geometry',
       kind: 'numeric-input',
       subSkill: 'cube-volume',
-      promptHe: `${person} בנה קובייה שכל צלע (מקצוע) שלה באורך ${edge} ס״מ. מהו נפח הקובייה בסמ״ק?`,
+      promptHe: `${person.name} ${person.m ? 'בנה' : 'בנתה'} קובייה שכל צלע (מקצוע) שלה באורך ${edge} ס״מ. מהו נפח הקובייה בסמ״ק?`,
       diagram: { type: 'solid-prism', data: { l: edge, w: edge, h: edge } },
       correctAnswer: String(vol),
       hints: [
@@ -1834,7 +1881,7 @@ function genGeoSolids6(subSkill?: string): Question {
   const vol = l * w * h;
   const boxes = [
     `חשבו את נפח התיבה שלפניכם בסמ״ק (אורך ${l}, רוחב ${w}, גובה ${h} ס״מ):`,
-    `${person} ממלא אקווריום מלבני באורך ${l} ס״מ, רוחב ${w} ס״מ וגובה ${h} ס״מ. מהו הנפח שלו בסמ״ק?`,
+    `${person.name} ${person.m ? 'ממלא' : 'ממלאת'} אקווריום מלבני באורך ${l} ס״מ, רוחב ${w} ס״מ וגובה ${h} ס״מ. מהו הנפח שלו בסמ״ק?`,
     `קופסת מתנה בצורת תיבה היא באורך ${l} ס״מ, רוחב ${w} ס״מ וגובה ${h} ס״מ. מהו נפחה בסמ״ק?`,
   ];
   return {
@@ -1872,8 +1919,8 @@ function genWord4(subSkill?: string): Question {
     const extra = randInt(3, 14);
     const ans = boxes * perBox + extra;
     const stories = [
-      `לכבוד פורים הכינו בכיתה של ${person} ${boxes} סלסילות למשלוח מנות. בכל סלסילה שמו ${perBox} אוזני המן, ועוד ${extra} אוזני המן נשארו על המגש לכיבוד. כמה אוזני המן היו בסך הכול?`,
-      `${person} סידר ${boxes} ארגזי ספרים לגמ״ח השכונתי. בכל ארגז נכנסו ${perBox} ספרים, ועוד ${extra} ספרים הונחו על המדף. כמה ספרים היו בסך הכול?`,
+      `לכבוד פורים הכינו בכיתה של ${person.name} ${boxes} סלסילות למשלוח מנות. בכל סלסילה שמו ${perBox} אוזני המן, ועוד ${extra} אוזני המן נשארו על המגש לכיבוד. כמה אוזני המן היו בסך הכול?`,
+      `${person.name} ${person.m ? 'סידר' : 'סידרה'} ${boxes} ארגזי ספרים לגמ״ח השכונתי. בכל ארגז נכנסו ${perBox} ספרים, ועוד ${extra} ספרים הונחו על המדף. כמה ספרים היו בסך הכול?`,
     ];
     return {
       id: uid('m4w1'),
@@ -1907,7 +1954,7 @@ function genWord4(subSkill?: string): Question {
       strand: 'reasoning',
       kind: 'numeric-input',
       subSkill: 'library',
-      promptHe: `בפעילות של ${person} חילקו ${total} מדבקות כוכב באופן שווה בין ${teams} קבוצות. כמה מדבקות קיבלה כל קבוצה?`,
+      promptHe: `בפעילות של ${person.name} חילקו ${total} מדבקות כוכב באופן שווה בין ${teams} קבוצות. כמה מדבקות קיבלה כל קבוצה?`,
       correctAnswer: String(perTeam),
       hints: [
         'כשמחלקים כמות באופן שווה בין קבוצות — משתמשים בפעולת חילוק!',
@@ -1933,7 +1980,7 @@ function genWord4(subSkill?: string): Question {
     strand: 'reasoning',
     kind: 'numeric-input',
     subSkill: 'trip',
-    promptHe: `ל${person} היו ${start} ₪ לקניית ציוד. קנו ${qty} ${item} במחיר ${price} ₪ לכל יחידה. כמה שקלים עודף נשארו?`,
+    promptHe: `ל${person.name} היו ${start} ₪ לקניית ציוד. קנו ${qty} ${item} במחיר ${price} ₪ לכל יחידה. כמה שקלים עודף נשארו?`,
     correctAnswer: String(ans),
     hints: [
       `שלב 1: חשבו כמה עלו כל ה${item} יחד (${qty} × ${price}).`,
@@ -1955,8 +2002,8 @@ function genStats5(subSkill?: string): Question {
   const sum = vals.reduce((a, b) => a + b, 0);
   const person = pick(STORY_NAMES);
   const titles = [
-    { prompt: `הגרף מציג כמה עמודי ספר קרא ${person} בארבעה ימים. מהו הממוצע היומי?`, chart: 'עמודים ביום' },
-    { prompt: `הגרף מציג כמה תרגילים פתר ${person} בארבעה ימים. מהו הממוצע היומי?`, chart: 'תרגילים ביום' },
+    { prompt: `הגרף מציג כמה עמודי ספר ${person.m ? 'קרא' : 'קראה'} ${person.name} בארבעה ימים. מהו הממוצע היומי?`, chart: 'עמודים ביום' },
+    { prompt: `הגרף מציג כמה תרגילים ${person.m ? 'פתר' : 'פתרה'} ${person.name} בארבעה ימים. מהו הממוצע היומי?`, chart: 'תרגילים ביום' },
   ];
   const chosen = pick(titles);
   return {
@@ -1992,7 +2039,7 @@ function genWord6(subSkill?: string): Question {
     const ans = num * mult;
     const trips = [
       `לטיול השנתי לירושלים יצאו ${total} תלמידים. ${num}/${den} מהתלמידים בחרו במסלול עיר דוד. כמה תלמידים בחרו במסלול עיר דוד?`,
-      `בספריית בית הספר של ${person} יש ${total} ספרי הרפתקאות. ${num}/${den} מהם הושאלו השבוע. כמה ספרים הושאלו השבוע?`,
+      `בספריית בית הספר של ${person.name} יש ${total} ספרי הרפתקאות. ${num}/${den} מהם הושאלו השבוע. כמה ספרים הושאלו השבוע?`,
       `במבצע חסד אספו ${total} חבילות מזון. ${num}/${den} מהחבילות כבר חולקו בבוקר. כמה חבילות חולקו בבוקר?`,
     ];
     return {
@@ -2020,7 +2067,7 @@ function genWord6(subSkill?: string): Question {
     const pct = pick([10, 20, 25, 50]);
     const off = (base * pct) / 100;
     const finalPrice = base - off;
-    const item = pick(['תיק בית ספר', 'משחק קופסה', 'אופניים לילדים', 'זוג נעלי ספורט', 'שעון יד']);
+    const item = pick(['תיק בית ספר', 'משחק קופסה', 'קורקינט לילדים', 'זוג נעלי ספורט', 'שעון יד']);
     return {
       id: uid('m6w3'),
       topicId: 'math-word-6',
@@ -2029,11 +2076,11 @@ function genWord6(subSkill?: string): Question {
       strand: 'reasoning',
       kind: 'numeric-input',
       subSkill: 'discount',
-      promptHe: `${item} בחנות עולה ${base} ₪. ${person} קנה אותו במבצע של ${pct}% הנחה. כמה שקלים שילם ${person} לאחר ההנחה?`,
+      promptHe: `${item} בחנות עולה ${base} ₪. ${person.name} ${person.m ? 'קנה' : 'קנתה'} אותו במבצע של ${pct}% הנחה. כמה שקלים ${person.m ? 'שילם' : 'שילמה'} ${person.name} לאחר ההנחה?`,
       correctAnswer: String(finalPrice),
       hints: [
         `שלב 1: חשבו כמה שקלים שווה ההנחה (${pct}% מתוך ${base}).`,
-        `שלב 2: חסרו את סכום ההנחה (${off} ₪) מהמחיר המקורי (${base} ₪).`,
+        `שלב 2: חסרו את סכום ההנחה מהמחיר המקורי (${base} ₪).`,
       ],
       explanationSteps: [
         `סכום ההנחה (${pct}% מ-${base}): ${base} × ${pct} ÷ 100 = ${off} ₪.`,
@@ -2047,7 +2094,7 @@ function genWord6(subSkill?: string): Question {
   const vehicles = [
     `אוטובוס נסע ממרכז הארץ לצפון במהירות קבועה של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שעבר האוטובוס בקילומטרים?`,
     `רכבת ישראל נסעה במהירות קבועה של ${speed} קמ״ש במשך ${hours} שעות. כמה קילומטרים עברה הרכבת?`,
-    `משפחתו של ${person} נסעה לטיול בגולן במהירות ממוצעת של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שנסעו בק״מ?`,
+    `${person.m ? 'משפחתו' : 'משפחתה'} של ${person.name} נסעה לטיול בגולן במהירות ממוצעת של ${speed} קמ״ש במשך ${hours} שעות. מהו המרחק שנסעו בק״מ?`,
   ];
   return {
     id: uid('m6w2'),
@@ -2100,6 +2147,18 @@ function genEnrich7(subSkill?: string): Question {
   const a = randInt(-8, -2);
   const b = randInt(5, 13);
   const ans = a + b;
+  const secondHint =
+    ans > 0
+      ? `עד 0 צריך ${Math.abs(a)} צעדים — כמה צעדים נשארו מעל 0?`
+      : ans === 0
+        ? `בדיוק ${Math.abs(a)} צעדים ימינה מביאים אותנו לנקודת האפס!`
+        : `עולים ${b} צעדים מתוך ${Math.abs(a)} שצריך כדי להגיע לאפס — עדיין נשארים מתחת לאפס!`;
+  const secondStep =
+    ans > 0
+      ? `נשארו עוד ${b} - ${Math.abs(a)} = ${ans} מעלות מעל האפס, ולכן התוצאה היא ${ans}°C.`
+      : ans === 0
+        ? `עלינו בדיוק ${b} מעלות והגענו בדיוק ל-0°C.`
+        : `התקדמנו ${b} צעדים לכיוון 0 ועדיין נשארנו ${Math.abs(ans)} מעלות מתחת לאפס, ולכן התוצאה היא ${ans}°C.`;
   return {
     id: uid('m7ng'),
     topicId: 'math-enrich-7',
@@ -2115,12 +2174,12 @@ function genEnrich7(subSkill?: string): Question {
     options: makeSignedOptions(ans, [-2, 2, -(a + b) - 2, a - b]),
     correctAnswer: String(ans),
     hints: [
-      `התחילו מ-${a} על ציר המספרים והתקדמו ${b} צעדים ימינה (למעלה).`,
-      `עד 0 צריך ${Math.abs(a)} צעדים — כמה צעדים נשארו מעל 0?`,
+      `התחילו מ-(${a}) על ציר המספרים והתקדמו ${b} צעדים ימינה (למעלה).`,
+      secondHint,
     ],
     explanationSteps: [
-      `מ-${a} עד 0 עולים ${Math.abs(a)} מעלות.`,
-      `נשארו עוד ${b} - ${Math.abs(a)} = ${ans} מעלות מעל האפס, ולכן התוצאה היא ${ans}°C.`,
+      `מ-(${a}) עד 0 צריך לעלות ${Math.abs(a)} מעלות.`,
+      secondStep,
     ],
   };
 }
@@ -2182,7 +2241,10 @@ function genKinderCompare0(): Question {
       stimulus: `${n}  ←  ?`,
       options: makeNumericOptions(ans, [-2, -1, 1, 2]),
       correctAnswer: String(ans),
-      hints: [`נִסְפֹּר בְּקוֹל: ..., ${Math.max(1, n - 1)}, ${n}, ... מָה בָּא אַחֲרֵי?`, `אַחֲרֵי ${n} בָּא ${ans}!`],
+      hints: [
+        `נִסְפֹּר בְּקוֹל: ..., ${Math.max(1, n - 1)}, ${n}, ... מָה בָּא אַחֲרֵי?`,
+        `הוֹסִיפִי עוֹד אֶצְבַּע אַחַת אַחֲרֵי ${n} וְסִפְרִי כַּמָּה יֵשׁ!`,
+      ],
       explanationSteps: [`מְצֻיָּן! בַּסְּפִירָה אַחֲרֵי ${n} מַגִּיעַ הַמִּסְפָּר ${ans}!`],
     };
   }
@@ -2202,7 +2264,10 @@ function genKinderCompare0(): Question {
       stimulus: `?  ←  ${n}`,
       options: makeNumericOptions(ans, [-1, 1, 2, 3]),
       correctAnswer: String(ans),
-      hints: [`נִסְפֹּר מֵ-1 וְנִשְׁמַע מָה אוֹמְרִים לִפְנֵי ${n}!`, `לִפְנֵי ${n} בָּא ${ans}!`],
+      hints: [
+        `נִסְפֹּר מֵ-1 וְנִשְׁמַע מָה אוֹמְרִים לִפְנֵי ${n}!`,
+        `הָרִימִי ${n} אֶצְבָּעוֹת וְהוֹרִידִי אֶצְבַּע אַחַת — כַּמָּה נִשְׁאֲרוּ?`,
+      ],
       explanationSteps: [`יֹופִי! לִפְנֵי ${n} בָּא הַמִּסְפָּר ${ans}!`],
     };
   }
@@ -2220,7 +2285,10 @@ function genKinderCompare0(): Question {
     audioHe: 'איזה מספר הוא הכי גדול מבין המספרים שלפנייך?',
     options: nums.map(String),
     correctAnswer: String(maxVal),
-    hints: ['הַמִּסְפָּר שֶׁמַּגִּיעַ הֲכִי מְאֻחָר בַּסְּפִירָה הוּא הֲכִי גָּדוֹל!', `הַמִּסְפָּר הַגָּדוֹל בְּיוֹתֵר כָּאן הוּא ${maxVal}.`],
+    hints: [
+      'הַמִּסְפָּר שֶׁמַּגִּיעַ הֲכִי מְאֻחָר בַּסְּפִירָה הוּא הֲכִי גָּדוֹל!',
+      'סִפְרִי מֵ-1 עַד 10 וּבִדְקִי אֵיזֶה מֵהַמִּסְפָּרִים בַּכַּפְתּוֹרִים מַגִּיעַ אַחֲרוֹן!',
+    ],
     explanationSteps: [`כָּל הַכָּבוֹד! ${maxVal} הוּא הַמִּסְפָּר הֲכִי גָּדוֹל!`],
   };
 }
@@ -2244,7 +2312,7 @@ function genKinderAdd0(): Question {
     correctAnswer: String(ans),
     hints: [
       `בַּקְּבוּצָה הָרִאשׁוֹנָה יֵשׁ ${a}, וּבַשְּׁנִיָּה יֵשׁ ${b} — סִפְרִי אֶת כֻּלָּם יַחַד!`,
-      `${a} וְעוֹד ${b} שָׁוֶה ${ans}.`,
+      `הַתְחִילִי מֵ-${a} וְהַמְשִׁיכִי לִסְפֹּר עוֹד ${b} קָדִימָה עַל הָאֶצְבָּעוֹת!`,
     ],
     explanationSteps: [`מְצֻיָּן! ${a} + ${b} = ${ans} ${obj.plural} ${obj.emoji}!`],
   };
@@ -2268,8 +2336,8 @@ function genKinderSub0(): Question {
     options: makeNumericOptions(ans, [-2, -1, 1, 2]),
     correctAnswer: String(ans),
     hints: [
-      `סִפְרִי רַק אֶת הַ-${obj.plural} שֶׁלֹּא מֻצְלָלִים!`,
-      `${total} פָּחוֹת ${take} שָׁוֶה ${ans}.`,
+      `סִפְרִי רַק אֶת הַ-${obj.plural} הַצִּבְעוֹנִיִּים שֶׁלֹּא מְחֻקִּים!`,
+      `הָרִימִי ${total} אֶצְבָּעוֹת וְהוֹרִידִי ${take} — כַּמָּה אֶצְבָּעוֹת נִשְׁאֲרוּ?`,
     ],
     explanationSteps: [`כָּל הַכָּבוֹד! ${total} − ${take} = ${ans} ${obj.plural} נִשְׁאֲרוּ!`],
   };
@@ -2277,12 +2345,12 @@ function genKinderSub0(): Question {
 
 function genKinderShapes0(): Question {
   const shapes = [
-    { id: 'circle', name: 'עִגּוּל', spoken: 'עיגול', color: '#E8735A', hint: 'לַצּוּרָה הַזּוֹ אֵין אַף פִּנָּה — הִיא עֲגֻלָּה כְּמוֹ שֶׁמֶשׁ!' },
-    { id: 'triangle', name: 'מְשֻׁלָּשׁ', spoken: 'משולש', color: '#2F9B82', hint: 'סִפְרִי אֶת הַפִּנּוֹת: 1, 2, 3 — שָׁלוֹשׁ פִּנּוֹת!' },
-    { id: 'square', name: 'רִבּוּעַ', spoken: 'ריבוע', color: '#2B78A8', hint: 'יֵשׁ לוֹ 4 צְלָעוֹת שָׁווֹת בְּדִיּוּק!' },
-    { id: 'rectangle', name: 'מַלְבֵּן', spoken: 'מלבן', color: '#E09B18', hint: 'הוּא אָרֹךְ כְּמוֹ דֶּלֶת אוֹ סֵפֶר עִם 4 פִּנּוֹת!' },
-    { id: 'star', name: 'כּוֹכָב', spoken: 'כוכב', color: '#D4A024', hint: 'הוּא נוֹצֵץ בַּשָּׁמַיִם בַּלַּיְלָה!' },
-    { id: 'diamond', name: 'מְעֻיָּן', spoken: 'מעוין', color: '#A34E9B', hint: 'הוּא נִרְאֶה כְּמוֹ עֲפִיפוֹן אוֹ יַהֲלוֹם!' },
+    { id: 'circle', name: 'עִגּוּל', spoken: 'עיגול', color: '#E8735A', hint: 'לַצּוּרָה הַזּוֹ אֵין אַף פִּנָּה — הִיא עֲגֻלָּה כְּמוֹ שֶׁמֶשׁ!', hint2: 'הִיא מִתְגַּלְגֶּלֶת כְּמוֹ כַּדּוּר אוֹ גַּלְגַּל!' },
+    { id: 'triangle', name: 'מְשֻׁלָּשׁ', spoken: 'משולש', color: '#2F9B82', hint: 'סִפְרִי אֶת הַפִּנּוֹת: 1, 2, 3 — שָׁלוֹשׁ פִּנּוֹת!', hint2: 'הַשֵּׁם שֶׁל הַצּוּרָה מַזְכִּיר אֶת הַמִּסְפָּר שָׁלוֹשׁ!' },
+    { id: 'square', name: 'רִבּוּעַ', spoken: 'ריבוע', color: '#2B78A8', hint: 'יֵשׁ לוֹ 4 צְלָעוֹת שָׁווֹת בְּדִיּוּק!', hint2: 'הַשֵּׁם שֶׁל הַצּוּרָה מַזְכִּיר אֶת הַמִּסְפָּר אַרְבַּע!' },
+    { id: 'rectangle', name: 'מַלְבֵּן', spoken: 'מלבן', color: '#E09B18', hint: 'הוּא אָרֹךְ כְּמוֹ דֶּלֶת אוֹ סֵפֶר עִם 4 פִּנּוֹת!', hint2: 'יֵשׁ לוֹ שְׁתֵּי צְלָעוֹת אֲרֻכּוֹת וּשְׁתֵּי צְלָעוֹת קְצָרוֹת!' },
+    { id: 'star', name: 'כּוֹכָב', spoken: 'כוכב', color: '#D4A024', hint: 'הוּא נוֹצֵץ בַּשָּׁמַיִם בַּלַּיְלָה!', hint2: 'יֵשׁ לוֹ 5 שְׁפִּיצִים יָפִים שֶׁמְּאִירִים בַּחֹשֶׁךְ!' },
+    { id: 'diamond', name: 'מְעֻיָּן', spoken: 'מעוין', color: '#A34E9B', hint: 'הוּא נִרְאֶה כְּמוֹ עֲפִיפוֹן אוֹ יַהֲלוֹם!', hint2: 'הַשֵּׁם שֶׁלּוֹ מַתְחִיל בָּאוֹת מֵם וְיֵשׁ לוֹ 4 פִּנּוֹת חַדּוֹת!' },
   ];
   const target = pick(shapes);
   const others = shuffle(shapes.filter((s) => s.id !== target.id)).slice(0, 3);
@@ -2298,7 +2366,7 @@ function genKinderShapes0(): Question {
     diagram: { type: 'kinder-shapes', data: { shape: target.id, color: target.color } },
     options: shuffle([target.name, ...others.map((o) => o.name)]),
     correctAnswer: target.name,
-    hints: [target.hint, `קוֹרְאִים לַצּוּרָה הַזּוֹ: ${target.name}!`],
+    hints: [target.hint, target.hint2],
     explanationSteps: [`כָּל הַכָּבוֹד! זוֹ צוּרַת ${target.name}!`],
   };
 }
@@ -2320,7 +2388,7 @@ export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Qu
       0: 'math-compare-0',
       1: 'math-sub-0',
       2: 'math-add-sub-2',
-      3: 'math-frac-intro-4',
+      3: 'math-frac-basic-3',
       4: 'math-frac-intro-4',
       5: 'math-frac-addsub-5',
       6: 'math-percent-6',
@@ -2334,7 +2402,12 @@ export function generateMathByGradeStrand(grade: GradeLevel, strand: string): Qu
       4: 'geo-rect-area-4',
       5: 'geo-triangles-5',
       6: 'geo-circle-6',
-      7: 'geo-solids-6',
+      7: 'geo-angles-7',
+    },
+    algebra: {
+      5: 'math-order-ops-4',
+      6: 'math-integers-7',
+      7: 'math-equations-7',
     },
     reasoning: {
       0: 'math-add-0',

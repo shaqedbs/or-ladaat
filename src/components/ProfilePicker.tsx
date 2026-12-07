@@ -3,7 +3,6 @@ import { Cloud, CloudDownload, CloudOff, Download, Lock, RefreshCw, Sparkles, Vo
 import type { AppState, ChildId, SyncStatus } from '../types';
 import type { UpdateCheckResult } from '../utils/appUpdater';
 import { daysUntil, getChildRank, getDailyQuote, gradeLabel } from '../utils/hebrew';
-import { speakHebrew } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
 import { SmileyBadge } from './SmileyBadge';
 
@@ -163,9 +162,6 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                 type="button"
                 className={`profile-card profile-${id}`}
                 onClick={() => {
-                  if (isTehila && state.settings.soundEnabled) {
-                    speakHebrew('שלום תהילה! בואי נשחק ונלמד לקרוא ולכתוב!');
-                  }
                   onSelectChild(id);
                 }}
               >

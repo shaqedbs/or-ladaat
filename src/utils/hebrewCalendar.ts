@@ -249,10 +249,21 @@ export interface ExamCalendarMonth {
   days: ExamCalendarDay[];
 }
 
+function getExamRangeStartDate(schoolYearStartYear: number, allowSummer: boolean): Date {
+  if (allowSummer) {
+    const now = new Date();
+    // During July-August of the upcoming schoolYearStartYear, include the current summer vacation (Jul 1)!
+    if (now.getFullYear() === schoolYearStartYear && (now.getMonth() === 6 || now.getMonth() === 7)) {
+      return new Date(schoolYearStartYear, 6, 1, 12, 0, 0);
+    }
+  }
+  return new Date(schoolYearStartYear, 8, 1, 12, 0, 0); // Sep 1
+}
+
 /**
  * Generates exact calendar months for the Exam Picker:
  * - School mode: strictly Sep 1 {startYear} – Jun 30 {startYear+1} (NO summer vacation!)
- * - Independent/Summer mode: full 12 months Sep 1 {startYear} – Aug 31 {startYear+1} (includes July & August!)
+ * - Independent/Summer mode: includes current Jul–Aug if currently in summer + Sep 1 {startYear} – Aug 31 {startYear+1}
  * Supports BOTH Hebrew-month view and Gregorian-month view with parallel dates on every cell!
  */
 export function getExamCalendarMonths(
@@ -260,7 +271,7 @@ export function getExamCalendarMonths(
   mode: 'hebrew' | 'gregorian',
   allowSummer: boolean
 ): ExamCalendarMonth[] {
-  const startDate = new Date(schoolYearStartYear, 8, 1, 12, 0, 0); // Sep 1
+  const startDate = getExamRangeStartDate(schoolYearStartYear, allowSummer);
   const endDate = allowSummer
     ? new Date(schoolYearStartYear + 1, 7, 31, 12, 0, 0) // Aug 31
     : new Date(schoolYearStartYear + 1, 5, 30, 12, 0, 0); // Jun 30
@@ -323,15 +334,33 @@ export function getNextValidExamDateIso(
   allowSummer = false,
   minDaysAhead = 4
 ): string {
-  const startIso = `${schoolYearStartYear}-09-01`;
+  const startDate = getExamRangeStartDate(schoolYearStartYear, allowSummer);
+  const startIso = dateToIsoLocal(startDate);
   const endIso = allowSummer ? `${schoolYearStartYear + 1}-08-31` : `${schoolYearStartYear + 1}-06-30`;
-  const startDate = parseIsoLocal(startIso);
   const endDate = parseIsoLocal(endIso);
 
-  const candidate = new Date(Date.now() + minDaysAhead * 86400000);
-  candidate.setHours(12, 0, 0, 0);
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const candidate = new Date(today.getTime() + minDaysAhead * 86400000);
 
-  let probe = candidate < startDate ? new Date(startDate.getTime()) : candidate > endDate ? new Date(startDate.getTime()) : candidate;
+  if (candidate > endDate && today <= endDate) {
+    // Late June: search forward from today up to endDate, or walk backwards from endDate (never jump 10 months into the past!)
+    for (let d = new Date(today.getTime()); d <= endDate; d = new Date(d.getTime() + 86400000)) {
+      const iso = dateToIsoLocal(d);
+      if (!getExamDateBlockReason(iso, allowSummer)) return iso;
+    }
+    for (let d = new Date(endDate.getTime()); d >= startDate; d = new Date(d.getTime() - 86400000)) {
+      const iso = dateToIsoLocal(d);
+      if (!getExamDateBlockReason(iso, allowSummer)) return iso;
+    }
+  }
+
+  let probe =
+    candidate < startDate
+      ? new Date(startDate.getTime())
+      : candidate > endDate
+        ? new Date(startDate.getTime())
+        : candidate;
 
   for (let i = 0; i < 60 && probe <= endDate; i++) {
     const iso = dateToIsoLocal(probe);
@@ -349,7 +378,7 @@ export function getNextValidExamDateIso(
 
 export function isDateInSchoolYearRange(iso: string, schoolYearStartYear: number, allowSummer: boolean): boolean {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-  const startIso = `${schoolYearStartYear}-09-01`;
+  const startIso = dateToIsoLocal(getExamRangeStartDate(schoolYearStartYear, allowSummer));
   const endIso = allowSummer ? `${schoolYearStartYear + 1}-08-31` : `${schoolYearStartYear + 1}-06-30`;
   return iso >= startIso && iso <= endIso && !getExamDateBlockReason(iso, allowSummer);
 }

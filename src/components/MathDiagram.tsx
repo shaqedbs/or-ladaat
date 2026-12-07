@@ -9,31 +9,44 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
   const { type, data } = diagram;
 
   if (type === 'fraction-pie') {
-    const num = Number(data.num || 1);
-    const den = Number(data.den || 4);
+    const num = Math.max(0, Number(data.num ?? 1));
+    const den = Math.max(1, Number(data.den ?? 4));
     const r = 68;
     const cx = 90;
     const cy = 85;
     const slices = [];
-    for (let i = 0; i < den; i++) {
-      const a1 = (i / den) * 2 * Math.PI - Math.PI / 2;
-      const a2 = ((i + 1) / den) * 2 * Math.PI - Math.PI / 2;
-      const x1 = cx + r * Math.cos(a1);
-      const y1 = cy + r * Math.sin(a1);
-      const x2 = cx + r * Math.cos(a2);
-      const y2 = cy + r * Math.sin(a2);
-      const largeArc = a2 - a1 > Math.PI ? 1 : 0;
-      const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+    if (den === 1) {
       slices.push(
-        <path
-          key={i}
-          d={d}
-          fill={i < num ? 'var(--primary)' : 'var(--surface-soft)'}
-          fillOpacity={i < num ? 0.85 : 1}
-          stroke="var(--surface)"
-          strokeWidth={2.5}
+        <circle
+          key="whole"
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill={num > 0 ? 'var(--primary)' : 'var(--surface-soft)'}
+          fillOpacity={num > 0 ? 0.85 : 1}
         />
       );
+    } else {
+      for (let i = 0; i < den; i++) {
+        const a1 = (i / den) * 2 * Math.PI - Math.PI / 2;
+        const a2 = ((i + 1) / den) * 2 * Math.PI - Math.PI / 2;
+        const x1 = cx + r * Math.cos(a1);
+        const y1 = cy + r * Math.sin(a1);
+        const x2 = cx + r * Math.cos(a2);
+        const y2 = cy + r * Math.sin(a2);
+        const largeArc = a2 - a1 > Math.PI ? 1 : 0;
+        const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+        slices.push(
+          <path
+            key={i}
+            d={d}
+            fill={i < num ? 'var(--primary)' : 'var(--surface-soft)'}
+            fillOpacity={i < num ? 0.85 : 1}
+            stroke="var(--surface)"
+            strokeWidth={2.5}
+          />
+        );
+      }
     }
     return (
       <div className="diagram-wrap" dir="ltr">
@@ -49,11 +62,13 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
     const left = data.left as { num: number; den: number };
     const right = data.right as { num: number; den: number };
     const renderBar = (f: { num: number; den: number }, y: number, color: string) => {
+      const safeDen = Math.max(1, Number(f?.den ?? 1));
+      const safeNum = Math.max(0, Number(f?.num ?? 0));
       const totalW = 240;
-      const cellW = totalW / f.den;
+      const cellW = totalW / safeDen;
       return (
         <g>
-          {Array.from({ length: f.den }).map((_, i) => (
+          {Array.from({ length: safeDen }).map((_, i) => (
             <rect
               key={i}
               x={20 + i * cellW}
@@ -61,15 +76,15 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
               width={cellW}
               height={32}
               rx={3}
-              fill={i < f.num ? color : 'var(--surface-soft)'}
-              fillOpacity={i < f.num ? 0.86 : 1}
+              fill={i < safeNum ? color : 'var(--surface-soft)'}
+              fillOpacity={i < safeNum ? 0.86 : 1}
               stroke="var(--surface)"
               strokeWidth={2}
             />
           ))}
           <rect x={20} y={y} width={totalW} height={32} rx={4} fill="none" stroke={color} strokeWidth={1.8} />
           <text x={272} y={y + 21} fontSize="15" fontWeight="700" fill="var(--text-main)">
-            {f.num}/{f.den}
+            {safeNum}/{safeDen}
           </text>
         </g>
       );
@@ -97,6 +112,16 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
     const ax = cx + arcR * Math.cos(-rad);
     const ay = cy + arcR * Math.sin(-rad);
     const largeArc = deg > 180 ? 1 : 0;
+
+    // Position degree labels along angle bisectors so the ray NEVER intersects text!
+    const midRad = ((Math.max(18, Math.min(162, deg)) / 2) * Math.PI) / 180;
+    const labelR = deg < 35 ? arcR + 28 : arcR + 20;
+    const degLx = cx + labelR * Math.cos(-midRad);
+    const degLy = cy + labelR * Math.sin(-midRad) + 4;
+    const supMidRad = (((180 + Math.max(18, Math.min(162, deg))) / 2) * Math.PI) / 180;
+    const supR = deg > 145 ? arcR + 28 : arcR + 22;
+    const supLx = cx + supR * Math.cos(-supMidRad);
+    const supLy = cy + supR * Math.sin(-supMidRad) + 4;
 
     return (
       <div className="diagram-wrap" dir="ltr">
@@ -150,11 +175,11 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
             />
           )}
           <circle cx={cx} cy={cy} r={4.5} fill="var(--primary)" />
-          <text x={cx + 52} y={cy - 12} fontSize="14" fontWeight="700" fill="var(--accent)">
+          <text x={degLx} y={degLy} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--accent)">
             {deg}°
           </text>
           {showSupplement && (
-            <text x={cx - 64} y={cy - 14} fontSize="15" fontWeight="800" fill="var(--primary)">
+            <text x={supLx} y={supLy} textAnchor="middle" fontSize="15" fontWeight="800" fill="var(--primary)">
               ?°
             </text>
           )}
@@ -164,18 +189,21 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
   }
 
   if (type === 'rect-grid') {
-    const w = Number(data.width || 6);
-    const h = Number(data.height || 4);
+    const w = Math.max(1, Number(data.width || 6));
+    const h = Math.max(1, Number(data.height || 4));
     const unit = String(data.unit || 'ס״מ');
     const highlightP = Boolean(data.highlightPerimeter);
-    const cell = Math.min(26, Math.floor(210 / Math.max(w, h)));
+    const hideHeight = Boolean(data.hideHeight);
+    const areaLabel = data.areaLabel ? String(data.areaLabel) : '';
+    // Keep rectangle + top label + right label comfortably inside 280x185 even for 15x15 grids!
+    const cell = Math.max(6, Math.min(26, Math.floor(175 / w), Math.floor(125 / h)));
     const rw = w * cell;
     const rh = h * cell;
-    const ox = Math.floor((280 - rw) / 2);
-    const oy = Math.floor((165 - rh) / 2);
+    const ox = Math.max(14, Math.floor((222 - rw) / 2));
+    const oy = Math.max(30, Math.floor((185 - rh) / 2) + 8);
     return (
       <div className="diagram-wrap" dir="ltr">
-        <svg viewBox="0 0 280 185" width="280" height="185" role="img" aria-label={`מלבן ${w} על ${h}`}>
+        <svg viewBox="0 0 280 185" width="280" height="185" role="img" aria-label={hideHeight ? `מלבן ברוחב ${w}` : `מלבן ${w} על ${h}`}>
           <rect
             x={ox}
             y={oy}
@@ -185,35 +213,55 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
             stroke={highlightP ? 'var(--accent)' : 'var(--primary)'}
             strokeWidth={highlightP ? 4 : 2.5}
           />
-          {Array.from({ length: w - 1 }).map((_, i) => (
-            <line
-              key={`v${i}`}
-              x1={ox + (i + 1) * cell}
-              y1={oy}
-              x2={ox + (i + 1) * cell}
-              y2={oy + rh}
-              stroke="var(--primary)"
-              strokeOpacity={0.28}
-              strokeWidth={1}
-            />
-          ))}
-          {Array.from({ length: h - 1 }).map((_, i) => (
-            <line
-              key={`h${i}`}
-              x1={ox}
-              y1={oy + (i + 1) * cell}
-              x2={ox + rw}
-              y2={oy + (i + 1) * cell}
-              stroke="var(--primary)"
-              strokeOpacity={0.28}
-              strokeWidth={1}
-            />
-          ))}
-          <text x={ox + rw / 2} y={oy - 8} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--text-main)">
+          {!hideHeight &&
+            Array.from({ length: w - 1 }).map((_, i) => (
+              <line
+                key={`v${i}`}
+                x1={ox + (i + 1) * cell}
+                y1={oy}
+                x2={ox + (i + 1) * cell}
+                y2={oy + rh}
+                stroke="var(--primary)"
+                strokeOpacity={0.28}
+                strokeWidth={1}
+              />
+            ))}
+          {!hideHeight &&
+            Array.from({ length: h - 1 }).map((_, i) => (
+              <line
+                key={`h${i}`}
+                x1={ox}
+                y1={oy + (i + 1) * cell}
+                x2={ox + rw}
+                y2={oy + (i + 1) * cell}
+                stroke="var(--primary)"
+                strokeOpacity={0.28}
+                strokeWidth={1}
+              />
+            ))}
+          {areaLabel && (
+            <text
+              x={ox + rw / 2}
+              y={oy + rh / 2 + 5}
+              textAnchor="middle"
+              fontSize="14"
+              fontWeight="800"
+              fill="var(--primary)"
+            >
+              {areaLabel}
+            </text>
+          )}
+          <text x={ox + rw / 2} y={oy - 9} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--text-main)">
             {w} {unit}
           </text>
-          <text x={ox + rw + 10} y={oy + rh / 2 + 5} fontSize="14" fontWeight="700" fill="var(--text-main)">
-            {h} {unit}
+          <text
+            x={ox + rw + 10}
+            y={oy + rh / 2 + 5}
+            fontSize="14"
+            fontWeight="700"
+            fill={hideHeight ? 'var(--accent)' : 'var(--text-main)'}
+          >
+            {hideHeight ? `? ${unit}` : `${h} ${unit}`}
           </text>
         </svg>
       </div>
@@ -226,7 +274,7 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
       <div className="diagram-wrap" dir="ltr">
         <svg viewBox="0 0 260 165" width="260" height="165" role="img" aria-label="משולש">
           <polygon
-            points="35,138 225,138 145,28"
+            points={mode === 'isosceles' ? '45,136 215,136 130,24' : '35,138 225,138 145,28'}
             fill="var(--primary-soft)"
             stroke="var(--primary)"
             strokeWidth={2.8}
@@ -242,6 +290,21 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
               </text>
               <text x="138" y="56" fontSize="15" fontWeight="800" fill="var(--accent)">
                 ?°
+              </text>
+            </>
+          ) : mode === 'isosceles' ? (
+            <>
+              {/* Tick marks showing two equal legs */}
+              <line x1="80" y1="76" x2="92" y2="84" stroke="var(--accent)" strokeWidth={2.4} />
+              <line x1="180" y1="76" x2="168" y2="84" stroke="var(--accent)" strokeWidth={2.4} />
+              <text x="58" y="76" textAnchor="end" fontSize="13" fontWeight="700" fill="var(--accent)">
+                {String(data.leg)} ס״מ
+              </text>
+              <text x="202" y="76" textAnchor="start" fontSize="13" fontWeight="700" fill="var(--accent)">
+                {String(data.leg)} ס״מ
+              </text>
+              <text x="130" y="156" textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--text-main)">
+                בסיס: {String(data.base)} ס״מ
               </text>
             </>
           ) : (
@@ -337,20 +400,20 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
     const h = String(data.h);
     return (
       <div className="diagram-wrap" dir="ltr">
-        <svg viewBox="0 0 260 165" width="260" height="165" role="img" aria-label="תיבה">
+        <svg viewBox="0 0 296 170" width="296" height="170" role="img" aria-label="תיבה">
           {/* Top face */}
-          <polygon points="55,52 175,52 215,24 95,24" fill="var(--primary-soft)" stroke="var(--primary)" strokeWidth={2.2} />
+          <polygon points="36,52 156,52 196,24 76,24" fill="var(--primary-soft)" stroke="var(--primary)" strokeWidth={2.2} />
           {/* Side face */}
-          <polygon points="175,52 215,24 215,104 175,132" fill="var(--secondary-soft)" stroke="var(--primary)" strokeWidth={2.2} />
+          <polygon points="156,52 196,24 196,104 156,132" fill="var(--secondary-soft)" stroke="var(--primary)" strokeWidth={2.2} />
           {/* Front face */}
-          <rect x="55" y="52" width="120" height="80" fill="var(--surface)" stroke="var(--primary)" strokeWidth={2.4} />
-          <text x="115" y="150" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--text-main)">
+          <rect x="36" y="52" width="120" height="80" fill="var(--surface)" stroke="var(--primary)" strokeWidth={2.4} />
+          <text x="96" y="152" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--text-main)">
             אורך {l}
           </text>
-          <text x="224" y="70" fontSize="13" fontWeight="700" fill="var(--accent)">
+          <text x="206" y="68" textAnchor="start" fontSize="13" fontWeight="700" fill="var(--accent)">
             גובה {h}
           </text>
-          <text x="202" y="128" fontSize="13" fontWeight="700" fill="var(--secondary)">
+          <text x="190" y="138" textAnchor="start" fontSize="13" fontWeight="700" fill="var(--secondary)">
             רוחב {w}
           </text>
         </svg>
@@ -362,7 +425,7 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
     const min = Number(data.min ?? 0);
     const max = Number(data.max ?? 10);
     const value = Number(data.value ?? 5);
-    const steps = Number(data.steps ?? 10);
+    const steps = Math.max(1, Number(data.steps ?? 10));
     const leftX = 28;
     const rightX = 292;
     const span = rightX - leftX;
@@ -409,20 +472,25 @@ export const MathDiagram: React.FC<Props> = ({ diagram }) => {
     const labels = (data.labels as string[]) || [];
     const values = (data.values as number[]) || [];
     const maxVal = Math.max(...values, 10);
+    const count = Math.max(1, values.length);
+    const usableW = 224;
+    const slotW = usableW / count;
+    const barW = Math.min(34, Math.max(16, Math.floor(slotW * 0.62)));
     return (
-      <div className="diagram-wrap">
+      <div className="diagram-wrap" dir="ltr">
         <svg viewBox="0 0 280 165" width="280" height="165" role="img" aria-label="גרף עמודות">
-          <line x1="30" y1="132" x2="260" y2="132" stroke="var(--text-muted)" strokeWidth={2} />
+          <line x1="24" y1="132" x2="260" y2="132" stroke="var(--text-muted)" strokeWidth={2} />
           {values.map((v, i) => {
             const h = Math.round((v / (maxVal + 2)) * 96);
-            const x = 48 + i * 52;
+            const cx = 30 + i * slotW + slotW / 2;
+            const x = cx - barW / 2;
             return (
               <g key={i}>
-                <rect x={x} y={132 - h} width="32" height={h} rx="6" fill={i % 2 === 0 ? 'var(--primary)' : 'var(--secondary)'} />
-                <text x={x + 16} y={126 - h} textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--text-main)">
+                <rect x={x} y={132 - h} width={barW} height={h} rx="6" fill={i % 2 === 0 ? 'var(--primary)' : 'var(--secondary)'} />
+                <text x={cx} y={126 - h} textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--text-main)">
                   {v}
                 </text>
-                <text x={x + 16} y={150} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--text-muted)">
+                <text x={cx} y={150} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--text-muted)">
                   {labels[i]}
                 </text>
               </g>

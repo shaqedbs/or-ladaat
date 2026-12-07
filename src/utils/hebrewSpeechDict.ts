@@ -288,7 +288,8 @@ function verbalizeMathForHebrew(text: string): string {
     .replace(/\s*÷\s*/g, ' חֶלְקֵי ')
     .replace(/\s*\+\s*/g, ' וְעוֹד ')
     .replace(/\s*=\s*/g, ' שָׁוֶה ')
-    .replace(/(\d)\s*-\s*(\d)/g, '$1 פָּחוֹת $2');
+    .replace(/(\d)\s+-\s+(\d)/g, '$1 פָּחוֹת $2')
+    .replace(/(\d)-(\d)(?=\s*(?:=|שָׁוֶה))/g, '$1 פָּחוֹת $2');
   return s;
 }
 

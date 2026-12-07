@@ -470,7 +470,7 @@ export const EXTRA_SPEAKING_PROMPTS: { grade: GradeLevel; phrase: string; he: st
   { grade: 5, phrase: 'I usually do my homework in the afternoon.', he: 'אני בדרך כלל עושה שיעורי בית אחר הצהריים.' },
   { grade: 5, phrase: 'We are going on a trip to Jerusalem.', he: 'אנחנו נוסעים לטיול בירושלים.' },
   { grade: 5, phrase: 'The weather is warm and sunny today.', he: 'מזג האוויר חם ושמשי היום.' },
-  { grade: 5, phrase: 'I like reading interesting books from the library.', he: 'אני אוהב/ת לקרוא ספרים מעניינים מהספרייה.' },
+  { grade: 5, phrase: 'I like reading interesting books from the library.', he: 'כיף לי לקרוא ספרים מעניינים מהספרייה.' },
   { grade: 5, phrase: 'Please remember to bring water and a hat.', he: 'בבקשה זכרו להביא מים וכובע.' },
   { grade: 6, phrase: 'Yesterday we visited our grandparents.', he: 'אתמול ביקרנו את סבא וסבתא שלנו.' },
   { grade: 6, phrase: 'Tomorrow I will study for my English exam.', he: 'מחר אלמד למבחן באנגלית.' },
@@ -478,7 +478,7 @@ export const EXTRA_SPEAKING_PROMPTS: { grade: GradeLevel; phrase: string; he: st
   { grade: 6, phrase: 'We can protect nature by recycling.', he: 'אנחנו יכולים לשמור על הטבע באמצעות מיחזור.' },
   { grade: 6, phrase: 'Working together helps us find smart solutions.', he: 'עבודה משותפת עוזרת לנו למצוא פתרונות חכמים.' },
   { grade: 7, phrase: 'Every mistake helps me grow and improve.', he: 'כל טעות עוזרת לי לגדול ולהשתפר.' },
-  { grade: 7, phrase: 'I feel confident because I practiced carefully.', he: 'אני מרגיש/ה בטוח/ה כי תרגלתי ביסודיות.' },
+  { grade: 7, phrase: 'I feel confident because I practiced carefully.', he: 'יש לי ביטחון כי תרגלתי ביסודיות.' },
 ];
 
 /**
@@ -487,34 +487,44 @@ export const EXTRA_SPEAKING_PROMPTS: { grade: GradeLevel; phrase: string; he: st
  * so Eliav and Hodaya NEVER run out of fresh grammar practice all year long!
  */
 const SINGULAR_PEOPLE = [
-  { name: 'Eliav', he: 'אליאב' },
-  { name: 'Hodaya', he: 'הודיה' },
-  { name: 'Noam', he: 'נועם' },
-  { name: 'Tamar', he: 'תמר' },
-  { name: 'Daniel', he: 'דניאל' },
-  { name: 'Yael', he: 'יעל' },
-  { name: 'My brother', he: 'אח שלי' },
-  { name: 'Our teacher', he: 'המורה שלנו' },
+  { name: 'Eliav', mid: 'Eliav', he: 'אליאב' },
+  { name: 'Hodaya', mid: 'Hodaya', he: 'הודיה' },
+  { name: 'Noam', mid: 'Noam', he: 'נועם' },
+  { name: 'Tamar', mid: 'Tamar', he: 'תמר' },
+  { name: 'Daniel', mid: 'Daniel', he: 'דניאל' },
+  { name: 'Yael', mid: 'Yael', he: 'יעל' },
+  { name: 'My brother', mid: 'my brother', he: 'אח שלי' },
+  { name: 'Our teacher', mid: 'our teacher', he: 'המורה שלנו' },
 ];
 
 const PLURAL_PEOPLE = [
-  { name: 'The students', he: 'התלמידים' },
-  { name: 'My friends', he: 'החברים שלי' },
-  { name: 'We', he: 'אנחנו' },
-  { name: 'They', he: 'הם' },
-  { name: 'Eliav and Hodaya', he: 'אליאב והודיה' },
-  { name: 'Our neighbors', he: 'השכנים שלנו' },
+  { name: 'The students', mid: 'the students', he: 'התלמידים' },
+  { name: 'My friends', mid: 'my friends', he: 'החברים שלי' },
+  { name: 'We', mid: 'we', he: 'אנחנו' },
+  { name: 'They', mid: 'they', he: 'הם' },
+  { name: 'Eliav and Hodaya', mid: 'Eliav and Hodaya', he: 'אליאב והודיה' },
+  { name: 'Our neighbors', mid: 'our neighbors', he: 'השכנים שלנו' },
 ];
+
+function regularIng(v: string): string {
+  if (v.endsWith('e') && !v.endsWith('ee')) return `${v.slice(0, -1)}ing`;
+  return `${v}ing`;
+}
+
+function regularEd(v: string): string {
+  if (v.endsWith('e')) return `${v}d`;
+  return `${v}ed`;
+}
 
 export function generateDynamicEnglishGrammar(topicId: string): Question | null {
   if (topicId === 'eng-be-pronouns-4') {
     const adjs = [
-      { en: 'happy today', he: 'שמח/ים היום' },
-      { en: 'at the library', he: 'בספרייה' },
-      { en: 'ready for Shabbat', he: 'מוכן/ים לשבת' },
-      { en: 'in the green garden', he: 'בגינה הירוקה' },
-      { en: 'very helpful', he: 'מאוד עוזר/ים' },
-      { en: 'excited about the trip', he: 'מתרגש/ים לקראת הטיול' },
+      { en: 'happy today' },
+      { en: 'at the library' },
+      { en: 'ready for Shabbat' },
+      { en: 'in the green garden' },
+      { en: 'very helpful' },
+      { en: 'excited about the trip' },
     ];
     const adj = pick(adjs);
     const kind = pick(['I', 'sing', 'plur']);
@@ -536,7 +546,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
       options: shuffle(['am', 'is', 'are', 'be']),
       correctAnswer: correct,
       hints: [
-        'זכרו: I → am | יחיד (he/she/it) → is | רבים (we/you/they) → are.',
+        'זכרו שלפועל To Be יש שלוש צורות בהווה: אחת ל-I, אחת ליחיד ואחת לרבים.',
         `הנושא במשפט הוא "${subj}" — האם זה אני, יחיד או רבים?`,
       ],
       explanationSteps: [`עם "${subj}" משתמשים ב-"${correct}".`, `המשפט המלא: ${full}`],
@@ -564,7 +574,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
       options: shuffle(['have', 'has', 'is', 'are']),
       correctAnswer: correct,
       hints: [
-        'יחיד (He / She / It / שם אחד) מקבל has; רבים ו-I/You מקבלים have!',
+        'יחיד (He / She / It / שם אחד) מקבל את הצורה שמסתיימת ב-s; רבים ו-I/You מקבלים את הצורה הבסיסית!',
         `בדקו אם "${subj}" הוא יחיד או רבים.`,
       ],
       explanationSteps: [`עם "${subj}" משתמשים ב-"${correct}".`, `המשפט המלא: ${full}`],
@@ -604,8 +614,8 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         options: shuffle([`doesn't ${v.base}`, `don't ${v.base}`, `doesn't ${v.s}`, `not ${v.base}`]),
         correctAnswer: correct,
         hints: [
-          'ביחיד משתמשים ב-doesn’t, וברבים ב-don’t!',
-          'זכרו: אחרי doesn’t הפועל חוזר לצורת הבסיס בלי s!',
+          `בדקו האם "${subj}" הוא יחיד (He/She/It) או רבים (We/They)!`,
+          'זכרו: אחרי פועל העזר השלילי הפועל הראשי חוזר לצורת הבסיס בלי s!',
         ],
         explanationSteps: [`עם "${subj}" אומרים "${correct}".`, `המשפט המלא: ${full}`],
       };
@@ -624,7 +634,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
       stimulus: `${subj} _____ ${v.obj}.`,
       stimulusDir: 'ltr',
       audioText: full,
-      options: shuffle([v.s, v.base, `${v.base}ing`, `is ${v.base}`]),
+      options: shuffle([v.s, v.base, regularIng(v.base), `is ${v.base}`]),
       correctAnswer: correct,
       hints: [
         'עם He/She/It (יחיד) מוסיפים s/es/ies לפועל!',
@@ -669,7 +679,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
       correctAnswer: correct,
       hints: [
         'המילים "Look!" ו-"right now" מראות שזה קורה עכשיו → am/is/are + verb-ing!',
-        `עם "${subj}" הפועל העזר הוא "${aux}".`,
+        `התאימו את פועל העזר (am / is / are) לנושא "${subj}" והוסיפו ing לפועל.`,
       ],
       explanationSteps: [`המבנה הוא: ${aux} + ${act.ing}.`, `המשפט המלא: ${full}`],
     };
@@ -677,23 +687,23 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
 
   if (topicId === 'eng-past-simple-6') {
     const pastVerbs = [
-      { v1: 'visit', v2: 'visited', rest: 'the Western Wall yesterday' },
-      { v1: 'go', v2: 'went', rest: 'to the Golan Heights last week' },
-      { v1: 'write', v2: 'wrote', rest: 'a wonderful story yesterday' },
-      { v1: 'find', v2: 'found', rest: 'a shiny coin on the trail' },
-      { v1: 'make', v2: 'made', rest: 'fresh lemonade last Friday' },
-      { v1: 'bring', v2: 'brought', rest: 'flowers for Grandma yesterday' },
-      { v1: 'see', v2: 'saw', rest: 'a rainbow after the rain' },
-      { v1: 'eat', v2: 'ate', rest: 'apples and honey on Rosh Hashanah' },
-      { v1: 'give', v2: 'gave', rest: 'a kind gift to a friend' },
-      { v1: 'buy', v2: 'bought', rest: 'two new books at the store' },
+      { v1: 'visit', v2: 'visited', ing: 'visiting', s: 'visits', wrongPast: 'visit', rest: 'the Western Wall yesterday' },
+      { v1: 'go', v2: 'went', ing: 'going', s: 'goes', wrongPast: 'goed', rest: 'to the Golan Heights last week' },
+      { v1: 'write', v2: 'wrote', ing: 'writing', s: 'writes', wrongPast: 'writed', rest: 'a wonderful story yesterday' },
+      { v1: 'find', v2: 'found', ing: 'finding', s: 'finds', wrongPast: 'finded', rest: 'a shiny coin on the trail' },
+      { v1: 'make', v2: 'made', ing: 'making', s: 'makes', wrongPast: 'maked', rest: 'fresh lemonade last Friday' },
+      { v1: 'bring', v2: 'brought', ing: 'bringing', s: 'brings', wrongPast: 'bringed', rest: 'flowers for Grandma yesterday' },
+      { v1: 'see', v2: 'saw', ing: 'seeing', s: 'sees', wrongPast: 'seed', rest: 'a rainbow after the rain' },
+      { v1: 'eat', v2: 'ate', ing: 'eating', s: 'eats', wrongPast: 'eated', rest: 'apples and honey on Rosh Hashanah' },
+      { v1: 'give', v2: 'gave', ing: 'giving', s: 'gives', wrongPast: 'gived', rest: 'a kind gift to a friend' },
+      { v1: 'buy', v2: 'bought', ing: 'buying', s: 'buys', wrongPast: 'buyed', rest: 'two new books at the store' },
     ];
     const v = pick(pastVerbs);
-    const subj = Math.random() > 0.5 ? pick(SINGULAR_PEOPLE).name : pick(PLURAL_PEOPLE).name;
+    const subjObj = Math.random() > 0.5 ? pick(SINGULAR_PEOPLE) : pick(PLURAL_PEOPLE);
     const isQ = Math.random() < 0.3;
 
     if (isQ) {
-      const full = `Did ${subj} ${v.v1} ${v.rest}?`;
+      const full = `Did ${subjObj.mid} ${v.v1} ${v.rest}?`;
       return {
         id: uid('dgr_pq'),
         topicId,
@@ -702,21 +712,21 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         strand: 'grammar',
         kind: 'multiple-choice',
         promptHe: 'השלימו את השאלה בעבר פשוט (Past Simple):',
-        stimulus: `Did ${subj} _____ ${v.rest}?`,
+        stimulus: `Did ${subjObj.mid} _____ ${v.rest}?`,
         stimulusDir: 'ltr',
         audioText: full,
-        options: shuffle([v.v1, v.v2, `${v.v1}ing`, `${v.v1}s`]),
+        options: shuffle([v.v1, v.v2, v.ing, v.s]),
         correctAnswer: v.v1,
         hints: [
           'כלל זהב בעבר: כשיש "Did" בשאלה, הפועל חוזר לצורת הבסיס (V1)!',
-          `לכן נבחר "${v.v1}" ולא "${v.v2}".`,
+          'בחרו את הצורה הנקייה של הפועל — בלי עבר, בלי s ובלי ing.',
         ],
         explanationSteps: [`אחרי Did תמיד מגיעה צורת הבסיס "${v.v1}".`, `המשפט המלא: ${full}`],
       };
     }
 
-    const full = `${subj} ${v.v2} ${v.rest}.`;
-    const distract = v.v2.endsWith('ed') ? `${v.v1}s` : `${v.v1}ed`;
+    const full = `${subjObj.name} ${v.v2} ${v.rest}.`;
+    const distract = v.v2.endsWith('ed') ? v.s : v.wrongPast;
     return {
       id: uid('dgr_p2'),
       topicId,
@@ -725,14 +735,16 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
       strand: 'grammar',
       kind: 'multiple-choice',
       promptHe: 'בחרו את צורת העבר הנכונה (Past Simple):',
-      stimulus: `${subj} _____ ${v.rest}.`,
+      stimulus: `${subjObj.name} _____ ${v.rest}.`,
       stimulusDir: 'ltr',
       audioText: full,
-      options: shuffle(Array.from(new Set([v.v2, v.v1, distract, `${v.v1}ing`]))).slice(0, 4),
+      options: shuffle(Array.from(new Set([v.v2, v.v1, distract, v.ing]))).slice(0, 4),
       correctAnswer: v.v2,
       hints: [
         'מילת הזמן (yesterday / last week) מצביעה על עבר פשוט (V2)!',
-        `צורת העבר של "${v.v1}" היא "${v.v2}".`,
+        v.v2.endsWith('ed')
+          ? `זהו פועל רגיל — מוסיפים לו סיומת עבר (ed) לצורת הבסיס "${v.v1}".`
+          : `זהו פועל יוצא דופן בעבר — לא מוסיפים לו ed, אלא בוחרים בצורת ה-V2 המיוחדת של "${v.v1}"!`,
       ],
       explanationSteps: [`בעבר פשוט "${v.v1}" הופך ל-"${v.v2}".`, `המשפט המלא: ${full}`],
     };
@@ -766,7 +778,9 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         correctAnswer: p.comp,
         hints: [
           'המילה "than" מראה שמשווים בין 2 דברים (Comparative)!',
-          'לתואר קצר מוסיפים er-, לתואר ארוך מוסיפים more, ו-good הופך ל-better!',
+          p.adj === 'good'
+            ? 'good הוא תואר יוצא דופן — לא אומרים gooder ולא more good!'
+            : 'לתואר קצר מוסיפים er-, ולתואר ארוך (3 הברות ומעלה) מוסיפים more לפניו!',
         ],
         explanationSteps: [`צורת ההשוואה של "${p.adj}" היא "${p.comp}".`, `המשפט המלא: ${full}`],
       };
@@ -781,6 +795,8 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
     const plan = pick(futurePlans);
     const subj = pick(PLURAL_PEOPLE).name;
     const full = `${subj} will ${plan.verb} ${plan.rest}.`;
+    const pastForm = regularEd(plan.verb);
+    const ingForm = regularIng(plan.verb);
     return {
       id: uid('dgr_fut'),
       topicId,
@@ -792,11 +808,11 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
       stimulus: `${subj} _____ ${plan.rest}.`,
       stimulusDir: 'ltr',
       audioText: full,
-      options: shuffle([`will ${plan.verb}`, `will ${plan.verb}ed`, `${plan.verb}ed`, `will ${plan.verb}ing`]),
+      options: shuffle([`will ${plan.verb}`, `will ${pastForm}`, pastForm, `will ${ingForm}`]),
       correctAnswer: `will ${plan.verb}`,
       hints: [
         'בעתיד פשוט משתמשים ב-will + פועל בצורת הבסיס (V1)!',
-        `לכן התשובה היא "will ${plan.verb}".`,
+        'אחרי will הפועל נשאר נקי לגמרי — בלי ed ובלי ing!',
       ],
       explanationSteps: [`אחרי will תמיד בא פועל בסיסי: will ${plan.verb}.`, `המשפט המלא: ${full}`],
     };
@@ -810,7 +826,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         correct: 'will stay',
         options: ['will stay', 'stayed', 'staying', 'stays'],
         full: 'If it rains tomorrow, we will stay inside.',
-        hints: ['במשפט תנאי ראשון: אחרי If יש Present Simple, ובחלק השני will + V1!', 'will + stay = will stay.'] as [string, string],
+        hints: ['במשפט תנאי ראשון: אחרי If יש Present Simple, ובחלק התוצאה עתיד!', 'השלימו את חלק התוצאה בעזרת will + פועל בסיסי (V1).'] as [string, string],
       },
       {
         promptHe: 'השלימו משפט תנאי ראשון (First Conditional):',
@@ -818,7 +834,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         correct: 'practice',
         options: ['practice', 'will practice', 'practiced', 'practicing'],
         full: 'If you practice every day, your English will improve quickly.',
-        hints: ['זכרו: מיד אחרי If לא שמים will — שמים Present Simple!', 'עם you הפועל הוא practice.'] as [string, string],
+        hints: ['זכרו: מיד אחרי If לא שמים will — שמים Present Simple!', 'עם you הפועל נשאר בצורת הבסיס (V1).'] as [string, string],
       },
       {
         promptHe: 'השלימו את משפט ה-Past Progressive (פעולה שנמשכה בעבר):',
@@ -826,7 +842,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         correct: 'was doing',
         options: ['was doing', 'were doing', 'did', 'is doing'],
         full: 'While Eliav was doing his homework, the phone rang.',
-        hints: ['המילה While + פועל בעבר (rang) מצביעים על Past Progressive: was/were + verb-ing!', 'Eliav הוא יחיד → was doing.'] as [string, string],
+        hints: ['המילה While + פועל בעבר (rang) מצביעים על Past Progressive: was/were + verb-ing!', 'Eliav הוא יחיד — בחרו פועל עזר ליחיד בעבר + V-ing.'] as [string, string],
       },
       {
         promptHe: 'בחרו את ה-Modal המתאים להמלצה חברית:',
@@ -834,7 +850,7 @@ export function generateDynamicEnglishGrammar(topicId: string): Question | null 
         correct: 'should',
         options: ['should', 'mustn’t', 'were', 'did'],
         full: 'You look tired. You should get some rest before the hike.',
-        hints: ['למתן עצה או המלצה טובה משתמשים ב-should ("כדאי ש...").', 'should get some rest = כדאי לנוח קצת.'] as [string, string],
+        hints: ['למתן עצה או המלצה טובה ("כדאי ש...") יש Modal מיוחד!', 'איזו מילה מביעה עצה חיובית ולא איסור?'] as [string, string],
       },
     ];
     const item = pickNonRepeating('eng-t7', modalsAndConds, (x) => x.stimulus);
@@ -868,15 +884,31 @@ export function generateCustomVocabQuestion(
   grade: GradeLevel,
   fallbackPool: { en: string; he: string }[]
 ): Question {
-  const valid = words.filter((w) => w.en.trim().length > 0);
+  const cleaned = words.filter((w) => w.en.trim().length > 0);
+  const valid: CustomVocabWord[] = cleaned.length > 0
+    ? cleaned
+    : fallbackPool.slice(0, 8).map((w) => ({ en: w.en, he: w.he }));
   const target = pickNonRepeating('custom-vocab', valid, (w) => w.en.toLowerCase());
-  const hasHe = Boolean(target.he && target.he.trim().length > 0);
+  const targetEnLow = target.en.trim().toLowerCase();
+  const targetHeTrim = (target.he || '').trim();
+  const hasHe = targetHeTrim.length > 0;
 
-  const distractorPool = [
-    ...valid.filter((w) => w.en.toLowerCase() !== target.en.toLowerCase() && w.he),
-    ...fallbackPool.filter((w) => w.en.toLowerCase() !== target.en.toLowerCase()),
+  const rawDistractors = [
+    ...valid.filter((w) => w.en.trim().toLowerCase() !== targetEnLow && w.he && w.he.trim() !== targetHeTrim),
+    ...fallbackPool.filter((w) => w.en.trim().toLowerCase() !== targetEnLow && w.he.trim() !== targetHeTrim),
   ];
-  const others = shuffle(distractorPool).slice(0, 3);
+  const seenEn = new Set<string>([targetEnLow]);
+  const seenHe = new Set<string>(hasHe ? [targetHeTrim] : []);
+  const others: { en: string; he: string }[] = [];
+  for (const cand of shuffle(rawDistractors)) {
+    const enLow = cand.en.trim().toLowerCase();
+    const heTrim = (cand.he || '').trim();
+    if (seenEn.has(enLow) || (heTrim && seenHe.has(heTrim))) continue;
+    seenEn.add(enLow);
+    if (heTrim) seenHe.add(heTrim);
+    others.push({ en: cand.en.trim(), he: heTrim });
+    if (others.length >= 3) break;
+  }
 
   const modes = hasHe ? ['en-to-he', 'he-to-en', 'listening', 'spell'] : ['listening-en', 'spell'];
   const mode = pick(modes);
@@ -893,13 +925,13 @@ export function generateCustomVocabQuestion(
       stimulus: target.en,
       stimulusDir: 'ltr',
       audioText: target.en,
-      options: shuffle(Array.from(new Set([target.he, ...others.map((o) => o.he)]))),
-      correctAnswer: target.he,
+      options: shuffle([targetHeTrim, ...others.map((o) => o.he)]),
+      correctAnswer: targetHeTrim,
       hints: [
         'לחצו על כפתור השמע (או הצב 🐢) כדי לשמוע את המילה באנגלית!',
-        `הפירוש מתחיל באות "${target.he[0]}".`,
+        `הפירוש מתחיל באות "${targetHeTrim[0]}".`,
       ],
-      explanationSteps: [`המילה "${target.en}" מרשימת המבחן פירושה: "${target.he}".`],
+      explanationSteps: [`המילה "${target.en}" מרשימת המבחן פירושה: "${targetHeTrim}".`],
     };
   }
 
@@ -911,15 +943,15 @@ export function generateCustomVocabQuestion(
       grade,
       strand: 'vocabulary',
       kind: 'multiple-choice',
-      promptHe: `📝 מילת מבחן מהמורה — איך אומרים באנגלית "${target.he}"?`,
+      promptHe: `📝 מילת מבחן מהמורה — איך אומרים באנגלית "${targetHeTrim}"?`,
       audioText: target.en,
-      options: shuffle(Array.from(new Set([target.en, ...others.map((o) => o.en)]))),
+      options: shuffle([target.en, ...others.map((o) => o.en)]),
       correctAnswer: target.en,
       hints: [
         `המילה מתחילה באות "${target.en[0].toUpperCase()}".`,
-        'אפשר להאזין למילה בכפתור ההקראה!',
+        `במילה יש ${target.en.length} אותיות והיא מסתיימת באות "${target.en[target.en.length - 1]}".`,
       ],
-      explanationSteps: [`"${target.he}" באנגלית היא "${target.en}".`],
+      explanationSteps: [`"${targetHeTrim}" באנגלית היא "${target.en}".`],
     };
   }
 
@@ -933,13 +965,13 @@ export function generateCustomVocabQuestion(
       kind: 'listening-mc',
       promptHe: '🎧 הכתבת שמיעה מרשימת המבחן — איזו מילה שמעתם?',
       audioText: target.en,
-      options: shuffle(Array.from(new Set([`${target.en} — ${target.he}`, ...others.map((o) => `${o.en} — ${o.he}`)]))),
-      correctAnswer: `${target.en} — ${target.he}`,
+      options: shuffle([`${target.en} — ${targetHeTrim}`, ...others.map((o) => `${o.en} — ${o.he}`)]),
+      correctAnswer: `${target.en} — ${targetHeTrim}`,
       hints: [
         'לחצו על כפתור הצב 🐢 לשמיעה איטית וברורה!',
         `המילה מתחילה באות "${target.en[0].toUpperCase()}".`,
       ],
-      explanationSteps: [`שמענו את המילה "${target.en}" (${target.he}).`],
+      explanationSteps: [`שמענו את המילה "${target.en}" (${targetHeTrim}).`],
     };
   }
 
@@ -953,7 +985,7 @@ export function generateCustomVocabQuestion(
       kind: 'listening-mc',
       promptHe: '🎧 הקשיבו למילת המבחן ובחרו את האיות הנכון:',
       audioText: target.en,
-      options: shuffle(Array.from(new Set([target.en, ...others.map((o) => o.en)]))),
+      options: shuffle([target.en, ...others.map((o) => o.en)]),
       correctAnswer: target.en,
       hints: [
         'הקשיבו שוב לאט עם כפתור הצב 🐢!',
@@ -964,6 +996,7 @@ export function generateCustomVocabQuestion(
   }
 
   // Spelling / Dictation
+  const showLen = target.en.length <= 3 ? 1 : target.en.length <= 5 ? 2 : 3;
   return {
     id: uid('cv_sp'),
     topicId: 'custom-exam-vocab',
@@ -972,15 +1005,15 @@ export function generateCustomVocabQuestion(
     strand: 'skills',
     kind: 'text-input',
     promptHe: hasHe
-      ? `✍️ הכתבה מרשימת המבחן — האזינו וכתבו באנגלית את המילה שפירושה "${target.he}":`
+      ? `✍️ הכתבה מרשימת המבחן — האזינו וכתבו באנגלית את המילה שפירושה "${targetHeTrim}":`
       : '✍️ הכתבה מרשימת המבחן — האזינו היטב וכתבו את המילה באנגלית:',
     audioText: target.en,
     correctAnswer: target.en,
     acceptedAnswers: [target.en.toLowerCase()],
     hints: [
       `המילה מתחילה באות "${target.en[0]}" ומכילה ${target.en.length} אותיות.`,
-      `תחילת המילה: "${target.en.slice(0, Math.min(3, target.en.length))}..."`,
+      `תחילת המילה: "${target.en.slice(0, showLen)}..."`,
     ],
-    explanationSteps: [`האיות המדויק הוא: ${target.en}${hasHe ? ` (${target.he})` : ''}.`],
+    explanationSteps: [`האיות המדויק הוא: ${target.en}${hasHe ? ` (${targetHeTrim})` : ''}.`],
   };
 }

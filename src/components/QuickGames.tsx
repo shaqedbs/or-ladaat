@@ -18,6 +18,7 @@ import {
   isSpeechRecognitionSupported,
   listenEnglishSpeech,
   playSound,
+  playTrackedAudioUrl,
   speakEnglish,
   speakHebrew,
   stopSpeaking,
@@ -157,9 +158,17 @@ const HebrewKinderGames: React.FC<{
   const activeWord = TRACING_SPECIAL_WORDS[selectedWordIdx % TRACING_SPECIAL_WORDS.length];
   const activeLetter = HEBREW_LETTERS[selectedLetterIdx % HEBREW_LETTERS.length];
 
-  // Picture-Word Match state (pure lazy state initialization)
+  // Picture-Word Match state (pure lazy state initialization, unique emojis per round)
   const makeHebrewRound = () => {
-    const picked = [...HEBREW_WORD_BANK].sort(() => Math.random() - 0.5).slice(0, 5);
+    const shuffled = [...HEBREW_WORD_BANK].sort(() => Math.random() - 0.5);
+    const picked: typeof HEBREW_WORD_BANK = [];
+    const usedEmojis = new Set<string>();
+    for (const item of shuffled) {
+      if (usedEmojis.has(item.emoji)) continue;
+      usedEmojis.add(item.emoji);
+      picked.push(item);
+      if (picked.length >= 5) break;
+    }
     const pics = [...picked].sort(() => Math.random() - 0.5);
     return { words: picked, pics };
   };
@@ -169,6 +178,8 @@ const HebrewKinderGames: React.FC<{
   const [pickedWord, setPickedWord] = useState<string | null>(null);
   const [matchedWords, setMatchedWords] = useState<string[]>([]);
   const [wrongFlash, setWrongFlash] = useState<string | null>(null);
+
+  useEffect(() => () => stopSpeaking(), []);
 
   const handleTraceSuccess = (text: string, spoken: string) => {
     playSound('celebrate', soundEnabled);
@@ -204,14 +215,20 @@ const HebrewKinderGames: React.FC<{
         <button
           type="button"
           className={`seg-btn ${tab === 'writing' ? 'active' : ''}`}
-          onClick={() => setTab('writing')}
+          onClick={() => {
+            stopSpeaking();
+            setTab('writing');
+          }}
         >
           ✏️ לוּחַ כְּתִיבָה וְאוֹתִיּוֹת
         </button>
         <button
           type="button"
           className={`seg-btn ${tab === 'match' ? 'active' : ''}`}
-          onClick={() => setTab('match')}
+          onClick={() => {
+            stopSpeaking();
+            setTab('match');
+          }}
         >
           🎵 מִשְׂחַק תְּמוּנוֹת וּמִלִּים
         </button>
@@ -435,16 +452,35 @@ const MultiplicationGame: React.FC<{
   const [pair, setPair] = useState<[number, number]>(() => [3, 7]);
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [hadMistake, setHadMistake] = useState(false);
   const [sessionStreak, setSessionStreak] = useState(0);
+  const nextTimerRef = useRef<number | null>(null);
+
+  const clearNextTimer = () => {
+    if (nextTimerRef.current !== null) {
+      window.clearTimeout(nextTimerRef.current);
+      nextTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearNextTimer(), []);
 
   const pickNextPair = (table: number | 'all'): [number, number] => {
     const a = table === 'all' ? Math.floor(Math.random() * 8) + 2 : table;
-    const b = Math.floor(Math.random() * 9) + 2;
+    const b = Math.floor(Math.random() * 8) + 2;
     return [a, b];
   };
 
+  const resetForPair = (nextPair: [number, number]) => {
+    clearNextTimer();
+    setPair(nextPair);
+    setAnswer('');
+    setFeedback(null);
+    setHadMistake(false);
+  };
+
   const handleCheck = () => {
-    if (!answer.trim()) return;
+    if (!answer.trim() || feedback?.ok) return;
     const [a, b] = pair;
     const expected = a * b;
     const ok = Number(answer.trim()) === expected;
@@ -453,20 +489,28 @@ const MultiplicationGame: React.FC<{
 
     if (ok) {
       playSound('correct', soundEnabled);
-      const nextStreak = sessionStreak + 1;
-      setSessionStreak(nextStreak);
-      setFeedback({ ok: true, text: `מעולה! ${a} × ${b} = ${expected} 🌟` });
-      if (nextStreak % 5 === 0) {
-        playSound('coin', soundEnabled);
-        onReward(12, nextStreak >= 20 ? 'badge-mul-master' : undefined);
+      if (!hadMistake) {
+        const nextStreak = sessionStreak + 1;
+        setSessionStreak(nextStreak);
+        if (nextStreak % 5 === 0) {
+          playSound('coin', soundEnabled);
+          onReward(12, nextStreak >= 20 ? 'badge-mul-master' : undefined);
+        }
       }
-      setTimeout(() => {
-        setPair(pickNextPair(selectedTable));
+      setFeedback({ ok: true, text: `מעולה! ${a} × ${b} = ${expected} 🌟` });
+      clearNextTimer();
+      const activeTable = selectedTable;
+      nextTimerRef.current = window.setTimeout(() => {
+        nextTimerRef.current = null;
+        setPair(pickNextPair(activeTable));
         setAnswer('');
         setFeedback(null);
+        setHadMistake(false);
       }, 950);
     } else {
       playSound('gentle-try', soundEnabled);
+      setSessionStreak(0);
+      setHadMistake(true);
       setFeedback({
         ok: false,
         text: `כמעט! ${a} × ${b} = ${expected} (חשבו על ${a} קבוצות של ${b}). נסו את הבא!`,
@@ -483,9 +527,7 @@ const MultiplicationGame: React.FC<{
             className={`filter-pill ${selectedTable === 'all' ? 'active' : ''}`}
             onClick={() => {
               setSelectedTable('all');
-              setPair(pickNextPair('all'));
-              setAnswer('');
-              setFeedback(null);
+              resetForPair(pickNextPair('all'));
             }}
           >
             כל לוח הכפל (2–9)
@@ -497,9 +539,7 @@ const MultiplicationGame: React.FC<{
               className={`filter-pill ${selectedTable === n ? 'active' : ''}`}
               onClick={() => {
                 setSelectedTable(n);
-                setPair(pickNextPair(n));
-                setAnswer('');
-                setFeedback(null);
+                resetForPair(pickNextPair(n));
               }}
             >
               כפולות {n}
@@ -525,17 +565,18 @@ const MultiplicationGame: React.FC<{
               onKeyDown={(e) => e.key === 'Enter' && handleCheck()}
               autoFocus
             />
-            <button type="button" className="btn btn-primary btn-lg" onClick={handleCheck}>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              disabled={Boolean(feedback?.ok)}
+              onClick={handleCheck}
+            >
               בדוק
             </button>
             <button
               type="button"
               className="btn btn-soft"
-              onClick={() => {
-                setPair(pickNextPair(selectedTable));
-                setAnswer('');
-                setFeedback(null);
-              }}
+              onClick={() => resetForPair(pickNextPair(selectedTable))}
               title="תרגיל אחר"
             >
               <RotateCcw size={18} />
@@ -572,11 +613,7 @@ const MultiplicationGame: React.FC<{
                         <button
                           type="button"
                           className={`mul-cell ${cls}`}
-                          onClick={() => {
-                            setPair([r, c]);
-                            setAnswer('');
-                            setFeedback(null);
-                          }}
+                          onClick={() => resetForPair([r, c])}
                           title={`${r} × ${c}`}
                         >
                           {cls === 'mastered' ? r * c : `${r}×${c}`}
@@ -613,7 +650,19 @@ const EnglishMiniGames: React.FC<{
   }, [child.grade]);
 
   const makeEnglishRound = (source: typeof ENGLISH_VOCAB_LIST) => {
-    const words = [...source].sort(() => Math.random() - 0.5).slice(0, 6);
+    const shuffled = [...source].sort(() => Math.random() - 0.5);
+    const words: typeof ENGLISH_VOCAB_LIST = [];
+    const seenEn = new Set<string>();
+    const seenHe = new Set<string>();
+    for (const w of shuffled) {
+      const enKey = w.en.trim().toLowerCase();
+      const heKey = w.he.trim();
+      if (seenEn.has(enKey) || seenHe.has(heKey)) continue;
+      seenEn.add(enKey);
+      seenHe.add(heKey);
+      words.push(w);
+      if (words.length >= 6) break;
+    }
     const he = [...words].sort(() => Math.random() - 0.5);
     return { words, he };
   };
@@ -640,31 +689,71 @@ const EnglishMiniGames: React.FC<{
   const [micStatus, setMicStatus] = useState('');
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [speakFeedback, setSpeakFeedback] = useState('');
-  const stopRef = useRef<(() => void) | null>(null);
+  const stopRef = useRef<((abort?: boolean) => void) | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const recordedUrlRef = useRef<string | null>(null);
+  const speakSessionRef = useRef(0);
 
-  // Clean up mic on unmount!
+  const replaceRecordedUrl = (nextUrl: string | null) => {
+    const prev = recordedUrlRef.current;
+    if (prev && prev !== nextUrl && prev.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(prev);
+      } catch {
+        // ignore
+      }
+    }
+    recordedUrlRef.current = nextUrl;
+    setRecordedUrl(nextUrl);
+  };
+
+  const abortMicAndAudio = () => {
+    speakSessionRef.current += 1;
+    stopRef.current?.(true);
+    stopRef.current = null;
+    stopSpeaking();
+    setListening(false);
+    setMicLevel(0);
+    setMicStatus('');
+  };
+
+  // Clean up mic, AI request, audio & blob URLs on unmount!
   useEffect(() => {
     return () => {
-      stopRef.current?.();
+      speakSessionRef.current += 1;
+      stopRef.current?.(true);
+      stopRef.current = null;
+      aiAbortRef.current?.abort();
+      aiAbortRef.current = null;
+      stopSpeaking();
+      const prev = recordedUrlRef.current;
+      if (prev && prev.startsWith('blob:')) {
+        try {
+          URL.revokeObjectURL(prev);
+        } catch {
+          // ignore
+        }
+      }
     };
   }, []);
 
   const switchSpeakingCategory = (cat: SpeakingCategoryId) => {
-    stopRef.current?.();
+    abortMicAndAudio();
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiWordsBusy(false);
     setSpeakCategory(cat);
     setSpeakDeck(buildShuffledSpeakingDeck(cat, child.grade, extraAiWords));
     setSpeakIdx(0);
     setSpeakFeedback('');
-    setMicStatus('');
-    setRecordedUrl(null);
+    replaceRecordedUrl(null);
     setAiWordsMsg('');
   };
 
   const handleNextSpeakingWord = () => {
-    stopRef.current?.();
+    abortMicAndAudio();
     setSpeakFeedback('');
-    setMicStatus('');
-    setRecordedUrl(null);
+    replaceRecordedUrl(null);
     if (speakIdx + 1 >= speakDeck.length) {
       // Finished the ENTIRE category without a single repeat -> reshuffle fresh cycle!
       setSpeakDeck(buildShuffledSpeakingDeck(speakCategory, child.grade, extraAiWords));
@@ -676,7 +765,10 @@ const EnglishMiniGames: React.FC<{
 
   const handleGenerateAiWords = async () => {
     const key = geminiApiKey?.trim() || '';
-    if (!key) return;
+    if (!key || aiWordsBusy) return;
+    aiAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
     setAiWordsBusy(true);
     setAiWordsMsg('');
     try {
@@ -687,7 +779,9 @@ const EnglishMiniGames: React.FC<{
         categoryLabel: catInfo?.label || 'מילים ושיחה יום-יומית',
         existingWords: speakDeck.map((w) => w.en),
         count: 8,
+        signal: ctrl.signal,
       });
+      if (ctrl.signal.aborted) return;
       if (fresh.length === 0) {
         setAiWordsMsg('לא התקבלו מילים חדשות הפעם — נסו שוב בעוד רגע.');
       } else {
@@ -703,13 +797,18 @@ const EnglishMiniGames: React.FC<{
         setSpeakDeck((prev) => [...mapped, ...prev]);
         setSpeakIdx(0);
         setSpeakFeedback('');
+        replaceRecordedUrl(null);
         setAiWordsMsg(`✨ נוספו ${mapped.length} מילים ומשפטים חדשים במיוחד לרמה שלך!`);
         playSound('celebrate', soundEnabled);
       }
     } catch (err) {
+      if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
       setAiWordsMsg(err instanceof Error ? err.message : 'שגיאה ביצירת מילים עם AI.');
     } finally {
-      setAiWordsBusy(false);
+      if (aiAbortRef.current === ctrl) {
+        aiAbortRef.current = null;
+        setAiWordsBusy(false);
+      }
     }
   };
 
@@ -736,25 +835,54 @@ const EnglishMiniGames: React.FC<{
   const handleStartSpeak = () => {
     if (!currentSpeak) return;
     if (listening) {
-      stopRef.current?.();
+      stopRef.current?.(false);
       return;
     }
+    const sessionToken = ++speakSessionRef.current;
+    const expectedEn = currentSpeak.en;
+    stopSpeaking();
     setSpeakFeedback('');
     setMicStatus('');
-    setRecordedUrl(null);
+    replaceRecordedUrl(null);
     setListening(true);
     stopRef.current = listenEnglishSpeech(
       {
         accent: englishAccent,
-        expectedText: currentSpeak.en,
-        onLevel: (lvl) => setMicLevel(lvl),
-        onPartial: (txt) => setMicStatus(`🎙️ שומע: "${txt}"...`),
-        onStatus: (msg) => setMicStatus(msg),
-        onRecordedAudioUrl: (url) => setRecordedUrl(url),
+        expectedText: expectedEn,
+        onLevel: (lvl) => {
+          if (speakSessionRef.current === sessionToken) setMicLevel(lvl);
+        },
+        onPartial: (txt) => {
+          if (speakSessionRef.current === sessionToken) setMicStatus(`🎙️ שומע: "${txt}"...`);
+        },
+        onStatus: (msg) => {
+          if (speakSessionRef.current === sessionToken) setMicStatus(msg);
+        },
+        onRecordedAudioUrl: (url) => {
+          if (speakSessionRef.current === sessionToken) {
+            replaceRecordedUrl(url);
+          } else if (url.startsWith('blob:')) {
+            try {
+              URL.revokeObjectURL(url);
+            } catch {
+              // ignore
+            }
+          }
+        },
       },
       (res) => {
-        const cmp = compareSpokenEnglish(res.alternatives || res.transcript, currentSpeak.en);
-        if (res.recordedAudioUrl) setRecordedUrl(res.recordedAudioUrl);
+        if (speakSessionRef.current !== sessionToken) {
+          if (res.recordedAudioUrl?.startsWith('blob:')) {
+            try {
+              URL.revokeObjectURL(res.recordedAudioUrl);
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
+        const cmp = compareSpokenEnglish(res.alternatives || res.transcript, expectedEn);
+        if (res.recordedAudioUrl) replaceRecordedUrl(res.recordedAudioUrl);
         if (cmp.match) {
           playSound('correct', soundEnabled);
           setSpeakFeedback(
@@ -770,17 +898,21 @@ const EnglishMiniGames: React.FC<{
           setSpeakFeedback(
             g(
               child,
-              `שמעתי "${res.transcript}" — הקשב שוב ל-"${currentSpeak.en}" ונסה לומר לאט וברור!`,
-              `שמעתי "${res.transcript}" — הקשיבי שוב ל-"${currentSpeak.en}" ונסי לומר לאט וברור!`
+              `שמעתי "${res.transcript}" — הקשב שוב ל-"${expectedEn}" ונסה לומר לאט וברור!`,
+              `שמעתי "${res.transcript}" — הקשיבי שוב ל-"${expectedEn}" ונסי לומר לאט וברור!`
             )
           );
         }
       },
-      (err) => setSpeakFeedback(err),
+      (err) => {
+        if (speakSessionRef.current === sessionToken) setSpeakFeedback(err);
+      },
       () => {
-        setListening(false);
-        setMicLevel(0);
-        setMicStatus('');
+        if (speakSessionRef.current === sessionToken) {
+          setListening(false);
+          setMicLevel(0);
+          setMicStatus('');
+        }
       }
     );
   };
@@ -791,14 +923,20 @@ const EnglishMiniGames: React.FC<{
         <button
           type="button"
           className={`seg-btn ${tab === 'match' ? 'active' : ''}`}
-          onClick={() => setTab('match')}
+          onClick={() => {
+            abortMicAndAudio();
+            setTab('match');
+          }}
         >
           🃏 משחק התאמת מילים
         </button>
         <button
           type="button"
           className={`seg-btn ${tab === 'speak' ? 'active' : ''}`}
-          onClick={() => setTab('speak')}
+          onClick={() => {
+            abortMicAndAudio();
+            setTab('speak');
+          }}
         >
           🎙️ סטודיו דיבור והגייה (126+ מילים!)
         </button>
@@ -873,7 +1011,7 @@ const EnglishMiniGames: React.FC<{
 
           {matchedEn.length === roundWords.length && (
             <div className="match-win-banner">
-              🏆 {`כל הכבוד ${child.name}! התאמת את כל 6 המילים (+15 מטבעות!)`}
+              🏆 {`כל הכבוד ${child.name}! התאמת את כל ${roundWords.length} המילים (+15 מטבעות!)`}
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -996,10 +1134,7 @@ const EnglishMiniGames: React.FC<{
                   <button
                     type="button"
                     className="btn btn-soft btn-sm"
-                    onClick={() => {
-                      const audio = new Audio(recordedUrl);
-                      audio.play().catch(() => {});
-                    }}
+                    onClick={() => playTrackedAudioUrl(recordedUrl)}
                   >
                     <Volume2 size={16} /> {g(child, 'שמע את ההקלטה שלי', 'שמעי את ההקלטה שלי')}
                   </button>
@@ -1046,6 +1181,9 @@ const GeometryLabGame: React.FC<{
     }
     if (child.grade === 5) {
       return ['geo-angles-4', 'geo-rect-area-4', 'geo-triangles-5', 'geo-quads-5', 'geo-units-5'];
+    }
+    if (child.grade >= 7) {
+      return ['geo-triangles-5', 'geo-quads-5', 'geo-units-5', 'geo-circle-6', 'geo-solids-6', 'geo-angles-7'];
     }
     return ['geo-triangles-5', 'geo-quads-5', 'geo-units-5', 'geo-circle-6', 'geo-solids-6'];
   }, [child.grade]);
@@ -1127,6 +1265,7 @@ const GeometryLabGame: React.FC<{
     'geo-units-5': '⚖️ יחידות מידה',
     'geo-circle-6': '⭕ מעגל ועיגול',
     'geo-solids-6': '📦 נפח תיבה וקובייה',
+    'geo-angles-7': '📐 זוויות קודקודיות וצמודות',
   };
 
   return (
@@ -1186,7 +1325,9 @@ const GeometryLabGame: React.FC<{
                   onClick={() => submitAnswer(opt)}
                 >
                   <span className="opt-letter">{['א', 'ב', 'ג', 'ד'][idx] || idx + 1}</span>
-                  <span className="opt-text" dir="auto">{opt}</span>
+                  <span className="opt-text" dir="auto">
+                    <BidiMathText text={opt} separateEquations={false} />
+                  </span>
                 </button>
               ))}
             </div>

@@ -113,7 +113,7 @@ export const EXPANDED_CURRICULUM_TOPICS: CurriculumTopic[] = [
     id: 'eng-basics-3',
     subject: 'english',
     grade: 3,
-    strand: 'vocab',
+    strand: 'vocabulary',
     strandLabel: 'ראשית אנגלית (כיתה ג׳)',
     title: 'מילים ראשונות ומשפטי I am / This is (כיתה ג׳)',
     shortDesc: 'צבעים, מספרים, חיות, משפחה ובניית משפטים ראשונים באנגלית',
@@ -124,13 +124,13 @@ export const EXPANDED_CURRICULUM_TOPICS: CurriculumTopic[] = [
       rules: [
         {
           heading: 'להציג את עצמי: I am ...',
-          body: 'כשאנחנו מספרים על עצמנו אומרים I am (אני...). למשל: I am happy (אני שמח/ה), I am nine (אני בן/בת 9).',
+          body: 'כשאנחנו מספרים על עצמנו אומרים I am (אני...). למשל: I am happy (שמח לי), I am nine (הגיל שלי הוא 9).',
           example: 'Hello! I am Dan. I am happy.',
           exampleDir: 'ltr',
         },
         {
           heading: 'להצביע על משהו קרוב: This is a ...',
-          body: 'כשמראים חפץ או חיה אחת אומרים This is a... (זה/זאת...). לפני אותיות ניקוד (a, e, i, o, u) אומרים an!',
+          body: 'כשמראים חפץ או חיה אחת אומרים This is a... (הנה...). לפני אותיות ניקוד (a, e, i, o, u) אומרים an!',
           example: 'This is a red ball. / This is an apple.',
           exampleDir: 'ltr',
         },
@@ -509,7 +509,20 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
       }
       const roundBase = randInt(12, 89) * 10 + pick([2, 3, 7, 8]);
       const rounded = Math.round(roundBase / 10) * 10;
-      const opts = shuffle([String(rounded), String(rounded + 10), String(rounded - 10), String(Math.round(roundBase / 100) * 100)]);
+      const roundCandidates = [
+        rounded,
+        rounded + 10,
+        rounded - 10,
+        Math.round(roundBase / 100) * 100,
+        rounded + 20,
+        Math.max(10, rounded - 20),
+        rounded + 30,
+      ];
+      const roundSet = new Set<string>([String(rounded)]);
+      for (const c of roundCandidates) {
+        if (c > 0 && roundSet.size < 4) roundSet.add(String(c));
+      }
+      const opts = shuffle(Array.from(roundSet));
       return {
         id: qid('mpv3c'),
         topicId,
@@ -520,7 +533,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         promptHe: `עגלו את המספר ${roundBase} לעשרת הקרובה:`,
         stimulus: `${roundBase} ≈ ?`,
         stimulusDir: 'ltr',
-        options: Array.from(new Set(opts)).slice(0, 4),
+        options: opts,
         correctAnswer: String(rounded),
         hints: [
           'הסתכלו על ספרת האחדות (הספרה הימנית ביותר).',
@@ -537,11 +550,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
       const den = pick([2, 3, 4, 5, 6, 8]);
       const num = randInt(1, den - 1);
       const ans = `${num}/${den}`;
-      const distractors = new Set<string>([ans]);
-      while (distractors.size < 4) {
+      const distractors: string[] = [ans];
+      const usedValues = new Set<string>([`${(num / den).toFixed(6)}`]);
+      let guard = 0;
+      while (distractors.length < 4 && guard++ < 80) {
         const d2 = pick([2, 3, 4, 5, 6, 8]);
-        const n2 = randInt(1, d2);
-        distractors.add(`${n2}/${d2}`);
+        const n2 = randInt(1, d2 - 1);
+        const valKey = (n2 / d2).toFixed(6);
+        if (n2 * den === num * d2 || usedValues.has(valKey)) continue;
+        usedValues.add(valKey);
+        distractors.push(`${n2}/${d2}`);
       }
       return {
         id: qid('mfb3'),
@@ -552,7 +570,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         kind: 'multiple-choice',
         promptHe: `איזה שבר מתאר את החלק הצבוע באיור (${num} חלקים צבועים מתוך ${den} חלקים שווים)?`,
         diagram: { type: 'fraction-pie', data: { num, den } },
-        options: shuffle(Array.from(distractors)),
+        options: shuffle(distractors),
         correctAnswer: ans,
         hints: [
           'ספרו כמה חלקים שווים יש בכל העיגול — זהו המכנה (למטה).',
@@ -618,7 +636,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     case 'eng-basics-3': {
       const bank = [
         {
-          promptHe: 'השלימו את המשפט הראשון באנגלית (אני שמח/ה):',
+          promptHe: 'השלימו את המשפט הראשון באנגלית (אני במצב רוח שמח היום!):',
           stimulus: 'I ___ happy today!',
           options: ['am', 'is', 'are', 'have'],
           ans: 'am',
@@ -626,7 +644,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'אחרי I (אני) תמיד משתמשים ב-am!',
         },
         {
-          promptHe: 'השלימו נכון (זה תפוח אדום — שימו לב לאות הראשונה של apple!):',
+          promptHe: 'השלימו נכון (הנה תפוח אדום — שימו לב לאות הראשונה של apple!):',
           stimulus: 'This is ___ apple.',
           options: ['an', 'a', 'are', 'am'],
           ans: 'an',
@@ -657,6 +675,22 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           audio: 'This is a black cat.',
           exp: 'באנגלית הצבע תמיד מגיע לפני שם העצם: black cat!',
         },
+        {
+          promptHe: 'איזה מספר הוא "seven"?',
+          stimulus: 'I have seven books 📚',
+          options: ['7', '6', '8', '5'],
+          ans: '7',
+          audio: 'I have seven books.',
+          exp: 'seven = שבע (7)!',
+        },
+        {
+          promptHe: 'איזו חיה היא "dog"?',
+          stimulus: 'This is a friendly dog 🐶',
+          options: ['כלב', 'חתול', 'ציפור', 'דג'],
+          ans: 'כלב',
+          audio: 'This is a friendly dog.',
+          exp: 'dog = כלב!',
+        },
       ];
       const item = pick(bank);
       return {
@@ -664,7 +698,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         topicId,
         subject: 'english',
         grade: 3,
-        strand: 'vocab',
+        strand: 'vocabulary',
         kind: 'multiple-choice',
         promptHe: item.promptHe,
         stimulus: item.stimulus,
@@ -695,12 +729,12 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           stimulusDir: 'ltr',
           correctAnswer: String(ans),
           hints: [
-            `מתחילים ב-${a} על ציר המספרים והולכים ${b} צעדים ימינה.`,
+            `מתחילים ב-(${a}) על ציר המספרים והולכים ${b} צעדים ימינה.`,
             'חשבו על מעלית: יורדים לקומה שלילית ואז עולים למעלה!',
           ],
           explanationSteps: [
-            `מתחילים ב-${a} וזזים ${b} ימינה על ציר המספרים:`,
-            `${a} + ${b} = ${ans}`,
+            `מתחילים ב-(${a}) וזזים ${b} ימינה על ציר המספרים:`,
+            `(${a}) + ${b} = ${ans}`,
           ],
         };
       }
@@ -787,12 +821,17 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
       const b = randInt(1, 7);
       const d = randInt(2, 8);
       const ans = `${a + c}x + ${b + d}`;
-      const opts = shuffle([
-        ans,
+      const exprSet = new Set<string>([ans]);
+      const exprCands = [
         `${a + c + b + d}x`,
         `${a + c}x + ${Math.abs(b - d) + 1}`,
         `${a * c}x + ${b + d}`,
-      ]);
+        `${a + c + 1}x + ${b + d}`,
+        `${a + c}x + ${b + d + 2}`,
+      ];
+      for (const cand of exprCands) {
+        if (exprSet.size < 4) exprSet.add(cand);
+      }
       return {
         id: qid('mae7b'),
         topicId,
@@ -803,7 +842,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         promptHe: 'כנסו איברים דומים ופַּשְּׁטוּ את הביטוי האלגברי:',
         stimulus: `${a}x + ${b} + ${c}x + ${d}`,
         stimulusDir: 'ltr',
-        options: Array.from(new Set(opts)).slice(0, 4),
+        options: shuffle(Array.from(exprSet)),
         correctAnswer: ans,
         hints: [
           'מחברים x-ים רק עם x-ים, ומספרים רגילים רק עם מספרים רגילים!',
@@ -1052,10 +1091,10 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         },
         {
           promptHe: 'השלימו את המשפט בעבר ממושך (They):',
-          stimulus: 'They ___ walking in Jerusalem while it started to rain.',
+          stimulus: 'They ___ walking in Jerusalem when it started to rain.',
           options: ['were', 'was', 'are', 'did'],
           ans: 'were',
-          audio: 'They were walking in Jerusalem while it started to rain.',
+          audio: 'They were walking in Jerusalem when it started to rain.',
           exp: 'עם They / We / You משתמשים תמיד ב-were!',
         },
         {
@@ -1074,6 +1113,38 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           audio: 'We were eating dinner when the phone rang.',
           exp: 'אחרי when בפעולה פתאומית קצרה משתמשים ב-Past Simple (rang)!',
         },
+        {
+          promptHe: 'השלימו את המשפט בעבר ממושך (She):',
+          stimulus: 'She ___ reading a history book at 8 o’clock last night.',
+          options: ['was', 'were', 'is', 'did'],
+          ans: 'was',
+          audio: "She was reading a history book at 8 o'clock last night.",
+          exp: 'עם He / She / It בעבר ממושך משתמשים ב-was + V-ing!',
+        },
+        {
+          promptHe: 'השלימו את הפעולה שהתרחשה במקביל (While):',
+          stimulus: 'While Mom was baking challah, we ___ the table.',
+          options: ['were setting', 'setted', 'are setting', 'was setting'],
+          ans: 'were setting',
+          audio: 'While Mom was baking challah, we were setting the table.',
+          exp: 'שתי פעולות ממושכות במקביל בעבר: עם we משתמשים ב-were setting!',
+        },
+        {
+          promptHe: 'השלימו את השאלה בעבר ממושך:',
+          stimulus: 'What ___ you doing when the bell rang?',
+          options: ['were', 'was', 'did', 'are'],
+          ans: 'were',
+          audio: 'What were you doing when the bell rang?',
+          exp: 'בשאלת Past Progressive עם you משתמשים ב-were!',
+        },
+        {
+          promptHe: 'השלימו את המשפט בעבר ממושך בשלילה:',
+          stimulus: 'Eliav ___ sleeping when his father came home.',
+          options: ["wasn't", "weren't", "didn't", "isn't"],
+          ans: "wasn't",
+          audio: "Eliav wasn't sleeping when his father came home.",
+          exp: 'בשלילה בעבר ממושך ליחיד משתמשים ב-wasn’t + V-ing!',
+        },
       ];
       const it = pick(items);
       return {
@@ -1089,7 +1160,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         audioText: it.audio,
         options: shuffle(it.options),
         correctAnswer: it.ans,
-        hints: ['בדקו מי הגוף במשפט (I/He/She → was, You/We/They → were).', 'פעולה ממושכת = was/were + ing; פעולה פתאומית קצרה = Past Simple.'],
+        hints: ['בדקו מי הגוף במשפט (יחיד מול רבים בעבר ממושך).', 'פעולה ממושכת בעבר = was/were + ing; פעולה פתאומית קצרה = Past Simple.'],
         explanationSteps: [it.exp],
       };
     }
@@ -1128,6 +1199,38 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           audio: 'Students must finish their homework before class.',
           exp: 'אחרי Modal (must / should / can) תמיד מגיע פועל בסיסי נקי (V1) בלי to ובלי ing!',
         },
+        {
+          promptHe: 'השלימו משפט תנאי ראשון עם גוף שלישי יחיד (He):',
+          stimulus: 'If Dan ___ early, he will catch the bus.',
+          options: ['leaves', 'will leave', 'left', 'leaving'],
+          ans: 'leaves',
+          audio: 'If Dan leaves early, he will catch the bus.',
+          exp: 'בחלק של ה-If משתמשים ב-Present Simple, ועם Dan (He) מוסיפים s: leaves!',
+        },
+        {
+          promptHe: 'בחרו את ה-Modal המתאים לאיסור ברור ("אסור"):',
+          stimulus: 'You ___ talk during the exam.',
+          options: ["mustn't", 'should', 'can', 'will'],
+          ans: "mustn't",
+          audio: "You mustn't talk during the exam.",
+          exp: "mustn't מביע איסור מוחלט — אסור לדבר בזמן מבחן.",
+        },
+        {
+          promptHe: 'השלימו משפט תנאי ראשון (תוצאה):',
+          stimulus: 'If we water the garden, the flowers ___ grow tall.',
+          options: ['will', 'were', 'did', 'are'],
+          ans: 'will',
+          audio: 'If we water the garden, the flowers will grow tall.',
+          exp: 'בחלק התוצאה של First Conditional משתמשים ב-will + V1!',
+        },
+        {
+          promptHe: 'בחרו את צורת הפועל הנכונה אחרי Modal (should):',
+          stimulus: 'We should ___ kind words to everyone.',
+          options: ['use', 'using', 'used', 'to use'],
+          ans: 'use',
+          audio: 'We should use kind words to everyone.',
+          exp: 'אחרי should הפועל תמיד נשאר בצורת הבסיס הנקייה (V1): use!',
+        },
       ];
       const it = pick(items);
       return {
@@ -1143,7 +1246,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         audioText: it.audio,
         options: shuffle(it.options),
         correctAnswer: it.ans,
-        hints: ['זכרו: אחרי Modal תמיד פועל בסיסי נקי (V1).', 'במשפט תנאי ראשון: If + Present Simple, will + V1!'],
+        hints: ['אחרי Modal הפועל נשאר נקי (V1) בלי to ובלי ing.', 'במשפט תנאי ראשון: אחרי If יש Present Simple, ובחלק התוצאה עתיד!'],
         explanationSteps: [it.exp],
       };
     }

@@ -53,6 +53,7 @@ import {
   gradeLabel,
   resolveGenderedHebrew,
   subjectLabel,
+  todayIso,
 } from '../utils/hebrew';
 import {
   formatHebrewCalendarDate,
@@ -71,6 +72,7 @@ import {
   previewVoiceProfile,
   speakEnglish,
   speakHebrew,
+  stopSpeaking,
   VOICE_PROFILES,
   type TtsDiagnosticStatus,
 } from '../utils/sound';
@@ -135,10 +137,18 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
 
   useEffect(() => {
     if (!zoomedShot) return;
-    return registerBackHandler(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomedShot(null);
+    };
+    window.addEventListener('keydown', onKey);
+    const unreg = registerBackHandler(() => {
       setZoomedShot(null);
       return true;
     });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unreg();
+    };
   }, [zoomedShot]);
 
   const activeSchoolYearStart = state.settings.schoolYearStartYear ?? getDefaultSchoolYearStartYear();
@@ -168,7 +178,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [giftChild, setGiftChild] = useState<ChildId>('eliav');
   const [giftFrom, setGiftFrom] = useState('אבא ואמא');
   const [giftMessage, setGiftMessage] = useState('');
-  const [giftCoins, setGiftCoins] = useState(40);
+  const [giftCoins, setGiftCoins] = useState(50);
   const [giftNotice, setGiftNotice] = useState('');
 
   // Grade promotion notice
@@ -178,7 +188,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [micTesting, setMicTesting] = useState(false);
   const [micTestLevel, setMicTestLevel] = useState(0);
   const [micTestResult, setMicTestResult] = useState('');
-  const stopMicTestRef = React.useRef<(() => void) | null>(null);
+  const stopMicTestRef = React.useRef<((abort?: boolean) => void) | null>(null);
 
   // Available device voices
   const [enVoices, setEnVoices] = useState<{ name: string; lang: string }[]>([]);
@@ -187,7 +197,11 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
 
   useEffect(() => {
     return () => {
-      stopMicTestRef.current?.();
+      stopMicTestRef.current?.(true);
+      stopMicTestRef.current = null;
+      aiTestAbortRef.current?.abort();
+      aiTestAbortRef.current = null;
+      stopSpeaking();
     };
   }, []);
 
@@ -227,6 +241,60 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [pairingNotice, setPairingNotice] = useState('');
   const [geminiKey, setGeminiKey] = useState(state.settings.geminiApiKey);
   const [copiedMsg, setCopiedMsg] = useState('');
+
+  // Keep draft inputs in sync when cloud sync or backup import updates AppState externally
+  const goalsSnap = `${state.profiles.eliav.dailyGoalCount}|${state.profiles.hodaya.dailyGoalCount}|${state.profiles.tehila.dailyGoalCount}`;
+  const [prevGoalsSnap, setPrevGoalsSnap] = useState(goalsSnap);
+  if (goalsSnap !== prevGoalsSnap) {
+    setPrevGoalsSnap(goalsSnap);
+    setGoalDrafts({
+      eliav: String(state.profiles.eliav.dailyGoalCount),
+      hodaya: String(state.profiles.hodaya.dailyGoalCount),
+      tehila: String(state.profiles.tehila.dailyGoalCount),
+    });
+  }
+
+  const syncSnap = [
+    state.settings.sync.provider,
+    state.settings.sync.firebaseUrl,
+    state.settings.sync.familyCode,
+    state.settings.sync.supabaseUrl,
+    state.settings.sync.supabaseAnonKey,
+  ].join('|');
+  const [prevSyncSnap, setPrevSyncSnap] = useState(syncSnap);
+  if (syncSnap !== prevSyncSnap) {
+    setPrevSyncSnap(syncSnap);
+    setProvider(state.settings.sync.provider);
+    setFbUrl(state.settings.sync.firebaseUrl);
+    setFamilyCode(state.settings.sync.familyCode || 'eliav-hodaya');
+    setSbUrl(state.settings.sync.supabaseUrl);
+    setSbKey(state.settings.sync.supabaseAnonKey);
+  }
+
+  const [prevGeminiKeyProp, setPrevGeminiKeyProp] = useState(state.settings.geminiApiKey);
+  if (state.settings.geminiApiKey !== prevGeminiKeyProp) {
+    setPrevGeminiKeyProp(state.settings.geminiApiKey);
+    setGeminiKey(state.settings.geminiApiKey);
+  }
+
+  const extTtsKeyProp = state.settings.externalTtsApiKey || '';
+  const [prevExtTtsKeyProp, setPrevExtTtsKeyProp] = useState(extTtsKeyProp);
+  if (extTtsKeyProp !== prevExtTtsKeyProp) {
+    setPrevExtTtsKeyProp(extTtsKeyProp);
+    setExtTtsKeyDraft(extTtsKeyProp);
+  }
+
+  const selectParentTab = (next: ParentTab) => {
+    stopMicTestRef.current?.(true);
+    stopMicTestRef.current = null;
+    setMicTesting(false);
+    setMicTestLevel(0);
+    aiTestAbortRef.current?.abort();
+    aiTestAbortRef.current = null;
+    setAiTesting(false);
+    stopSpeaking();
+    setTab(next);
+  };
 
   const parsedExamVocab = useMemo(
     () => (examSub === 'english' ? parseTeacherVocabList(examVocabRaw) : []),
@@ -325,6 +393,7 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     const target = state.profiles[cid];
     onUpdateState((prev) => {
       const p = prev.profiles[cid];
+      const now = Date.now();
       return {
         ...prev,
         profiles: {
@@ -334,13 +403,13 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
             grade: nextGrade,
             diagnostics: resetDiagnostic
               ? {
-                  math: createInitialDiagnostic('math', nextGrade),
-                  geometry: createInitialDiagnostic('geometry', nextGrade),
-                  english: createInitialDiagnostic('english', nextGrade),
-                  hebrew: createInitialDiagnostic('hebrew', nextGrade),
+                  math: { ...createInitialDiagnostic('math', nextGrade), updatedAt: now },
+                  geometry: { ...createInitialDiagnostic('geometry', nextGrade), updatedAt: now },
+                  english: { ...createInitialDiagnostic('english', nextGrade), updatedAt: now },
+                  hebrew: { ...createInitialDiagnostic('hebrew', nextGrade), updatedAt: now },
                 }
               : p.diagnostics,
-            updatedAt: Date.now(),
+            updatedAt: now,
           },
         },
       };
@@ -368,9 +437,10 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
 
   const handleTestMic = () => {
     if (micTesting) {
-      stopMicTestRef.current?.();
+      stopMicTestRef.current?.(false);
       return;
     }
+    stopSpeaking();
     setMicTestResult('');
     setMicTesting(true);
     stopMicTestRef.current = listenEnglishSpeech(
@@ -454,10 +524,15 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
       createdBy: 'parent',
     });
 
-    onUpdateState((prev) => ({
-      ...prev,
-      exams: { ...prev.exams, [plan.id]: plan },
-    }));
+    onUpdateState((prev) => {
+      const nextDeleted = { ...(prev.deletedExamIds || {}) };
+      delete nextDeleted[plan.id];
+      return {
+        ...prev,
+        exams: { ...prev.exams, [plan.id]: plan },
+        deletedExamIds: nextDeleted,
+      };
+    });
     setExamTitle('');
     setExamSyllabus('');
     setExamVocabRaw('');
@@ -527,28 +602,65 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as AppState;
-        if (parsed.profiles?.eliav && parsed.profiles?.hodaya) {
-          onUpdateState(() => mergeAppStates(createInitialAppState(), parsed));
-          setPairingNotice('הגיבוי שוחזר ומוזג בהצלחה (כולל שמירה על פרופיל תהילה)!');
+        const parsed = JSON.parse(String(reader.result)) as Partial<AppState> | null;
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          parsed.profiles &&
+          typeof parsed.profiles === 'object' &&
+          parsed.profiles.eliav &&
+          parsed.profiles.hodaya
+        ) {
+          onUpdateState(() => mergeAppStates(createInitialAppState(), parsed as AppState));
+          setPairingNotice('✅ הגיבוי שוחזר ומוזג בהצלחה (כולל שמירה על פרופיל תהילה)!');
+        } else {
+          setPairingNotice('⚠️ קובץ הגיבוי אינו בפורמט תקין של אור לדעת (חסרים פרופילי הילדים).');
         }
       } catch {
-        setPairingNotice('קובץ הגיבוי אינו תקין.');
+        setPairingNotice('⚠️ קובץ הגיבוי אינו קובץ JSON תקין.');
+      } finally {
+        inputEl.value = '';
       }
+    };
+    reader.onerror = () => {
+      setPairingNotice('⚠️ לא ניתן לקרוא את קובץ הגיבוי.');
+      inputEl.value = '';
     };
     reader.readAsText(file);
   };
 
   const copyText = (txt: string, label: string) => {
-    navigator.clipboard?.writeText(txt).then(() => {
+    const showCopied = () => {
       setCopiedMsg(`${label} הועתק!`);
       setTimeout(() => setCopiedMsg(''), 2500);
-    });
+    };
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) showCopied();
+      } catch {
+        // ignore
+      }
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(txt).then(showCopied).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
   };
 
   const resetDiagnostic = (cid: ChildId, sub: Subject) => {
@@ -653,6 +765,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
     onUpdateState((prev) => ({
       ...prev,
       feedbackReports: (prev.feedbackReports || []).filter((r) => r.id !== reportId),
+      deletedFeedbackIds: { ...(prev.deletedFeedbackIds || {}), [reportId]: Date.now() },
     }));
   };
 
@@ -660,10 +773,24 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
     <div className="subpage-wrap">
       <header className="subpage-header">
         <div className="topbar-nav-group">
-          <button type="button" className="btn btn-outline btn-sm btn-home-switch" onClick={onSwitchChild}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm btn-home-switch"
+            onClick={() => {
+              stopSpeaking();
+              onSwitchChild();
+            }}
+          >
             <Home size={16} /> תפריט ראשי
           </button>
-          <button type="button" className="btn btn-soft btn-sm" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            onClick={() => {
+              stopSpeaking();
+              onClose();
+            }}
+          >
             <ArrowRight size={16} /> יציאה מאזור ההורים
           </button>
         </div>
@@ -678,23 +805,23 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
 
       <main className="subpage-main">
         <div className="section-switch-bar wrap">
-          <button type="button" className={`seg-btn ${tab === 'reports' ? 'active' : ''}`} onClick={() => setTab('reports')}>
+          <button type="button" className={`seg-btn ${tab === 'reports' ? 'active' : ''}`} onClick={() => selectParentTab('reports')}>
             <BarChart3 size={16} /> דוחות ומיפוי
           </button>
-          <button type="button" className={`seg-btn ${tab === 'feedback' ? 'active' : ''}`} onClick={() => setTab('feedback')}>
+          <button type="button" className={`seg-btn ${tab === 'feedback' ? 'active' : ''}`} onClick={() => selectParentTab('feedback')}>
             <Bug size={16} /> דיווחי ילדים
             {unreadReportsCount > 0 && <span className="unread-badge-dot">{unreadReportsCount}</span>}
           </button>
-          <button type="button" className={`seg-btn ${tab === 'exams' ? 'active' : ''}`} onClick={() => setTab('exams')}>
+          <button type="button" className={`seg-btn ${tab === 'exams' ? 'active' : ''}`} onClick={() => selectParentTab('exams')}>
             <Target size={16} /> הגדרת מבחנים
           </button>
-          <button type="button" className={`seg-btn ${tab === 'goals' ? 'active' : ''}`} onClick={() => setTab('goals')}>
+          <button type="button" className={`seg-btn ${tab === 'goals' ? 'active' : ''}`} onClick={() => selectParentTab('goals')}>
             <KeyRound size={16} /> יעדים והגדרות
           </button>
-          <button type="button" className={`seg-btn ${tab === 'sync' ? 'active' : ''}`} onClick={() => setTab('sync')}>
+          <button type="button" className={`seg-btn ${tab === 'sync' ? 'active' : ''}`} onClick={() => selectParentTab('sync')}>
             <Cloud size={16} /> סנכרון בין מכשירים
           </button>
-          <button type="button" className={`seg-btn ${tab === 'ai' ? 'active' : ''}`} onClick={() => setTab('ai')}>
+          <button type="button" className={`seg-btn ${tab === 'ai' ? 'active' : ''}`} onClick={() => selectParentTab('ai')}>
             <Sparkles size={16} /> בינה מלאכותית (אופציונלי)
           </button>
         </div>
@@ -911,7 +1038,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                 <div className="kpi-box">
                   <span>תרגילים היום</span>
                   <strong>
-                    {child.todayExercises || 0} / {child.dailyGoalCount || 10}
+                    {child.todayDateIso === todayIso() ? child.todayExercises || 0 : 0} / {child.dailyGoalCount || 10}
                   </strong>
                 </div>
                 <div className="kpi-box">
@@ -957,7 +1084,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                       {d.status === 'completed' ? (
                         <>
                           <p>
-                            <strong>רמה מאובחנת:</strong> {gradeEstimateDescription(d.currentEstGrade ?? child.grade, child.grade)}
+                            <strong>רמה מאובחנת:</strong> {gradeEstimateDescription(d.currentEstGrade ?? child.grade, child.grade, sub)}
                           </p>
                           <p>
                             <strong>חוזקות:</strong> {strengthsList.join(', ') || '—'}
@@ -1151,7 +1278,19 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   <div className="form-grid-2">
                     <label className="field-label">
                       עבור מי המבחן?
-                      <select className="text-input" value={examChild} onChange={(e) => setExamChild(e.target.value as ChildId)}>
+                      <select
+                        className="text-input"
+                        value={examChild}
+                        onChange={(e) => {
+                          const nextCid = e.target.value as ChildId;
+                          setExamChild(nextCid);
+                          const allowed = getChildSubjects(state.profiles[nextCid]);
+                          if (!allowed.includes(examSub)) {
+                            setExamSub(allowed[0] || 'math');
+                            setExamTopics([]);
+                          }
+                        }}
+                      >
                         <option value="eliav">אליאב ({gradeLabel(state.profiles.eliav.grade)})</option>
                         <option value="hodaya">הודיה ({gradeLabel(state.profiles.hodaya.grade)})</option>
                         <option value="tehila">תהילה ({gradeLabel(state.profiles.tehila.grade)})</option>
@@ -1167,10 +1306,11 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                           setExamTopics([]);
                         }}
                       >
-                        <option value="math">חשבון</option>
-                        <option value="geometry">גאומטריה</option>
-                        <option value="english">אנגלית</option>
-                        <option value="hebrew">קריאה וכתיבה (תהילה)</option>
+                        {getChildSubjects(state.profiles[examChild]).map((s) => (
+                          <option key={s} value={s}>
+                            {subjectLabel(s)}
+                          </option>
+                        ))}
                       </select>
                     </label>
                   </div>
@@ -1362,7 +1502,11 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                 onUpdateState((prev) => {
                                   const next = { ...prev.exams };
                                   delete next[ex.id];
-                                  return { ...prev, exams: next };
+                                  return {
+                                    ...prev,
+                                    exams: next,
+                                    deletedExamIds: { ...(prev.deletedExamIds || {}), [ex.id]: Date.now() },
+                                  };
                                 })
                               }
                             >
@@ -1913,9 +2057,8 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                 type="button"
                                 className="voice-profile-select-btn"
                                 onClick={() => {
-                                  // Clear any manual OS voice override so all 6 distinct voices truly shine!
+                                  // Clear any manual OS voice override without overwriting another child's active voiceProfile
                                   configureSpeechSettings({
-                                    voiceProfile: vp.id,
                                     hebrewVoiceName: '',
                                     englishVoiceName: '',
                                   });
@@ -1936,6 +2079,11 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                       updatedAt: Date.now(),
                                     },
                                   }));
+                                  previewVoiceProfile(
+                                    vp.id,
+                                    'he',
+                                    `שלום ${targetChild.name}! מעכשיו אני הקול האישי שלך!`
+                                  );
                                   setCopiedMsg(`הקול "${vp.nameHe}" הוגדר עבור ${targetChild.name}!`);
                                   setTimeout(() => setCopiedMsg(''), 2500);
                                 }}
@@ -2024,6 +2172,18 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                           placeholder={state.settings.externalTtsProvider === 'google-cloud' ? 'AIzaSy...' : 'sk-...'}
                           value={extTtsKeyDraft}
                           onChange={(e) => setExtTtsKeyDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter') return;
+                            e.preventDefault();
+                            const clean = extTtsKeyDraft.trim();
+                            configureSpeechSettings({ externalTtsApiKey: clean });
+                            onUpdateState((prev) => ({
+                              ...prev,
+                              settings: { ...prev.settings, externalTtsApiKey: clean, updatedAt: Date.now() },
+                            }));
+                            setCopiedMsg(clean ? 'מפתח מנוע הקריינות נשמר!' : 'מפתח הקריינות נוקה (חוזר למנוע המובנה).');
+                            setTimeout(() => setCopiedMsg(''), 2500);
+                          }}
                         />
                         <button
                           type="button"
@@ -2108,6 +2268,17 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     placeholder="קוד חדש..."
                     value={newPin}
                     onChange={(e) => setNewPin(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || newPin.trim().length < 4) return;
+                      e.preventDefault();
+                      onUpdateState((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, parentPin: newPin.trim(), updatedAt: Date.now() },
+                      }));
+                      setNewPin('');
+                      setCopiedMsg('קוד ה-PIN עודכן בהצלחה!');
+                      setTimeout(() => setCopiedMsg(''), 2500);
+                    }}
                   />
                 </label>
                 <button
@@ -2304,6 +2475,12 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     placeholder="ORLADAAT:..."
                     value={pairingInput}
                     onChange={(e) => setPairingInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && pairingInput.trim()) {
+                        e.preventDefault();
+                        handleApplyPairing();
+                      }
+                    }}
                   />
                 </label>
                 <button type="button" className="btn btn-primary btn-sm" onClick={handleApplyPairing} disabled={!pairingInput.trim()}>
@@ -2358,6 +2535,22 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                   onChange={(e) => {
                     setGeminiKey(e.target.value);
                     setAiTestResult(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    const clean = geminiKey.trim();
+                    clearGeminiModelCache();
+                    onUpdateState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, geminiApiKey: clean, updatedAt: Date.now() },
+                    }));
+                    setCopiedMsg(
+                      clean
+                        ? '✅ מפתח ה-AI נשמר! לחצו עכשיו על "🧪 בדוק חיבור Gemini AI עכשיו!" לבדיקה מהירה.'
+                        : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).'
+                    );
+                    setTimeout(() => setCopiedMsg(''), 4000);
                   }}
                 />
               </label>

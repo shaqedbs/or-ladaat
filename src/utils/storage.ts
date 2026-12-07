@@ -373,7 +373,7 @@ function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): U
         ? raw.category
         : 'bug',
     message: String(raw.message),
-    appVersion: raw.appVersion || '3.2.1',
+    appVersion: raw.appVersion || '3.2.2',
     platform: raw.platform || 'Web',
     viewport: raw.viewport || '',
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
@@ -382,9 +382,28 @@ function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): U
   };
 }
 
+function mergeTombstones(
+  localMap?: Record<string, number>,
+  remoteMap?: Record<string, number>
+): Record<string, number> {
+  const merged: Record<string, number> = {};
+  for (const [id, ts] of Object.entries(localMap || {})) {
+    if (typeof ts === 'number' && ts > 0) merged[id] = ts;
+  }
+  for (const [id, ts] of Object.entries(remoteMap || {})) {
+    if (typeof ts === 'number' && ts > 0) merged[id] = Math.max(merged[id] || 0, ts);
+  }
+  // Keep newest 200 tombstones so payload stays compact
+  const entries = Object.entries(merged)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 200);
+  return Object.fromEntries(entries);
+}
+
 function mergeFeedbackReports(
   localArr: UserFeedbackReport[] | undefined,
-  remoteArr: UserFeedbackReport[] | undefined
+  remoteArr: UserFeedbackReport[] | undefined,
+  deletedIds?: Record<string, number>
 ): UserFeedbackReport[] {
   const map = new Map<string, UserFeedbackReport>();
   for (const r of localArr || []) {
@@ -402,6 +421,14 @@ function mergeFeedbackReports(
       });
     }
   }
+  if (deletedIds) {
+    for (const [id, delTs] of Object.entries(deletedIds)) {
+      const existing = map.get(id);
+      if (existing && delTs >= (existing.updatedAt || existing.createdAt || 0)) {
+        map.delete(id);
+      }
+    }
+  }
   return Array.from(map.values())
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 120)
@@ -410,7 +437,7 @@ function mergeFeedbackReports(
 
 /**
  * Conflict-free deep merge between local and remote states!
- * 100% backward-compatible with earlier cloud data — seamlessly adds geometry & feedbackReports
+ * 100% backward-compatible with earlier cloud data — seamlessly adds geometry, tombstones & feedbackReports
  * while preserving all existing cloud progress & sync settings!
  */
 export function mergeAppStates(local: AppState, remote: AppState): AppState {
@@ -431,7 +458,9 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
       ...local,
       profiles: safeLocalProfiles,
       exams: cleanLocalExams,
-      feedbackReports: mergeFeedbackReports(local.feedbackReports, []),
+      deletedExamIds: mergeTombstones(local.deletedExamIds, undefined),
+      deletedFeedbackIds: mergeTombstones(local.deletedFeedbackIds, undefined),
+      feedbackReports: mergeFeedbackReports(local.feedbackReports, [], local.deletedFeedbackIds),
     };
   }
 
@@ -441,7 +470,10 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     tehila: mergeProfile(safeLocalProfiles.tehila, remote.profiles.tehila, defaults.profiles.tehila),
   };
 
-  // Merge exams by id & updatedAt (sanitizing Firebase-stripped arrays!)
+  const deletedExamIds = mergeTombstones(local.deletedExamIds, remote.deletedExamIds);
+  const deletedFeedbackIds = mergeTombstones(local.deletedFeedbackIds, remote.deletedFeedbackIds);
+
+  // Merge exams by id & updatedAt, honoring deletion tombstones!
   const mergedExams: Record<string, ExamPlan> = {};
   for (const [id, lExam] of Object.entries(local.exams || {})) {
     const clean = sanitizeExamPlan(lExam);
@@ -455,16 +487,35 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
       mergedExams[id] = cleanR;
     }
   }
+  for (const [id, delTs] of Object.entries(deletedExamIds)) {
+    const ex = mergedExams[id];
+    if (ex && delTs >= (ex.updatedAt || ex.createdAt || 0)) {
+      delete mergedExams[id];
+    }
+  }
 
-  // Merge settings preferring newer updatedAt while never losing configured cloud sync or Gemini key
+  // Merge settings preferring newer updatedAt; allow intentional empty-string clearing on newer side!
   const lSet = local.settings || defaults.settings;
   const rSet = remote.settings || lSet;
-  const useRemoteSettings = (rSet.updatedAt || 0) > (lSet.updatedAt || 0);
+  const lUpdated = lSet.updatedAt || 0;
+  const rUpdated = rSet.updatedAt || 0;
+  const useRemoteSettings = rUpdated > lUpdated;
   const chosenBase = useRemoteSettings ? { ...lSet, ...rSet } : { ...rSet, ...lSet };
+  const newerSide = useRemoteSettings ? rSet : lSet;
+  const olderSide = useRemoteSettings ? lSet : rSet;
+  const resolveApiKey = (newerVal: string | undefined, olderVal: string | undefined): string => {
+    // If newer side has a newer timestamp and explicitly set '' (cleared), keep ''!
+    // If timestamps are tied (e.g. fresh device with updatedAt=0 pairing to cloud), inherit non-empty key!
+    if (Math.max(lUpdated, rUpdated) > 0 && lUpdated !== rUpdated && typeof newerVal === 'string') {
+      return newerVal;
+    }
+    return newerVal || olderVal || '';
+  };
+
   const mergedSettings = {
     ...chosenBase,
-    geminiApiKey: chosenBase.geminiApiKey || rSet.geminiApiKey || lSet.geminiApiKey || '',
-    externalTtsApiKey: chosenBase.externalTtsApiKey || rSet.externalTtsApiKey || lSet.externalTtsApiKey || '',
+    geminiApiKey: resolveApiKey(newerSide.geminiApiKey, olderSide.geminiApiKey),
+    externalTtsApiKey: resolveApiKey(newerSide.externalTtsApiKey, olderSide.externalTtsApiKey),
     voiceProfile: chosenBase.voiceProfile || defaults.settings.voiceProfile,
     externalTtsProvider: chosenBase.externalTtsProvider || 'builtin',
     sync:
@@ -479,7 +530,9 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     version: Math.max(6, local.version || 1, remote.version || 1),
     profiles: mergedProfiles,
     exams: mergedExams,
-    feedbackReports: mergeFeedbackReports(local.feedbackReports, remote.feedbackReports),
+    deletedExamIds,
+    deletedFeedbackIds,
+    feedbackReports: mergeFeedbackReports(local.feedbackReports, remote.feedbackReports, deletedFeedbackIds),
     settings: mergedSettings,
   };
 }

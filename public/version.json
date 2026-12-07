@@ -1,15 +1,15 @@
 {
-  "version": "3.2.1",
-  "versionCode": 15,
-  "publishedAt": "2026-12-07T08:15:00Z",
-  "releaseTitle": "אור לדעת v3.2.1 — האצת Gemini AI פי 5–10 ותיקון מלא לתרגול החכם בהתאמה אישית!",
+  "version": "3.2.2",
+  "versionCode": 16,
+  "publishedAt": "2026-12-07T14:40:00Z",
+  "releaseTitle": "אור לדעת v3.2.2 — סקירה מקיפה ו-50+ תיקוני איכות, יציבות, תוכן ונוחות בכל האפליקציה!",
   "releaseNotesHe": [
-    "⚡ האצת חיבור ובדיקת Gemini AI פי 5–10: העדפת מודלי Flash-Lite המהירים (gemini-3.5-flash-lite / 3.1-flash-lite) עם הגבלת זמן חשיבה (MINIMAL/LOW), שמירת המודל המהיר במטמון ו-timeout חכם!",
-    "✨ תיקון מלא לכרטיס התרגול החכם בהתאמה אישית: סינון חלקי חשיבה פנימיים של Gemini 3 שמנעו פיענוח JSON, שליחה במקש Enter/Go בנייד, תצוגת טעינה חיה + כפתור ביטול מיידי וגיבוי חכם!",
-    "🔄 כולל את מרכז העדכונים הישיר מתוך האפליקציה (GitHub ו-Google Drive) וכל שדרוגי v3.2.0!"
+    "🛡️ יציבות עמוקה בכל הפלטפורמות: תיקוני סנכרון ענן (כולל שמירת מחיקות מבחנים ודיווחים), הגנה מנעילת מיקרופון/הקראה באנדרואיד, ביטול בטוח של בקשות AI ויציאה תקינה מכפתור חזור!",
+    "🧮 דיוק מתמטי, שברים ושרטוטים: תיקון שברים מוצמדים למילים בעברית (ב-3/4), מספרים שליליים ושורשים (√49), סרגל ומד-זווית משופרים בטיוטה, הסרת רמזים שמגלים תשובות והפרדה מושלמת של אפשרויות בחשבון, גאומטריה, אנגלית ועברית!",
+    "🎮 עולם, משחק 3D ומיני-משחקים חלקים: שדרוגי הבסיס משפיעים בפועל במשחק ה-60 שניות בלי לאפס את המשחק בזמן סנכרון, אימוני לוח הכפל וסטודיו הדיבור מדויקים יותר, ולוח הכתיבה של תהילה מיושר 1:1 לאותיות!"
   ],
-  "androidApkUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.1/OrLaDaat-Android.apk",
-  "windowsExeUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.1/OrLaDaat-Setup-Windows-x64.exe",
+  "androidApkUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.2/OrLaDaat-Android.apk",
+  "windowsExeUrl": "https://github.com/shaqedbs/or-ladaat/releases/download/v3.2.2/OrLaDaat-Setup-Windows-x64.exe",
   "releasePageUrl": "https://github.com/shaqedbs/or-ladaat/releases/latest",
   "googleDriveFolderUrl": "https://drive.google.com/drive/folders/1emT6SDD6XheN5uovvMV5V0iVSnYJSFOJ",
   "googleDriveApkUrl": "https://drive.google.com/uc?export=download&id=1OEhy9CulsQBHKkre2QhBwT8PBkbNxdE9",

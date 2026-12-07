@@ -80,16 +80,25 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     fallbackText?: string;
   } | null>(null);
 
+  const generateLessonQuestion = (topicId: string, seen?: Set<string>, forWarmup = false): Question => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const q = generateQuestionForTopic(topicId, child.grade, undefined, seen);
+      if (!forWarmup || (q.kind !== 'letter-trace' && q.kind !== 'speaking')) return q;
+    }
+    return generateQuestionForTopic(topicId, child.grade, undefined, seen);
+  };
+
   // Live worked example + warm-up question generated fresh for activeTopic
   const [workedExample, setWorkedExample] = useState<Question | null>(() =>
-    initialTopic ? generateQuestionForTopic(initialTopic.id, child.grade) : null
+    initialTopic ? generateLessonQuestion(initialTopic.id) : null
   );
   const [revealedSteps, setRevealedSteps] = useState(1);
 
   const [warmupQ, setWarmupQ] = useState<Question | null>(() =>
-    initialTopic ? generateQuestionForTopic(initialTopic.id, child.grade) : null
+    initialTopic ? generateLessonQuestion(initialTopic.id, undefined, true) : null
   );
   const [warmupInput, setWarmupInput] = useState('');
+  const [warmupSelectedTiles, setWarmupSelectedTiles] = useState<number[]>([]);
   const [warmupStatus, setWarmupStatus] = useState<'idle' | 'correct' | 'try-again' | 'revealed'>('idle');
   const [warmupAltIdx, setWarmupAltIdx] = useState(0);
 
@@ -125,7 +134,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     } else if (activeTopic) {
       setConceptAnswer({
         found: false,
-        fallbackText: `המושג "${clean}" קשור לנושא "${activeTopic.title}": ${activeTopic.summary.rules[0]?.body || activeTopic.shortDesc} נסה גם ללחוץ על אחד המושגים למעלה או על כפתור "לא הבנתי את השלב הזה"!`,
+        fallbackText: `המושג "${clean}" קשור לנושא "${activeTopic.title}": ${activeTopic.summary.rules[0]?.body || activeTopic.shortDesc} ${g(child, 'נסה', 'נסי')} גם ללחוץ על אחד המושגים למעלה או על כפתור "לא הבנתי את השלב הזה"!`,
       });
     }
   };
@@ -133,8 +142,8 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
   const openTopicLesson = (topic: CurriculumTopic) => {
     stopSpeaking();
     const seen = new Set<string>();
-    const ex = generateQuestionForTopic(topic.id, child.grade, undefined, seen);
-    const wu = generateQuestionForTopic(topic.id, child.grade, undefined, seen);
+    const ex = generateLessonQuestion(topic.id, seen, false);
+    const wu = generateLessonQuestion(topic.id, seen, true);
     setActiveTopic(topic);
     setStep('intro');
     setRuleIdx(0);
@@ -145,6 +154,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     setRevealedSteps(1);
     setWarmupQ(wu);
     setWarmupInput('');
+    setWarmupSelectedTiles([]);
     setWarmupStatus('idle');
     setWarmupAltIdx(0);
   };
@@ -153,6 +163,17 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     stopSpeaking();
     onClose();
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopSpeaking();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     return registerBackHandler(() => {
@@ -169,15 +190,26 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
 
   const checkWarmupAnswer = (rawAns: string) => {
     if (!warmupQ) return;
+    const stripNikud = (s: string) => s.replace(/[\u0591-\u05C7]/g, '');
     const norm = (s: string) =>
-      s
+      stripNikud(s)
         .trim()
         .toLowerCase()
         .replace(/,/g, '')
+        .replace(/[.!?״"°]+$/g, '')
         .replace(/\s+/g, ' ');
     const userN = norm(rawAns);
     const accepted = [warmupQ.correctAnswer, ...(warmupQ.acceptedAnswers || [])].map(norm);
-    const ok = accepted.includes(userN);
+    let ok = accepted.includes(userN);
+    if (!ok) {
+      const userNum = Number(userN);
+      if (Number.isFinite(userNum) && userN !== '') {
+        ok = accepted.some((acc) => {
+          const accNum = Number(acc);
+          return Number.isFinite(accNum) && acc !== '' && Math.abs(userNum - accNum) < 0.001;
+        });
+      }
+    }
     if (ok) {
       playSound('correct', soundEnabled);
       setWarmupStatus('correct');
@@ -569,6 +601,47 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                     <BidiMathText text={resolveGenderedHebrew(workedExample.promptHe, child)} />
                   </div>
 
+                  {workedExample.passage && (
+                    <div className="reading-passage" dir="ltr" style={{ margin: '10px 0' }}>
+                      <div className="passage-title">{workedExample.passage.title}</div>
+                      {workedExample.passage.paragraphs.map((p, idx) => (
+                        <p key={idx}>{p}</p>
+                      ))}
+                    </div>
+                  )}
+
+                  {(workedExample.audioText || workedExample.audioHe) && (
+                    <div className="audio-controls-row" style={{ margin: '8px 0' }}>
+                      {workedExample.audioText && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-xs"
+                            onClick={() => speakEnglish(workedExample.audioText!, englishAccent, false)}
+                          >
+                            <Volume2 size={15} /> האזן באנגלית
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-xs"
+                            onClick={() => speakEnglish(workedExample.audioText!, englishAccent, true)}
+                          >
+                            🐢 לאט וברור
+                          </button>
+                        </>
+                      )}
+                      {workedExample.audioHe && (
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-xs"
+                          onClick={() => speakHebrew(workedExample.audioHe!, false)}
+                        >
+                          <Volume2 size={15} /> הקרא בקול
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {workedExample.stimulus && (
                     <div
                       className="question-stimulus"
@@ -642,6 +715,45 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                   <div className="lesson-example-prompt" style={{ marginTop: 8 }}>
                     <BidiMathText text={resolveGenderedHebrew(warmupQ.promptHe, child)} />
                   </div>
+                  {warmupQ.passage && (
+                    <div className="reading-passage" dir="ltr" style={{ margin: '10px 0' }}>
+                      <div className="passage-title">{warmupQ.passage.title}</div>
+                      {warmupQ.passage.paragraphs.map((p, idx) => (
+                        <p key={idx}>{p}</p>
+                      ))}
+                    </div>
+                  )}
+                  {(warmupQ.audioText || warmupQ.audioHe) && (
+                    <div className="audio-controls-row" style={{ margin: '8px 0' }}>
+                      {warmupQ.audioText && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-xs"
+                            onClick={() => speakEnglish(warmupQ.audioText!, englishAccent, false)}
+                          >
+                            <Volume2 size={15} /> האזן באנגלית
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-xs"
+                            onClick={() => speakEnglish(warmupQ.audioText!, englishAccent, true)}
+                          >
+                            🐢 לאט וברור
+                          </button>
+                        </>
+                      )}
+                      {warmupQ.audioHe && (
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-xs"
+                          onClick={() => speakHebrew(warmupQ.audioHe!, false)}
+                        >
+                          <Volume2 size={15} /> הקרא בקול
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {warmupQ.stimulus && (
                     <div className="question-stimulus" dir={warmupQ.stimulusDir || 'ltr'} style={{ margin: '10px 0' }}>
                       {warmupQ.subject === 'math' || warmupQ.subject === 'geometry' ? (
@@ -672,11 +784,71 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                             </button>
                           ))}
                         </div>
+                      ) : warmupQ.kind === 'word-tiles' && warmupQ.tiles && warmupQ.tiles.length > 0 ? (
+                        <div className="tiles-area">
+                          <div className="tiles-dropzone" dir={warmupQ.tileJoin === '' ? 'rtl' : 'ltr'}>
+                            {warmupSelectedTiles.length === 0 ? (
+                              <span className="muted-note">לחצו על המילים/הברות לפי הסדר:</span>
+                            ) : (
+                              warmupSelectedTiles.map((tIdx, pos) => (
+                                <button
+                                  key={`${tIdx}-${pos}`}
+                                  type="button"
+                                  className="word-tile chosen"
+                                  onClick={() =>
+                                    setWarmupSelectedTiles((prev) => prev.filter((_, p) => p !== pos))
+                                  }
+                                >
+                                  {warmupQ.tiles![tIdx]}
+                                </button>
+                              ))
+                            )}
+                          </div>
+                          <div className="tiles-bank" dir={warmupQ.tileJoin === '' ? 'rtl' : 'ltr'}>
+                            {warmupQ.tiles.map((word, idx) => {
+                              const used = warmupSelectedTiles.includes(idx);
+                              return (
+                                <button
+                                  key={`${word}-${idx}`}
+                                  type="button"
+                                  disabled={used}
+                                  className={`word-tile ${used ? 'used' : ''}`}
+                                  onClick={() => setWarmupSelectedTiles((prev) => [...prev, idx])}
+                                >
+                                  {word}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="chip-row" style={{ marginTop: 10 }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={warmupSelectedTiles.length === 0}
+                              onClick={() => {
+                                const sep = warmupQ.tileJoin ?? ' ';
+                                const assembled = warmupSelectedTiles.map((i) => warmupQ.tiles![i]).join(sep);
+                                checkWarmupAnswer(assembled);
+                              }}
+                            >
+                              בדוק תשובה ✓
+                            </button>
+                            {warmupSelectedTiles.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-soft btn-sm"
+                                onClick={() => setWarmupSelectedTiles([])}
+                              >
+                                נקה
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       ) : (
                         <div className="lesson-warmup-input-row">
                           <input
                             type="text"
-                            dir="ltr"
+                            dir={warmupQ.subject === 'hebrew' ? 'rtl' : 'ltr'}
                             className="big-answer-input"
                             placeholder={warmupQ.kind === 'numeric-input' ? 'הקלידו מספר...' : 'הקלידו תשובה...'}
                             value={warmupInput}

@@ -357,21 +357,21 @@ async function callGeminiWithMeta(
     if (tried.has(model)) continue;
     tried.add(model);
 
-    const buildBody = (withThinking: boolean): Record<string, unknown> => {
+    const buildBody = (withThinking: boolean, allowJsonMime = expectJson): Record<string, unknown> => {
       const body: Record<string, unknown> = {
         contents: [{ parts: [{ text: prompt }] }],
       };
-      const genCfg = buildGenerationConfig(model, expectJson, speedProfile, withThinking);
+      const genCfg = buildGenerationConfig(model, allowJsonMime, speedProfile, withThinking);
       if (genCfg) body.generationConfig = genCfg;
       return body;
     };
 
-    const runAttempt = async (withThinking: boolean, useHeader: boolean) => {
+    const runAttempt = async (withThinking: boolean, useHeader: boolean, allowJsonMime = expectJson) => {
       try {
         return await postGeminiModel(
           cleanKey,
           model,
-          buildBody(withThinking),
+          buildBody(withThinking, allowJsonMime),
           useHeader,
           perRequestTimeoutMs,
           externalSignal
@@ -417,7 +417,7 @@ async function callGeminiWithMeta(
       }
     }
 
-    // Self-heal HTTP 400 if a specific model rejects thinkingConfig parameters
+    // Self-heal HTTP 400 if a specific model rejects thinkingConfig or responseMimeType parameters
     if (res.status === 400) {
       let detail400 = '';
       try {
@@ -428,7 +428,8 @@ async function callGeminiWithMeta(
         // ignore
       }
       if (/thinking|generationConfig|responseMimeType|INVALID_ARGUMENT/i.test(detail400)) {
-        const cleanAttempt = await runAttempt(false, usedHeader);
+        const dropJsonMime = /responseMimeType|json|mime|generationConfig/i.test(detail400);
+        const cleanAttempt = await runAttempt(false, usedHeader, !dropJsonMime && expectJson);
         if (cleanAttempt && 'userCancelled' in cleanAttempt) throw new Error('הבקשה בוטלה.');
         if (cleanAttempt && 'res' in cleanAttempt) {
           res = cleanAttempt.res;
@@ -560,6 +561,8 @@ export async function analyzeExamSyllabusWithAI(params: {
   subject: Subject;
   grade: GradeLevel;
   syllabusText: string;
+  gender?: 'male' | 'female';
+  signal?: AbortSignal;
 }): Promise<{ matchedTopicIds: string[]; customQuestions: Question[]; studyTipHe: string }> {
   const catalog = getTopicsBySubject(params.subject).map((t) => ({
     id: t.id,
@@ -567,8 +570,15 @@ export async function analyzeExamSyllabusWithAI(params: {
     title: t.title,
   }));
 
+  const genderLine =
+    params.gender === 'male'
+      ? `התלמיד ב${gradeLabel(params.grade)} מתכונן למבחן ב${subjectLabel(params.subject)}. פנה אליו בלשון זכר בלבד (אסור לוכסנים!).`
+      : params.gender === 'female'
+        ? `התלמידה ב${gradeLabel(params.grade)} מתכוננת למבחן ב${subjectLabel(params.subject)}. פני אליה בלשון נקבה בלבד (אסור לוכסנים!).`
+        : `התלמיד ב${gradeLabel(params.grade)} מתכונן למבחן ב${subjectLabel(params.subject)}.`;
+
   const prompt = `אתה מורה פרטי חינוכי, אמפטי ומקצועי בבית ספר יסודי ממלכתי דתי תורני בישראל (תוכנית משרד החינוך).
-התלמיד/ה ב${gradeLabel(params.grade)} מתכונן/ת למבחן ב${subjectLabel(params.subject)}.
+${genderLine}
 חומר המבחן:
 """
 ${params.syllabusText}
@@ -594,7 +604,7 @@ ${JSON.stringify(catalog)}
 }
 צור 5 שאלות מדויקות ב-100% לחומר המבחן באווירה תורנית נעימה.`;
 
-  const raw = await callGemini(params.apiKey, prompt, true, 'questions');
+  const raw = await callGemini(params.apiKey, prompt, true, 'questions', params.signal);
   const parsed = parseAiJson<{
     matchedTopicIds?: string[];
     studyTipHe?: string;
@@ -623,12 +633,18 @@ ${JSON.stringify(catalog)}
           correct = cleanOpts[asIdx];
         } else {
           const fuzzy = cleanOpts.find((o) => o.toLowerCase() === correct.toLowerCase());
-          correct = fuzzy || cleanOpts[0] || '';
+          if (fuzzy) {
+            correct = fuzzy;
+          } else if (correct) {
+            cleanOpts[0] = correct;
+          } else {
+            correct = cleanOpts[0] || '';
+          }
         }
       }
       return {
         id: `ai_exam_${Date.now()}_${idx}`,
-        topicId: matchedTopicIds[0] || catalog[0]?.id || 'math-g4-addsub',
+        topicId: matchedTopicIds[0] || catalog[0]?.id || 'math-add-sub-2',
         subject: params.subject,
         grade: params.grade,
         strand: 'exam',
@@ -775,7 +791,7 @@ ${focusContext}
     diag?.recommendedTopicIds?.[0] ||
     subjectTopics.find((t) => t.grade === child.grade)?.id ||
     subjectTopics[0]?.id ||
-    'math-g4-addsub';
+    'math-add-sub-2';
 
   const questions: Question[] = rawList
     .filter((q) => q && (q.promptHe || q.question || q.prompt) && Array.isArray(q.options) && q.options.length >= 2)
@@ -852,6 +868,7 @@ export async function generateAiEnglishSpeakingWords(params: {
   existingWords?: string[];
   excludeWords?: string[];
   count?: number;
+  signal?: AbortSignal;
 }): Promise<AiSpeakingItem[]> {
   const count = Math.max(4, Math.min(10, params.count || 6));
   const categoryText = params.categoryLabel || params.categoryHe || 'מילים שימושיות ליום-יום';
@@ -872,7 +889,7 @@ Return ONLY valid JSON:
   ]
 }`;
 
-  const raw = await callGemini(params.apiKey, prompt, true, 'questions');
+  const raw = await callGemini(params.apiKey, prompt, true, 'questions', params.signal);
   const parsed = parseAiJson<{ items?: { en?: string; he?: string; phoneticHintHe?: string }[] }>(raw);
   const excludeLower = new Set(allExclude.map((w) => w.toLowerCase().trim()));
   const items: AiSpeakingItem[] = (parsed.items || [])
@@ -895,6 +912,7 @@ export async function getExtraAiExplanation(params: {
   apiKey: string;
   child: ChildProfile;
   question: Question;
+  signal?: AbortSignal;
 }): Promise<string> {
   const genderRule =
     params.child.gender === 'male'
@@ -906,5 +924,5 @@ export async function getExtraAiExplanation(params: {
 תשובה נכונה: ${params.question.correctAnswer}
 אל תשתמש בסימוני Markdown מורכבים.`;
 
-  return callGemini(params.apiKey, prompt, false, 'explain');
+  return callGemini(params.apiKey, prompt, false, 'explain', params.signal);
 }

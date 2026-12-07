@@ -315,8 +315,8 @@ function renderDynamicShapeSvg(shape: ShapeKind, color: string, params: ShapePar
 
     case 'protractor': {
       const deg = Math.max(5, Math.min(360, params.deg ?? 90));
-      const cx = 82;
-      const cy = 94;
+      const cx = 87;
+      const cy = 82;
       const r = 64;
       const rad = (deg * Math.PI) / 180;
       const ex = cx + r * Math.cos(-rad);
@@ -329,7 +329,7 @@ function renderDynamicShapeSvg(shape: ShapeKind, color: string, params: ShapePar
       const lx = cx + 44 * Math.cos(labelAngle);
       const ly = cy + 44 * Math.sin(labelAngle);
       return (
-        <svg viewBox="0 0 174 134" width="174" height="134" className="stamp-svg">
+        <svg viewBox="0 0 174 174" width="174" height="174" className="stamp-svg">
           {/* Subtle protractor semi-arc guide */}
           <path
             d={`M ${cx - 56} ${cy} A 56 56 0 0 1 ${cx + 56} ${cy}`}
@@ -354,10 +354,10 @@ function renderDynamicShapeSvg(shape: ShapeKind, color: string, params: ShapePar
           <line x1={cx} y1={cy} x2={cx + r} y2={cy} stroke={color} strokeWidth="3" strokeLinecap="round" />
           <line x1={cx} y1={cy} x2={ex} y2={ey} stroke={color} strokeWidth="3" strokeLinecap="round" />
           <circle cx={cx} cy={cy} r="3.5" fill={color} />
-          <text x={Math.max(24, Math.min(150, lx))} y={Math.max(18, Math.min(110, ly))} textAnchor="middle" fontSize="14" fontWeight="800" fill={color}>
+          <text x={Math.max(24, Math.min(150, lx))} y={Math.max(18, Math.min(148, ly))} textAnchor="middle" fontSize="14" fontWeight="800" fill={color}>
             {deg}°
           </text>
-          <text x="87" y="126" textAnchor="middle" fontSize="11.5" fontWeight="700" fill={color}>
+          <text x="87" y="166" textAnchor="middle" fontSize="11.5" fontWeight="700" fill={color}>
             {getAngleNameHe(deg)}
           </text>
         </svg>
@@ -1177,8 +1177,10 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
               </div>
               <div className="insp-group">
                 <span>סמן כתום:</span>
-                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ markerIdx: Math.max(-1, mIdx - 1) })}>◀</button>
-                <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ markerIdx: Math.min(ticks - 1, mIdx + 1) })}>▶</button>
+                <span dir="ltr" style={{ display: 'inline-flex', gap: 4 }}>
+                  <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ markerIdx: Math.max(-1, mIdx - 1) })}>◀</button>
+                  <button type="button" className="insp-btn" onClick={() => updateSelectedShapeParams({ markerIdx: Math.min(ticks - 1, mIdx + 1) })}>▶</button>
+                </span>
               </div>
               <button
                 type="button"
@@ -1581,6 +1583,7 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
                   onPointerDown={(e) => handleOverlayPointerDown(e, item)}
                   onPointerMove={handleOverlayPointerMove}
                   onPointerUp={handleOverlayPointerUp}
+                  onPointerCancel={handleOverlayPointerUp}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {isSelected && (

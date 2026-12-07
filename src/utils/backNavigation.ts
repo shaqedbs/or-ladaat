@@ -142,7 +142,10 @@ export async function requestAppExit(): Promise<void> {
       // ignore
     }
     try {
-      if (window.history.length > 1) {
+      const hState = window.history.state as { orLaDaatGuard?: boolean } | null;
+      if (hState?.orLaDaatGuard && window.history.length > 2) {
+        window.history.go(-2);
+      } else if (window.history.length > 1) {
         window.history.back();
       }
     } catch {

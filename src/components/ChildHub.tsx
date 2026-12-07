@@ -177,16 +177,6 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const riddleAlreadyDone = child.dailyRiddleDoneDate === today;
   const challengeAlreadyDone = child.dailyChallengeDoneDate === today;
 
-  const greetedRef = useRef(false);
-  useEffect(() => {
-    if (!isKindergarten || !soundEnabled || greetedRef.current) return;
-    greetedRef.current = true;
-    const t = window.setTimeout(() => {
-      speakHebrew('שָׁלוֹם תְּהִילָּה! לַחֲצִי עַל הַכַּפְתּוֹר הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק, אוֹ בַּחֲרִי תְּמוּנָה!', false);
-    }, 450);
-    return () => window.clearTimeout(t);
-  }, [isKindergarten, soundEnabled]);
-
   const diagRecommended = Array.isArray(diag?.recommendedTopicIds) ? diag.recommendedTopicIds : [];
   const masteryMap = child.mastery || {};
 
@@ -590,12 +580,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <div className="kinder-goal-bubble">
                   <div
                     className="kinder-stars-visual-row"
-                    aria-label={`${child.todayExercises} מתוך ${child.dailyGoalCount} כוכבים`}
+                    aria-label={`${todayDone} מתוך ${dailyGoal} כוכבים`}
                   >
-                    {Array.from({ length: Math.min(6, Math.max(3, child.dailyGoalCount)) }).map((_, idx) => {
-                      const totalPips = Math.min(6, Math.max(3, child.dailyGoalCount));
-                      const filled =
-                        idx < Math.round((child.todayExercises / Math.max(1, child.dailyGoalCount)) * totalPips);
+                    {Array.from({ length: Math.min(6, Math.max(3, dailyGoal)) }).map((_, idx) => {
+                      const totalPips = Math.min(6, Math.max(3, dailyGoal));
+                      const filled = idx < Math.round((todayDone / dailyGoal) * totalPips);
                       return (
                         <span key={idx} className={`kinder-pip-star ${filled ? 'lit' : ''}`}>
                           {filled ? '⭐' : '☆'}
@@ -604,7 +593,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     })}
                   </div>
                   <div className="kinder-goal-num">
-                    ⭐ {child.todayExercises}/{child.dailyGoalCount}
+                    ⭐ {todayDone}/{dailyGoal}
                   </div>
                   <small className="kinder-adult-caption">כּוֹכָבִים הַיּוֹם</small>
                 </div>
@@ -949,7 +938,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       <div className="subject-big-foot">
                         <span className="subject-status-chip">
                           {subDiag?.status === 'completed'
-                            ? `🎯 ${gradeEstimateDescription(subDiag.currentEstGrade, child.grade)}`
+                            ? `🎯 ${gradeEstimateDescription(subDiag.currentEstGrade, child.grade, sub.id)}`
                             : '🧭 אבחון היכרות + שיעורים'}
                         </span>
                         <span className="subject-enter-arrow">כניסה ←</span>
@@ -1226,7 +1215,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     <Sparkles size={18} /> המסלול האישי שלך ב{subjectLabel(effectiveSubject)} מותאם!
                   </div>
                   <div className="diag-summary-detail">
-                    רמה מאובחנת: <strong>{gradeEstimateDescription(diag.currentEstGrade, child.grade)}</strong>
+                    רמה מאובחנת: <strong>{gradeEstimateDescription(diag.currentEstGrade, child.grade, effectiveSubject)}</strong>
                     {(diag.strengths || []).length > 0 && (
                       <span> · חוזקות: {(diag.strengths || []).slice(0, 2).join(', ')}</span>
                     )}

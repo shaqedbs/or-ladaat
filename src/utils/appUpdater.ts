@@ -539,6 +539,11 @@ export async function downloadAndInstallUpdate(
     }
   }
 
+  // 1b) Explicit Web/PWA refresh target
+  if (targetPlatform === 'web') {
+    return refreshWebPwaApp();
+  }
+
   // 2) Native Windows Electron in-app downloader & NSIS Setup launcher
   const desktop = getDesktopUpdater();
   if (runningPlatform === 'windows' && desktop?.downloadAndRunUpdate) {
@@ -603,9 +608,6 @@ export async function downloadAndInstallUpdate(
   }
 
   // 3) Web / PWA: trigger direct file download or open Drive page
-  if (targetPlatform === 'web') {
-    return refreshWebPwaApp();
-  }
   const directUrl =
     targetPlatform === 'android'
       ? source === 'github'

@@ -16,6 +16,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import { getTopicById } from '../data/curriculum';
+import { ENGLISH_VOCAB_LIST } from '../data/englishBank';
+import { generateCustomVocabQuestion } from '../data/englishExpansion';
 import {
   generateQuestionForTopic,
   getDiagnosticTotalForSubject,
@@ -23,8 +25,9 @@ import {
 } from '../engine/diagnostic';
 import { getExtraAiExplanation } from '../engine/gemini';
 import { getAlternativeExplanations, sanitizeHintNoSpoiler } from '../engine/teacherExplainer';
-import type { ChildProfile, Question, QuestionReportSnapshot, Subject } from '../types';
+import type { ChildProfile, CustomVocabWord, Question, QuestionReportSnapshot, Subject } from '../types';
 import { getQuestionFingerprint } from '../utils/antiRepeat';
+import { registerBackHandler } from '../utils/backNavigation';
 import {
   g,
   getCorrectPraise,
@@ -41,6 +44,7 @@ import {
   isSpeechRecognitionSupported,
   listenEnglishSpeech,
   playSound,
+  playTrackedAudioUrl,
   speakEnglish,
   speakHebrew,
   stopSpeaking,
@@ -143,6 +147,7 @@ interface PracticeArenaProps {
   englishAccent: 'en-US' | 'en-GB';
   speechMicEnabled: boolean;
   geminiApiKey: string;
+  customVocabWords?: CustomVocabWord[];
   onDiagnosticAnswer: (subject: Subject, question: Question, outcome: 'correct' | 'wrong' | 'dont-know') => void;
   onRecordTracedLetter?: (text: string) => void;
   onSaveProgressAndExit?: (saved: NonNullable<ChildProfile['savedPractice']>) => void;
@@ -172,6 +177,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   englishAccent,
   speechMicEnabled,
   geminiApiKey,
+  customVocabWords,
   onDiagnosticAnswer,
   onRecordTracedLetter,
   onSaveProgressAndExit,
@@ -237,7 +243,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const [micAudioUrl, setMicAudioUrl] = useState<string | null>(null);
   const [spokenHeard, setSpokenHeard] = useState('');
   const [micError, setMicError] = useState('');
-  const stopMicRef = useRef<(() => void) | null>(null);
+  const stopMicRef = useRef<((abort?: boolean) => void) | null>(null);
+  const micAudioUrlRef = useRef<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const aiExplainAbortRef = useRef<AbortController | null>(null);
 
   // Optional AI explanation
   const [aiExplain, setAiExplain] = useState('');
@@ -268,16 +277,33 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   >(() => resumeState?.topicResults || {});
   const [isReinforcementStep, setIsReinforcementStep] = useState(false);
 
+  const replaceMicAudioUrl = (nextUrl: string | null) => {
+    if (micAudioUrlRef.current && micAudioUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(micAudioUrlRef.current);
+    }
+    micAudioUrlRef.current = nextUrl;
+    setMicAudioUrl(nextUrl);
+  };
+
   // Register every displayed question's fingerprint outside render
   useEffect(() => {
     seenFingerprintsRef.current.add(getQuestionFingerprint(question));
   }, [question]);
 
-  // Track start time and cleanup mic & speech on unmount
+  // Track start time and cleanup mic, speech, timers, AI requests, and blob URLs on unmount
   useEffect(() => {
     startedAtRef.current = Date.now();
     return () => {
-      stopMicRef.current?.();
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+      aiExplainAbortRef.current?.abort();
+      stopMicRef.current?.(true);
+      if (micAudioUrlRef.current) {
+        URL.revokeObjectURL(micAudioUrlRef.current);
+        micAudioUrlRef.current = null;
+      }
       stopSpeaking();
       onActiveQuestionChange?.(undefined);
     };
@@ -317,7 +343,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   }, [question.id, question.kind, question.audioText, question.audioHe, isHebrewKinder, englishAccent, soundEnabled, phase]);
 
   const resetForNextQuestion = (nextQ: Question) => {
-    stopMicRef.current?.();
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+    aiExplainAbortRef.current?.abort();
+    aiExplainAbortRef.current = null;
+    setLoadingAi(false);
+    stopMicRef.current?.(true);
     stopSpeaking();
     seenFingerprintsRef.current.add(getQuestionFingerprint(nextQ));
     setQuestion(nextQ);
@@ -333,7 +366,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     setMicError('');
     setMicStatus('');
     setMicLevel(0);
-    setMicAudioUrl(null);
+    replaceMicAudioUrl(null);
     setAiExplain('');
   };
 
@@ -360,6 +393,16 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     return false;
   };
 
+  const scheduleFeedbackSpeech = (text: string, delayMs: number) => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null;
+      speakHebrew(text);
+    }, delayMs);
+  };
+
   const recordOutcome = (res: 'correct' | 'wrong' | 'dont-know', answerText?: string) => {
     setOutcome(res);
     setChosenOption(answerText ?? null);
@@ -369,7 +412,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       playSound('correct', soundEnabled);
       msg = getCorrectPraise(child);
       if (isHebrewKinder && soundEnabled) {
-        setTimeout(() => speakHebrew(msg), 240);
+        scheduleFeedbackSpeech(msg, 240);
       }
     } else if (res === 'dont-know') {
       playSound('hint', soundEnabled);
@@ -378,7 +421,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         : getDontKnowEmpathy(child);
       if (isHebrewKinder && soundEnabled) {
         const spokenStep = question.explanationSteps[0] || '';
-        setTimeout(() => speakHebrew(isDiagnostic ? msg : `${msg} ${spokenStep}`), 220);
+        scheduleFeedbackSpeech(isDiagnostic ? msg : `${msg} ${spokenStep}`, 220);
       }
     } else {
       playSound('gentle-try', soundEnabled);
@@ -387,7 +430,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         : getWrongEmpathy(child);
       if (isHebrewKinder && soundEnabled) {
         const spokenStep = question.explanationSteps[0] || '';
-        setTimeout(() => speakHebrew(isDiagnostic ? msg : `${msg} ${spokenStep}`), 220);
+        scheduleFeedbackSpeech(isDiagnostic ? msg : `${msg} ${spokenStep}`, 220);
       }
     }
     setFeedbackMsg(msg);
@@ -439,14 +482,15 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   const handleSpeakMic = () => {
     if (isListeningMic) {
-      stopMicRef.current?.();
+      stopMicRef.current?.(false);
       return;
     }
     setMicError('');
     setMicStatus('');
-    setMicAudioUrl(null);
+    replaceMicAudioUrl(null);
     setSpokenHeard('');
     setIsListeningMic(true);
+    const activeQId = question.id;
     stopMicRef.current = listenEnglishSpeech(
       {
         accent: englishAccent,
@@ -454,10 +498,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         onLevel: (lvl) => setMicLevel(lvl),
         onPartial: (txt) => setMicStatus(`🎙️ שומע: "${txt}"...`),
         onStatus: (msg) => setMicStatus(msg),
-        onRecordedAudioUrl: (url) => setMicAudioUrl(url),
+        onRecordedAudioUrl: (url) => replaceMicAudioUrl(url),
       },
       (res) => {
-        if (res.recordedAudioUrl) setMicAudioUrl(res.recordedAudioUrl);
+        if (res.recordedAudioUrl) replaceMicAudioUrl(res.recordedAudioUrl);
+        if (question.id !== activeQId) return;
         const cmp = compareSpokenEnglish(res.alternatives || res.transcript, question.correctAnswer);
         setSpokenHeard(cmp.bestSpoken || res.transcript);
         recordOutcome(cmp.match ? 'correct' : 'wrong', cmp.bestSpoken || res.transcript);
@@ -471,15 +516,43 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     );
   };
 
+  const canPracticeSimilar =
+    question.topicId !== 'custom-exam-vocab' || Boolean(customVocabWords && customVocabWords.length > 0);
+
   const handlePracticeSimilar = () => {
-    const similar = generateQuestionForTopic(
-      question.topicId,
-      child.grade,
-      question.subSkill,
-      seenFingerprintsRef.current
-    );
+    const similar =
+      question.topicId === 'custom-exam-vocab' && customVocabWords && customVocabWords.length > 0
+        ? generateCustomVocabQuestion(customVocabWords, child.grade, ENGLISH_VOCAB_LIST)
+        : generateQuestionForTopic(
+            question.topicId,
+            child.grade,
+            question.subSkill,
+            seenFingerprintsRef.current
+          );
     setIsReinforcementStep(true);
     resetForNextQuestion(similar);
+  };
+
+  const finishSession = () => {
+    playSound('celebrate', soundEnabled);
+    if (isHebrewKinder && soundEnabled) {
+      speakHebrew(`כל הכבוד ${child.name}! סיימת בהצלחה וזכית בכוכבים ובמטבעות!`);
+    }
+    setPhase('finished');
+    const durationSec = Math.max(15, Math.round((Date.now() - startedAtRef.current) / 1000));
+    onSessionComplete({
+      subject: mode.subject,
+      modeType: mode.type,
+      topicId: mode.type === 'topic' ? mode.topicId : undefined,
+      examId: mode.type === 'exam-practice' || mode.type === 'mock-exam' ? mode.examId : undefined,
+      correct: correctCount,
+      total: targetTotal,
+      dontKnow: dontKnowCount,
+      durationSec,
+      missedQuestions,
+      detailedAnswers,
+      topicResults,
+    });
   };
 
   const handleNext = () => {
@@ -490,25 +563,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     const nextIdx = stepIndex + 1;
 
     if (nextIdx >= targetTotal) {
-      playSound('celebrate', soundEnabled);
-      if (isHebrewKinder && soundEnabled) {
-        speakHebrew(`כל הכבוד תהילה! סיימת בהצלחה וזכית בכוכבים ובמטבעות!`);
-      }
-      setPhase('finished');
-      const durationSec = Math.max(15, Math.round((Date.now() - startedAtRef.current) / 1000));
-      onSessionComplete({
-        subject: mode.subject,
-        modeType: mode.type,
-        topicId: mode.type === 'topic' ? mode.topicId : undefined,
-        examId: mode.type === 'exam-practice' || mode.type === 'mock-exam' ? mode.examId : undefined,
-        correct: correctCount,
-        total: targetTotal,
-        dontKnow: dontKnowCount,
-        durationSec,
-        missedQuestions,
-        detailedAnswers,
-        topicResults,
-      });
+      finishSession();
       return;
     }
 
@@ -518,7 +573,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       const nextQ = getNextDiagnosticQuestion(child.diagnostics[mode.subject], child, seenFingerprintsRef.current);
       resetForNextQuestion(nextQ);
     } else if (mode.type === 'topic') {
-      const nextQ = generateQuestionForTopic(mode.topicId, child.grade, undefined, seenFingerprintsRef.current);
+      const nextQ =
+        resumeState?.questions[nextIdx] ||
+        generateQuestionForTopic(mode.topicId, child.grade, undefined, seenFingerprintsRef.current);
       resetForNextQuestion(nextQ);
     } else {
       resetForNextQuestion(mode.questions[nextIdx]);
@@ -527,14 +584,19 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   const handleAskAi = async () => {
     if (!geminiApiKey || loadingAi) return;
+    aiExplainAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiExplainAbortRef.current = ctrl;
     setLoadingAi(true);
     try {
-      const text = await getExtraAiExplanation({ apiKey: geminiApiKey, child, question });
-      setAiExplain(text);
+      const text = await getExtraAiExplanation({ apiKey: geminiApiKey, child, question, signal: ctrl.signal });
+      if (!ctrl.signal.aborted) setAiExplain(text);
     } catch {
-      setAiExplain('לא הצלחנו להתחבר ל-AI כרגע, אבל ההסברים הנוספים למעלה כבר מראים את כל הדרך!');
+      if (!ctrl.signal.aborted) {
+        setAiExplain('לא הצלחנו להתחבר ל-AI כרגע, אבל ההסברים הנוספים למעלה כבר מראים את כל הדרך!');
+      }
     } finally {
-      setLoadingAi(false);
+      if (!ctrl.signal.aborted) setLoadingAi(false);
     }
   };
 
@@ -554,12 +616,67 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     [question, currentTopic, child]
   );
 
+  const handleSaveAndExit = () => {
+    stopSpeaking();
+    stopMicRef.current?.(true);
+    if (!isDiagnostic && onSaveProgressAndExit && phase !== 'finished') {
+      const alreadyAnsweredCurrent = phase === 'feedback' || isReinforcementStep;
+      const saveStepIndex = alreadyAnsweredCurrent ? stepIndex + 1 : stepIndex;
+      if (saveStepIndex >= targetTotal) {
+        finishSession();
+        return;
+      }
+      const baseQuestions =
+        mode.type === 'topic'
+          ? Array.from({ length: targetTotal }, (_, idx) =>
+              idx === stepIndex && !isReinforcementStep
+                ? question
+                : resumeState?.questions[idx] || generateQuestionForTopic(mode.topicId, child.grade)
+            )
+          : mode.questions;
+      onSaveProgressAndExit({
+        subject: mode.subject,
+        modeType: mode.type,
+        topicId: mode.type === 'topic' ? mode.topicId : undefined,
+        examId: 'examId' in mode ? mode.examId : undefined,
+        title: 'title' in mode ? mode.title : currentTopic?.title || subjectLabel(mode.subject),
+        isJourney: mode.type === 'topic' ? mode.isJourney : undefined,
+        questions: baseQuestions,
+        stepIndex: saveStepIndex,
+        correctCount,
+        dontKnowCount,
+        missedQuestions,
+        detailedAnswers,
+        topicResults,
+        savedAt: Date.now(),
+      });
+      return;
+    }
+    onExit();
+  };
+
+  const saveAndExitRef = useRef(handleSaveAndExit);
+  useEffect(() => {
+    saveAndExitRef.current = handleSaveAndExit;
+  });
+
+  // Hardware Android Back during active practice saves progress cleanly instead of discarding it!
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (showScratchpad || showSummary || showLesson) return false;
+      saveAndExitRef.current();
+      return true;
+    });
+  }, [showScratchpad, showSummary, showLesson]);
+
   // ---------- FINISHED CELEBRATION & DETAILED EXAM REPORT VIEW ----------
   if (phase === 'finished') {
     const pct = Math.round((correctCount / Math.max(1, targetTotal)) * 100);
     const diagNow = child.diagnostics[mode.subject];
     const wrongReviewItems = detailedAnswers.filter((item) => item.outcome !== 'correct');
     const topicBreakdownEntries = Object.entries(diagNow?.topicBreakdown || {});
+    const baseCoins = Math.max(10, correctCount * 5 + 10);
+    const displayedCoins = mode.type === 'daily-challenge' ? baseCoins * 2 : baseCoins;
 
     return (
       <div className="arena-page">
@@ -591,7 +708,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             <div className="diag-result-box">
               <div className="diag-result-grade">
                 רמה מאובחנת ב{subjectLabel(mode.subject)}:{' '}
-                <strong>{gradeEstimateDescription(diagNow.currentEstGrade, child.grade)}</strong>
+                <strong>{gradeEstimateDescription(diagNow.currentEstGrade, child.grade, mode.subject)}</strong>
               </div>
               {(diagNow?.strengths || []).length > 0 && (
                 <p>
@@ -635,7 +752,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               </div>
               <div className="session-stat">
                 <span>מטבעות שהרווחת</span>
-                <strong>🪙 +{Math.max(10, correctCount * 5 + 10)}</strong>
+                <strong>🪙 +{displayedCoins}</strong>
               </div>
               {dontKnowCount > 0 && (
                 <div className="session-stat">
@@ -765,44 +882,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           >
             <Home size={16} /> החלף ילד
           </button>
-          <button
-            type="button"
-            className="btn btn-soft btn-sm"
-            onClick={() => {
-              stopSpeaking();
-              if (!isDiagnostic && onSaveProgressAndExit) {
-                const baseQuestions =
-                  mode.type === 'topic'
-                    ? Array.from({ length: targetTotal }, (_, idx) =>
-                        idx === stepIndex
-                          ? question
-                          : resumeState?.questions[idx] || generateQuestionForTopic(mode.topicId, child.grade)
-                      )
-                    : mode.questions;
-                onSaveProgressAndExit({
-                  subject: mode.subject,
-                  modeType: mode.type,
-                  topicId: mode.type === 'topic' ? mode.topicId : undefined,
-                  examId: 'examId' in mode ? mode.examId : undefined,
-                  title:
-                    'title' in mode
-                      ? mode.title
-                      : currentTopic?.title || subjectLabel(mode.subject),
-                  isJourney: mode.type === 'topic' ? mode.isJourney : undefined,
-                  questions: baseQuestions,
-                  stepIndex,
-                  correctCount,
-                  dontKnowCount,
-                  missedQuestions,
-                  detailedAnswers,
-                  topicResults,
-                  savedAt: Date.now(),
-                });
-                return;
-              }
-              onExit();
-            }}
-          >
+          <button type="button" className="btn btn-soft btn-sm" onClick={handleSaveAndExit}>
             {isDiagnostic || onSaveProgressAndExit ? <Save size={15} /> : <ArrowRight size={16} />}{' '}
             {isDiagnostic || onSaveProgressAndExit ? 'שמור וצא' : 'חזרה'}
           </button>
@@ -1248,10 +1328,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                         <button
                           type="button"
                           className="btn btn-soft btn-sm"
-                          onClick={() => {
-                            const audio = new Audio(micAudioUrl);
-                            audio.play().catch(() => {});
-                          }}
+                          onClick={() => playTrackedAudioUrl(micAudioUrl)}
                         >
                           <Volume2 size={16} /> {g(child, 'שמע את ההקלטה שלי', 'שמעי את ההקלטה שלי')}
                         </button>
@@ -1480,7 +1557,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       : 'לַשְּׁאֵלָה הַבָּאָה ←'}
                 </button>
 
-                {outcome !== 'correct' && !isDiagnostic && !isMockExam && !isReinforcementStep && (
+                {outcome !== 'correct' && !isDiagnostic && !isMockExam && !isReinforcementStep && canPracticeSimilar && (
                   <button type="button" className="btn btn-accent" onClick={handlePracticeSimilar}>
                     <RefreshCw size={16} /> {g(child, 'נסה שאלה דומה לחיזוק', 'נסי שאלה דומה לחיזוק')}
                   </button>

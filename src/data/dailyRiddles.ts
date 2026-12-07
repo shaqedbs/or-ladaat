@@ -5,6 +5,8 @@
  * - DAILY_RIDDLES_KINDER: Tehila (Kindergarten / Grade 1, with nikud & Hebrew audio!)
  */
 
+import { getLocalDayNumber } from '../utils/hebrew';
+
 export interface DailyRiddle {
   id: string;
   category: string;
@@ -309,7 +311,7 @@ export const DAILY_RIDDLES_KINDER: DailyRiddle[] = [
     id: 'rk-5',
     category: 'שַׁבָּת שָׁלוֹם',
     emoji: '🍞',
-    question: 'אֵיזוֹ לֶחֶם מְיֻחֶדֶת קְלוּעָה וְטְעִימָה אוֹכְלִים בְּשַׁבָּת?',
+    question: 'אֵיזֶה לֶחֶם מְיֻחָד, קָלוּעַ וְטָעִים אוֹכְלִים בְּשַׁבָּת?',
     audioHe: 'חידת היום! איזה לחם מיוחד, קלוע וטעים אוכלים בשבת?',
     options: ['🍞 חַלָּה', '🍦 גְּלִידָה', '🥕 גֶּזֶר'],
     correctIndex: 0,
@@ -667,28 +669,54 @@ export const DAILY_RIDDLES_GRADE6_GK: DailyRiddle[] = [
   },
 ];
 
+function shuffleRiddleOptions(riddle: DailyRiddle, dayNum: number): DailyRiddle {
+  const n = riddle.options.length;
+  if (n <= 1) return riddle;
+  // Deterministic hash from riddle.id + dayNum so option order stays consistent all day yet varies across riddles!
+  let seed = dayNum * 31 + 17;
+  for (let i = 0; i < riddle.id.length; i++) {
+    seed = (seed * 37 + riddle.id.charCodeAt(i)) >>> 0;
+  }
+  const indices = riddle.options.map((_, idx) => idx);
+  for (let i = n - 1; i > 0; i--) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    const tmp = indices[i];
+    indices[i] = indices[j];
+    indices[j] = tmp;
+  }
+  const shuffledOptions = indices.map((origIdx) => riddle.options[origIdx]);
+  const newCorrectIndex = indices.indexOf(riddle.correctIndex);
+  return {
+    ...riddle,
+    options: shuffledOptions,
+    correctIndex: newCorrectIndex >= 0 ? newCorrectIndex : 0,
+  };
+}
+
 /**
  * Rotates daily across General Knowledge (Science, Space, Geography, Inventions, Body, Logic)
- * interleaved harmoniously with Jewish Heritage & Values, calibrated to each child's age!
+ * interleaved harmoniously with ALL 24 Jewish Heritage & Values riddles, calibrated to each child's age!
  */
 export function getTodaysRiddle(isKindergarten: boolean, childGrade = 4): DailyRiddle {
-  const dayNum = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
+  const dayNum = getLocalDayNumber();
   if (isKindergarten) {
-    return DAILY_RIDDLES_KINDER[dayNum % DAILY_RIDDLES_KINDER.length];
+    const raw = DAILY_RIDDLES_KINDER[dayNum % DAILY_RIDDLES_KINDER.length];
+    return shuffleRiddleOptions(raw, dayNum);
   }
   const gkPool = childGrade >= 6 ? DAILY_RIDDLES_GRADE6_GK : DAILY_RIDDLES_GRADE4_GK;
-  // Interleave: 3 general-knowledge days + 1 heritage/values day so every day feels fresh & varied!
+  // Full 96-day cycle: 3 general-knowledge days + 1 heritage/values day covering 100% of both pools!
   const combined: DailyRiddle[] = [];
-  const maxLen = Math.max(gkPool.length, DAILY_RIDDLES_OLDER.length);
-  let heritageIdx = 0;
-  for (let i = 0; i < maxLen; i++) {
-    if (i < gkPool.length) combined.push(gkPool[i]);
-    if (i % 3 === 2 && heritageIdx < DAILY_RIDDLES_OLDER.length) {
-      combined.push(DAILY_RIDDLES_OLDER[heritageIdx++]);
-    }
+  let gkIdx = 0;
+  for (let h = 0; h < DAILY_RIDDLES_OLDER.length; h++) {
+    combined.push(gkPool[gkIdx++ % gkPool.length]);
+    combined.push(gkPool[gkIdx++ % gkPool.length]);
+    combined.push(gkPool[gkIdx++ % gkPool.length]);
+    combined.push(DAILY_RIDDLES_OLDER[h]);
   }
   // Offset Eliav & Hodaya slightly so they don't always get identical category on the same day
   const offset = childGrade >= 6 ? 0 : 1;
-  return combined[(dayNum + offset) % combined.length];
+  const chosen = combined[(dayNum + offset) % combined.length];
+  return shuffleRiddleOptions(chosen, dayNum);
 }
 
