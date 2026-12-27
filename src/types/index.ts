@@ -21,6 +21,8 @@ export type QuestionKind =
   | 'speaking'
   | 'letter-trace';
 
+export type QuestionDifficulty = 'basic' | 'standard' | 'challenge';
+
 export interface DiagramSpec {
   type:
     | 'fraction-pie'
@@ -85,6 +87,8 @@ export interface Question {
   explanationSteps: string[];
   /** Used to regenerate an isomorphic reinforcement question */
   subSkill?: string;
+  /** Optional difficulty tier (basic / standard / challenge) */
+  difficulty?: QuestionDifficulty;
   isAiGenerated?: boolean;
 }
 

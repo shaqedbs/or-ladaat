@@ -1,4 +1,4 @@
-import type { CurriculumTopic, GradeLevel, Question } from '../types';
+import type { CurriculumTopic, GradeLevel, Question, QuestionDifficulty } from '../types';
 
 /**
  * Official Israeli Ministry of Education (משרד החינוך — ממ״ד) Grades 3 & 7 Full Expansion Topics!
@@ -463,24 +463,48 @@ function qid(prefix: string): string {
 /**
  * Procedural question generator for all 12 official MoE Grade 3 & Grade 7 expansion topics!
  */
-export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel): Question | null {
+export function generateExpandedTopicQuestion(
+  topicId: string,
+  grade: GradeLevel,
+  subSkill?: string,
+  difficulty: QuestionDifficulty = 'standard'
+): Question | null {
   switch (topicId) {
     case 'math-place-value-3': {
-      const th = randInt(1, 9);
-      const hu = randInt(1, 9);
-      const te = randInt(0, 9);
-      const on = randInt(1, 9);
+      const mode =
+        subSkill ||
+        (difficulty === 'basic'
+          ? pick(['digit-val', 'expanded'])
+          : difficulty === 'challenge'
+            ? pick(['digit-val', 'expanded', 'round'])
+            : pick(['digit-val', 'expanded', 'round']));
+
+      // Ensure unique digits so asking for "the digit X" is always unambiguous
+      const pool = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      const th = pool[0];
+      const hu = difficulty === 'challenge' && mode === 'expanded' ? 0 : pool[1];
+      const te = difficulty === 'challenge' && mode === 'expanded' && hu !== 0 ? 0 : pool[2];
+      const on = pool[3];
       const num = th * 1000 + hu * 100 + te * 10 + on;
-      const variant = randInt(0, 2);
-      if (variant === 0) {
+
+      if (mode === 'digit-val') {
         const askPlace = pick([
-          { label: 'המאות', digit: hu, val: hu * 100 },
-          { label: 'האלפים', digit: th, val: th * 1000 },
+          { label: 'המאות', digit: hu, val: hu * 100, mult: 100 },
+          { label: 'האלפים', digit: th, val: th * 1000, mult: 1000 },
+          ...(difficulty !== 'basic' ? [{ label: 'העשרות', digit: te, val: te * 10, mult: 10 }] : []),
         ]);
-        const ans = String(askPlace.val);
-        const opts = shuffle(
-          Array.from(new Set([ans, String(askPlace.digit), String(askPlace.digit * 10), String(askPlace.val * 10 === 0 ? 100 : askPlace.val === askPlace.digit * 100 ? askPlace.digit * 1000 : askPlace.digit * 100)]))
-        ).slice(0, 4);
+        const ans = askPlace.val.toLocaleString('en-US');
+        const candVals = [
+          askPlace.val,
+          askPlace.digit * 10,
+          askPlace.digit * 100,
+          askPlace.digit * 1000,
+          askPlace.digit * 10000,
+        ];
+        const optSet = new Set<string>([ans]);
+        for (const v of candVals) {
+          if (optSet.size < 4 && v > 0) optSet.add(v.toLocaleString('en-US'));
+        }
         return {
           id: qid('mpv3'),
           topicId,
@@ -488,23 +512,26 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 3,
           strand: 'numbers',
           kind: 'multiple-choice',
-          promptHe: `מהו הערך של הספרה ${askPlace.digit} (במקום ${askPlace.label}) במספר ${num.toLocaleString('en-US')}?`,
+          subSkill: 'digit-val',
+          difficulty,
+          promptHe: `מהו הערך של הספרה ${askPlace.digit} במספר ${num.toLocaleString('en-US')}?`,
           stimulus: num.toLocaleString('en-US'),
           stimulusDir: 'ltr',
-          options: opts,
+          options: shuffle(Array.from(optSet)),
           correctAnswer: ans,
           hints: [
-            `ספרו מימין לשמאל: אחדות, עשרות, מאות, אלפים.`,
-            `במקום ${askPlace.label} כופלים את הספרה ב-${askPlace.label === 'המאות' ? '100' : '1,000'}.`,
+            'ספרו את המקומות מימין לשמאל: אחדות, עשרות, מאות, אלפים.',
+            'למשל: במספר 2,531 הספרה 5 נמצאת במקום המאות ולכן ערכה 500, והספרה 2 במקום האלפים ולכן ערכה 2,000.',
           ],
           explanationSteps: [
             `פירוק המספר: ${num.toLocaleString('en-US')} = ${th * 1000} + ${hu * 100} + ${te * 10} + ${on}`,
-            `לכן הספרה ${askPlace.digit} במקום ${askPlace.label} שווה ${ans}!`,
+            `הספרה ${askPlace.digit} נמצאת במקום ${askPlace.label}, ולכן ערכה ${askPlace.digit} × ${askPlace.mult.toLocaleString('en-US')} = ${ans}!`,
           ],
         };
       }
-      if (variant === 1) {
-        const expanded = `${th * 1000} + ${hu * 100} + ${te * 10} + ${on}`;
+      if (mode === 'expanded') {
+        const parts = [th * 1000, hu * 100, te * 10, on].filter((v) => v > 0);
+        const expanded = parts.join(' + ');
         return {
           id: qid('mpv3b'),
           topicId,
@@ -512,6 +539,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 3,
           strand: 'numbers',
           kind: 'numeric-input',
+          subSkill: 'expanded',
+          difficulty,
           promptHe: 'איזה מספר מתקבל מהפירוק העשרוני הבא?',
           stimulus: `${expanded} = ?`,
           stimulusDir: 'ltr',
@@ -519,10 +548,44 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           acceptedAnswers: [num.toLocaleString('en-US')],
           hints: [
             'כתבו כל ספרה במקום המתאים לה: אלפים, מאות, עשרות ואחדות.',
-            `המספר מתחיל ב-${th} אלפים ו-${hu} מאות.`,
+            'אם מקום מסוים חסר בפירוק (כמו מאות או עשרות), כותבים בו 0 שומר-מקום!',
           ],
           explanationSteps: [
-            `מחברים כל מקום בנפרד: ${expanded} = ${num}`,
+            `מחברים כל מקום בנפרד: ${expanded} = ${num.toLocaleString('en-US')}`,
+          ],
+        };
+      }
+      const roundToHundreds = difficulty === 'challenge';
+      if (roundToHundreds) {
+        const baseH = randInt(12, 88) * 100;
+        const rem = pick([18, 24, 37, 42, 56, 63, 78, 84]);
+        const roundBase = baseH + rem;
+        const rounded = rem >= 50 ? baseH + 100 : baseH;
+        const roundSet = new Set<string>([String(rounded)]);
+        for (const c of [rem >= 50 ? baseH : baseH + 100, baseH + 200, Math.max(100, baseH - 100), Math.round(roundBase / 10) * 10]) {
+          if (c > 0 && roundSet.size < 4) roundSet.add(String(c));
+        }
+        return {
+          id: qid('mpv3ch'),
+          topicId,
+          subject: 'math',
+          grade: 3,
+          strand: 'numbers',
+          kind: 'multiple-choice',
+          subSkill: 'round',
+          difficulty,
+          promptHe: `עגלו את המספר ${roundBase.toLocaleString('en-US')} למאות הקרובות:`,
+          stimulus: `${roundBase.toLocaleString('en-US')} ≈ ?`,
+          stimulusDir: 'ltr',
+          options: shuffle(Array.from(roundSet)),
+          correctAnswer: String(rounded),
+          hints: [
+            'כדי לעגל למאות, מסתכלים על ספרת העשרות.',
+            'אם ספרת העשרות היא 5 ומעלה עולים למאה הבאה; אם היא 4 ומטה נשארים במאה הנוכחית.',
+          ],
+          explanationSteps: [
+            `ספרת העשרות ב-${roundBase} היא ${Math.floor(rem / 10)}.`,
+            `לכן בעיגול למאות הקרובות: ${roundBase} ≈ ${rounded}.`,
           ],
         };
       }
@@ -549,6 +612,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 3,
         strand: 'numbers',
         kind: 'multiple-choice',
+        subSkill: 'round',
+        difficulty,
         promptHe: `עגלו את המספר ${roundBase} לעשרת הקרובה:`,
         stimulus: `${roundBase} ≈ ?`,
         stimulusDir: 'ltr',
@@ -566,14 +631,30 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     }
 
     case 'math-frac-basic-3': {
-      const den = pick([2, 3, 4, 5, 6, 8]);
+      const denPool = difficulty === 'basic' ? [2, 3, 4] : difficulty === 'challenge' ? [5, 6, 8, 10] : [3, 4, 5, 6, 8];
+      const den = pick(denPool);
       const num = randInt(1, den - 1);
       const ans = `${num}/${den}`;
       const distractors: string[] = [ans];
       const usedValues = new Set<string>([`${(num / den).toFixed(6)}`]);
+      const candidatePairs: [number, number][] = [
+        [den - num, den],
+        [num, den + 1],
+        [num, Math.max(2, den - 1)],
+        [Math.min(den - 1, num + 1), den],
+        [Math.max(1, num - 1), den],
+      ];
+      for (const [n2, d2] of candidatePairs) {
+        if (distractors.length >= 4) break;
+        if (n2 <= 0 || d2 <= n2) continue;
+        const valKey = (n2 / d2).toFixed(6);
+        if (n2 * den === num * d2 || usedValues.has(valKey)) continue;
+        usedValues.add(valKey);
+        distractors.push(`${n2}/${d2}`);
+      }
       let guard = 0;
       while (distractors.length < 4 && guard++ < 80) {
-        const d2 = pick([2, 3, 4, 5, 6, 8]);
+        const d2 = pick([2, 3, 4, 5, 6, 8, 10]);
         const n2 = randInt(1, d2 - 1);
         const valKey = (n2 / d2).toFixed(6);
         if (n2 * den === num * d2 || usedValues.has(valKey)) continue;
@@ -587,7 +668,9 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 3,
         strand: 'fractions',
         kind: 'multiple-choice',
-        promptHe: `איזה שבר מתאר את החלק הצבוע באיור (${num} חלקים צבועים מתוך ${den} חלקים שווים)?`,
+        subSkill: subSkill || 'visual-pie',
+        difficulty,
+        promptHe: 'איזה שבר מתאר את החלק הצבוע באיור?',
         diagram: { type: 'fraction-pie', data: { num, den } },
         options: shuffle(distractors),
         correctAnswer: ans,
@@ -604,11 +687,20 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     }
 
     case 'geo-perimeter-3': {
-      const variant = randInt(0, 1);
-      if (variant === 0) {
-        const a = randInt(4, 12);
-        const b = randInt(5, 13);
-        const c = randInt(Math.max(4, Math.abs(a - b) + 2), a + b - 2);
+      const mode =
+        subSkill ||
+        (difficulty === 'basic'
+          ? pick(['square-perim', 'triangle-perim'])
+          : difficulty === 'challenge'
+            ? pick(['rect-perim', 'triangle-perim'])
+            : pick(['triangle-perim', 'square-perim', 'rect-perim']));
+
+      if (mode === 'triangle-perim') {
+        const minS = difficulty === 'basic' ? 3 : difficulty === 'challenge' ? 7 : 4;
+        const maxS = difficulty === 'basic' ? 8 : difficulty === 'challenge' ? 16 : 12;
+        const a = randInt(minS, maxS);
+        const b = randInt(minS, maxS);
+        const c = randInt(Math.max(minS, Math.abs(a - b) + 2), a + b - 2);
         const p = a + b + c;
         return {
           id: qid('gp3'),
@@ -617,20 +709,45 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 3,
           strand: 'geometry',
           kind: 'numeric-input',
+          subSkill: 'triangle-perim',
+          difficulty,
           promptHe: `אורכי צלעותיו של משולש הם ${a} ס״מ, ${b} ס״מ ו-${c} ס״מ. מהו ההיקף של המשולש (בס״מ)?`,
-          stimulus: `${a} + ${b} + ${c} = ?`,
-          stimulusDir: 'ltr',
           correctAnswer: String(p),
           hints: [
-            'היקף של מצולע הוא סכום כל הצלעות שמקיפות אותו.',
-            'חברו את שלושת המספרים יחד.',
+            'היקף של מצולע הוא אורך הגדר שמקיפה אותו מסביב.',
+            'למשולש יש 3 צלעות — חברו את אורכי כל שלוש הצלעות יחד!',
           ],
           explanationSteps: [
             `מחברים את כל שלוש הצלעות: ${a} + ${b} + ${c} = ${p} ס״מ.`,
           ],
         };
       }
-      const side = randInt(4, 15);
+      if (mode === 'rect-perim') {
+        const w = randInt(difficulty === 'challenge' ? 7 : 4, difficulty === 'challenge' ? 15 : 10);
+        const h = randInt(3, w - 1);
+        const p = 2 * (w + h);
+        return {
+          id: qid('gp3r'),
+          topicId,
+          subject: 'geometry',
+          grade: 3,
+          strand: 'geometry',
+          kind: 'numeric-input',
+          subSkill: 'rect-perim',
+          difficulty,
+          promptHe: `אורך מלבן הוא ${w} ס״מ ורוחבו ${h} ס״מ. מהו היקף המלבן (בס״מ)?`,
+          diagram: { type: 'rect-grid', data: { width: w, height: h, unit: 'ס״מ', highlightPerimeter: true } },
+          correctAnswer: String(p),
+          hints: [
+            'זכרו: במלבן יש 4 צלעות — שתי צלעות ארוכות ושתי צלעות קצרות!',
+            'חברו את כל ארבע הצלעות מסביב (לא רק שתיים!).',
+          ],
+          explanationSteps: [
+            `היקף המלבן הוא סכום כל 4 הצלעות: ${w} + ${h} + ${w} + ${h} = ${p} ס״מ.`,
+          ],
+        };
+      }
+      const side = randInt(difficulty === 'basic' ? 3 : 5, difficulty === 'challenge' ? 18 : 12);
       const p = side * 4;
       return {
         id: qid('gp3b'),
@@ -639,8 +756,10 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 3,
         strand: 'geometry',
         kind: 'numeric-input',
+        subSkill: 'square-perim',
+        difficulty,
         promptHe: `אורך צלע של ריבוע הוא ${side} ס״מ. מהו ההיקף של הריבוע (בס״מ)?`,
-        diagram: { type: 'rect-grid', data: { width: side, height: side, unit: 'ס״מ' } },
+        diagram: { type: 'rect-grid', data: { width: side, height: side, unit: 'ס״מ', highlightPerimeter: true } },
         correctAnswer: String(p),
         hints: [
           'לריבוע יש 4 צלעות שוות בדיוק!',
@@ -655,6 +774,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     case 'eng-basics-3': {
       const bank = [
         {
+          sub: 'grammar',
           promptHe: 'השלימו את המשפט הראשון באנגלית (אני במצב רוח שמח היום!):',
           stimulus: 'I ___ happy today!',
           options: ['am', 'is', 'are', 'have'],
@@ -663,7 +783,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'אחרי I (אני) תמיד משתמשים ב-am!',
         },
         {
-          promptHe: 'השלימו נכון (הנה תפוח אדום — שימו לב לאות הראשונה של apple!):',
+          sub: 'grammar',
+          promptHe: 'השלימו נכון (שימו לב לאות הראשונה של המילה apple!):',
           stimulus: 'This is ___ apple.',
           options: ['an', 'a', 'are', 'am'],
           ans: 'an',
@@ -671,6 +792,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'לפני מילה שמתחילה בצליל ניקוד (a, e, i, o, u) כותבים an!',
         },
         {
+          sub: 'grammar',
           promptHe: 'איך אומרים באנגלית "יש לי תיק כחול"?',
           stimulus: 'I ___ a blue bag.',
           options: ['have', 'am', 'is', 'this'],
@@ -679,14 +801,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'I have פירושו "יש לי"!',
         },
         {
+          sub: 'vocab',
           promptHe: 'איזה צבע הוא "yellow"?',
-          stimulus: 'The sun is yellow ☀️',
+          stimulus: 'The sun is yellow.',
           options: ['צהוב', 'כחול', 'ירוק', 'אדום'],
           ans: 'צהוב',
           audio: 'The sun is yellow.',
           exp: 'yellow = צהוב!',
         },
         {
+          sub: 'grammar',
           promptHe: 'איך אומרים "חתול שחור" באנגלית (שימו לב לסדר המילים!)?',
           stimulus: 'This is a ___ .',
           options: ['black cat', 'cat black', 'cat is black', 'red dog'],
@@ -695,23 +819,26 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'באנגלית הצבע תמיד מגיע לפני שם העצם: black cat!',
         },
         {
+          sub: 'vocab',
           promptHe: 'איזה מספר הוא "seven"?',
-          stimulus: 'I have seven books 📚',
+          stimulus: 'I have seven books.',
           options: ['7', '6', '8', '5'],
           ans: '7',
           audio: 'I have seven books.',
           exp: 'seven = שבע (7)!',
         },
         {
+          sub: 'vocab',
           promptHe: 'איזו חיה היא "dog"?',
-          stimulus: 'This is a friendly dog 🐶',
+          stimulus: 'This is a friendly dog.',
           options: ['כלב', 'חתול', 'ציפור', 'דג'],
           ans: 'כלב',
           audio: 'This is a friendly dog.',
           exp: 'dog = כלב!',
         },
       ];
-      const item = pick(bank);
+      const filtered = subSkill ? bank.filter((b) => b.sub === subSkill) : bank;
+      const item = pick(filtered.length > 0 ? filtered : bank);
       return {
         id: qid('eb3'),
         topicId,
@@ -719,6 +846,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 3,
         strand: 'vocabulary',
         kind: 'multiple-choice',
+        subSkill: item.sub,
+        difficulty,
         promptHe: item.promptHe,
         stimulus: item.stimulus,
         stimulusDir: 'ltr',
@@ -731,10 +860,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     }
 
     case 'math-integers-7': {
-      const variant = randInt(0, 2);
-      if (variant === 0) {
-        const a = -randInt(2, 12);
-        const b = randInt(3, 15);
+      const mode =
+        subSkill ||
+        (difficulty === 'basic'
+          ? pick(['add', 'sub-neg'])
+          : pick(['add', 'sub-neg', 'mul']));
+      const hi = difficulty === 'basic' ? 8 : difficulty === 'challenge' ? 24 : 15;
+
+      if (mode === 'add') {
+        const a = -randInt(2, Math.min(18, hi));
+        const b = randInt(3, hi);
         const ans = a + b;
         return {
           id: qid('mi7a'),
@@ -743,13 +878,15 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'algebra',
           kind: 'numeric-input',
+          subSkill: 'add',
+          difficulty,
           promptHe: 'חשבו בעזרת ציר המספרים (מספרים מכוונים):',
           stimulus: `${a} + ${b} = ?`,
           stimulusDir: 'ltr',
           correctAnswer: String(ans),
           hints: [
             `מתחילים ב-(${a}) על ציר המספרים והולכים ${b} צעדים ימינה.`,
-            'חשבו על מעלית: יורדים לקומה שלילית ואז עולים למעלה!',
+            'חשבו על מעלית: יורדים לקומה שלילית ואז עולים למעלה — בדקו אם עוברים את קומה 0!',
           ],
           explanationSteps: [
             `מתחילים ב-(${a}) וזזים ${b} ימינה על ציר המספרים:`,
@@ -757,9 +894,9 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           ],
         };
       }
-      if (variant === 1) {
-        const a = randInt(-9, 9) || 4;
-        const b = randInt(2, 9);
+      if (mode === 'sub-neg') {
+        const a = randInt(-Math.min(12, hi), Math.min(12, hi)) || 4;
+        const b = randInt(2, Math.min(12, hi));
         const ans = a + b;
         return {
           id: qid('mi7b'),
@@ -768,13 +905,15 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'algebra',
           kind: 'numeric-input',
+          subSkill: 'sub-neg',
+          difficulty,
           promptHe: 'פתרו את תרגיל החיסור במספרים מכוונים (זכרו מה קורה לשני מינוסים צמודים!):',
           stimulus: `${a} - (-${b}) = ?`,
           stimulusDir: 'ltr',
           correctAnswer: String(ans),
           hints: [
             'חיסור של מספר שלילי הופך לחיבור (+)!',
-            `החליפו את - (-${b}) ב- + ${b}.`,
+            'למשל: 4 - (-3) הופך ל-4 + 3 = 7. הפכו את שני המינוסים לפלוס וחשבו!',
           ],
           explanationSteps: [
             `שני מינוסים צמודים הופכים לפלוס: ${a} - (-${b}) = ${a} + ${b}`,
@@ -782,8 +921,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           ],
         };
       }
-      const a = -randInt(2, 8);
-      const b = pick([-1, 1]) * randInt(2, 7);
+      const a = -randInt(2, difficulty === 'challenge' ? 12 : 8);
+      const b = pick([-1, 1]) * randInt(2, difficulty === 'challenge' ? 11 : 7);
       const ans = a * b;
       return {
         id: qid('mi7c'),
@@ -792,13 +931,15 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'algebra',
         kind: 'numeric-input',
+        subSkill: 'mul',
+        difficulty,
         promptHe: 'חשבו את המכפלה במספרים מכוונים (שימו לב לכלל הסימנים!):',
         stimulus: `(${a}) × (${b}) = ?`,
         stimulusDir: 'ltr',
         correctAnswer: String(ans),
         hints: [
           'קודם קובעים את הסימן: שווים → פלוס (+), שונים → מינוס (-).',
-          `אחר כך כופלים את המספרים הרגילים: ${Math.abs(a)} × ${Math.abs(b)}.`,
+          'אחר כך כופלים את הערכים המוחלטים (המספרים בלי הסימן) ומצרפים את הסימן שקבעתם!',
         ],
         explanationSteps: [
           `כלל הסימנים: ${b < 0 ? 'מינוס כפול מינוס = פלוס (+)' : 'מינוס כפול פלוס = מינוס (-)'}.`,
@@ -808,11 +949,18 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     }
 
     case 'math-algebra-expr-7': {
-      const variant = randInt(0, 1);
-      if (variant === 0) {
-        const a = randInt(2, 6);
-        const b = randInt(1, 12);
-        const xVal = randInt(2, 8);
+      const mode =
+        subSkill ||
+        (difficulty === 'basic'
+          ? 'substitute'
+          : difficulty === 'challenge'
+            ? pick(['combine-like', 'distribute'])
+            : pick(['substitute', 'combine-like']));
+
+      if (mode === 'substitute') {
+        const a = randInt(2, difficulty === 'challenge' ? 9 : 6);
+        const b = randInt(1, difficulty === 'challenge' ? 18 : 12);
+        const xVal = randInt(2, difficulty === 'basic' ? 6 : 9);
         const ans = a * xVal + b;
         return {
           id: qid('mae7a'),
@@ -821,17 +969,56 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'algebra',
           kind: 'numeric-input',
+          subSkill: 'substitute',
+          difficulty,
           promptHe: `חשבו את ערך הביטוי האלגברי כאשר x = ${xVal}:`,
           stimulus: `${a}x + ${b} = ?`,
           stimulusDir: 'ltr',
           correctAnswer: String(ans),
           hints: [
             `זכרו: ${a}x פירושו ${a} × x.`,
-            `הציבו ${xVal} במקום x ובצעו קודם את הכפל ורק אחר כך את החיבור.`,
+            'הציבו את ערך x במקום האות ובצעו קודם את הכפל ורק אחר כך את החיבור.',
           ],
           explanationSteps: [
             `מציבים x = ${xVal}: ${a} × ${xVal} + ${b}`,
             `כפל לפני חיבור: ${a * xVal} + ${b} = ${ans}`,
+          ],
+        };
+      }
+      if (mode === 'distribute') {
+        const a = randInt(2, 6);
+        const b = randInt(2, 7);
+        const ans = `${a}x + ${a * b}`;
+        const optSet = new Set<string>([ans]);
+        for (const cand of [
+          `${a}x + ${b}`,
+          `${a + b}x`,
+          `${a}x + ${a + b}`,
+          `${a * b}x + ${a}`,
+        ]) {
+          if (optSet.size < 4) optSet.add(cand);
+        }
+        return {
+          id: qid('mae7d'),
+          topicId,
+          subject: 'math',
+          grade: 7,
+          strand: 'algebra',
+          kind: 'multiple-choice',
+          subSkill: 'distribute',
+          difficulty,
+          promptHe: 'פתחו סוגריים בעזרת חוק הפילוג:',
+          stimulus: `${a}(x + ${b})`,
+          stimulusDir: 'ltr',
+          options: shuffle(Array.from(optSet)),
+          correctAnswer: ans,
+          hints: [
+            'בחוק הפילוג, המספר שלפני הסוגריים כופל כל אחד מהאיברים שבתוך הסוגריים!',
+            'למשל: 3(x + 4) = 3x + 12 (כופלים גם את x וגם את 4).',
+          ],
+          explanationSteps: [
+            `כופלים את שני האיברים שבתוך הסוגריים ב-${a}:`,
+            `${a} × x + ${a} × ${b} = ${ans}`,
           ],
         };
       }
@@ -858,14 +1045,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'algebra',
         kind: 'multiple-choice',
+        subSkill: 'combine-like',
+        difficulty,
         promptHe: 'כנסו איברים דומים ופַּשְּׁטוּ את הביטוי האלגברי:',
         stimulus: `${a}x + ${b} + ${c}x + ${d}`,
         stimulusDir: 'ltr',
         options: shuffle(Array.from(exprSet)),
         correctAnswer: ans,
         hints: [
-          'מחברים x-ים רק עם x-ים, ומספרים רגילים רק עם מספרים רגילים!',
-          `חברו: ${a}x + ${c}x, ובנפרד ${b} + ${d}.`,
+          'מחברים x-ים רק עם x-ים, ומספרים חופשיים רק עם מספרים חופשיים!',
+          'למשל: ב-2x + 3 + 4x + 1 מכנסים (2x + 4x) ו-(3 + 1) ומקבלים 6x + 4.',
         ],
         explanationSteps: [
           `מכנסים את איברי ה-x: ${a}x + ${c}x = ${a + c}x`,
@@ -876,10 +1065,17 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     }
 
     case 'math-equations-7': {
-      const variant = randInt(0, 1);
-      if (variant === 0) {
-        const a = randInt(2, 6);
-        const x = randInt(2, 9);
+      const mode =
+        subSkill ||
+        (difficulty === 'basic'
+          ? 'two-step'
+          : difficulty === 'challenge'
+            ? 'with-paren'
+            : pick(['two-step', 'with-paren']));
+
+      if (mode === 'two-step') {
+        const a = randInt(2, difficulty === 'basic' ? 4 : 6);
+        const x = randInt(2, difficulty === 'basic' ? 7 : 10);
         const b = randInt(3, 15);
         const rhs = a * x + b;
         return {
@@ -889,14 +1085,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'algebra',
           kind: 'numeric-input',
+          subSkill: 'two-step',
+          difficulty,
           promptHe: 'פתרו את המשוואה ומצאו מה שווה x:',
           stimulus: `${a}x + ${b} = ${rhs}`,
           stimulusDir: 'ltr',
           correctAnswer: String(x),
           acceptedAnswers: [`x=${x}`, `x = ${x}`],
           hints: [
-            `שלב 1 (מאזניים): הפחיתו ${b} משני אגפי המשוואה.`,
-            `שלב 2: חלקו את מה שקיבלתם ב-${a} כדי לבודד את x.`,
+            'שלב 1 (מאזניים): בטלו קודם את המספר החופשי על ידי חיסורו משני האגפים.',
+            'שלב 2: חלקו את התוצאה במקדם של x כדי לבודד את x.',
           ],
           explanationSteps: [
             `מפחיתים ${b} משני האגפים: ${a}x = ${rhs} - ${b} = ${a * x}`,
@@ -916,14 +1114,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'algebra',
         kind: 'numeric-input',
+        subSkill: 'with-paren',
+        difficulty,
         promptHe: 'פתרו את המשוואה עם סוגריים (מצאו את x):',
         stimulus: `${a}(x + ${b}) = ${rhs}`,
         stimulusDir: 'ltr',
         correctAnswer: String(x),
         acceptedAnswers: [`x=${x}`, `x = ${x}`],
         hints: [
-          `אפשר לפתוח סוגריים בחוק הפילוג (${a}x + ${a * b} = ${rhs}) או לחלק מיד את שני האגפים ב-${a}!`,
-          `אחרי חלוקה ב-${a} נשאר: x + ${b} = ${x + b}.`,
+          'אפשר לפתוח סוגריים בחוק הפילוג, או לחלק תחילה את שני האגפים במספר שלפני הסוגריים!',
+          'למשל: ב-2(x + 3) = 14 מחלקים ב-2 → x + 3 = 7 → ומחסירים 3.',
         ],
         explanationSteps: [
           `מחלקים את שני האגפים ב-${a}: x + ${b} = ${rhs} ÷ ${a} = ${x + b}`,
@@ -935,13 +1135,14 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
 
     case 'math-coords-7': {
       const quad = pick([
-        { name: 'רביע I (ימין למעלה)', sx: 1, sy: 1 },
-        { name: 'רביע II (שמאל למעלה)', sx: -1, sy: 1 },
-        { name: 'רביע III (שמאל למטה)', sx: -1, sy: -1 },
-        { name: 'רביע IV (ימין למטה)', sx: 1, sy: -1 },
+        { name: 'רביע I', dirLabel: 'ימין למעלה', sx: 1, sy: 1 },
+        { name: 'רביע II', dirLabel: 'שמאל למעלה', sx: -1, sy: 1 },
+        { name: 'רביע III', dirLabel: 'שמאל למטה', sx: -1, sy: -1 },
+        { name: 'רביע IV', dirLabel: 'ימין למטה', sx: 1, sy: -1 },
       ]);
-      const x = quad.sx * randInt(1, 8);
-      const y = quad.sy * randInt(1, 8);
+      const maxCoord = difficulty === 'basic' ? 5 : difficulty === 'challenge' ? 12 : 8;
+      const x = quad.sx * randInt(1, maxCoord);
+      const y = quad.sy * randInt(1, maxCoord);
       return {
         id: qid('mc7'),
         topicId,
@@ -949,31 +1150,35 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'algebra',
         kind: 'multiple-choice',
+        subSkill: subSkill || 'quadrant',
+        difficulty,
         promptHe: `באיזה רביע במערכת הצירים נמצאת הנקודה (${x}, ${y})?`,
         stimulus: `(${x}, ${y})`,
         stimulusDir: 'ltr',
-        options: [
-          'רביע I (ימין למעלה)',
-          'רביע II (שמאל למעלה)',
-          'רביע III (שמאל למטה)',
-          'רביע IV (ימין למטה)',
-        ],
+        options: ['רביע I', 'רביע II', 'רביע III', 'רביע IV'],
         correctAnswer: quad.name,
         hints: [
-          `המספר הראשון הוא x (${x > 0 ? 'חיובי = ימינה' : 'שלילי = שמאלה'}).`,
-          `המספר השני הוא y (${y > 0 ? 'חיובי = למעלה' : 'שלילי = למטה'}).`,
+          'המספר הראשון הוא x (חיובי = ימינה, שלילי = שמאלה) והמספר השני הוא y (חיובי = למעלה, שלילי = למטה).',
+          'רביע I נמצא בימין למעלה, ואז סופרים נגד כיוון השעון: II (שמאל למעלה), III (שמאל למטה), IV (ימין למטה).',
         ],
         explanationSteps: [
           `בנקודה (${x}, ${y}): x = ${x} (${x > 0 ? 'ימינה' : 'שמאלה'}) ו-y = ${y} (${y > 0 ? 'למעלה' : 'למטה'}).`,
-          `לכן הנקודה נמצאת ב${quad.name}!`,
+          `לכן הנקודה נמצאת ב${quad.name} (${quad.dirLabel})!`,
         ],
       };
     }
 
     case 'geo-angles-parallel-7': {
-      const variant = randInt(0, 2);
-      if (variant === 0) {
-        const a = randInt(35, 145);
+      const mode =
+        subSkill ||
+        (difficulty === 'basic'
+          ? pick(['adjacent', 'vertical'])
+          : difficulty === 'challenge'
+            ? pick(['adjacent', 'parallel', 'co-interior'])
+            : pick(['adjacent', 'vertical', 'parallel']));
+
+      if (mode === 'adjacent') {
+        const a = pick([35, 40, 45, 55, 65, 70, 75, 110, 120, 130, 140]);
         const adj = 180 - a;
         return {
           id: qid('gap7a'),
@@ -982,14 +1187,15 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'geometry',
           kind: 'numeric-input',
+          subSkill: 'adjacent',
+          difficulty,
           promptHe: `שתי זוויות צמודות מונחות על קו ישר. אם זווית אחת היא ${a}°, מהו גודל הזווית הצמודה לה (במעלות)?`,
-          stimulus: `180° - ${a}° = ?`,
-          stimulusDir: 'ltr',
+          diagram: { type: 'angle-protractor', data: { degrees: a, showSupplement: true } },
           correctAnswer: String(adj),
           acceptedAnswers: [`${adj}°`],
           hints: [
             'סכום שתי זוויות צמודות על קו ישר הוא תמיד 180°.',
-            `חסרו ${a}° מ-180°.`,
+            'כדי למצוא את הזווית המשלימה, מחסרים את הזווית הנתונה מ-180°.',
           ],
           explanationSteps: [
             `זוויות צמודות משלימות יחד ל-180°:`,
@@ -997,7 +1203,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           ],
         };
       }
-      if (variant === 1) {
+      if (mode === 'vertical') {
         const a = randInt(40, 130);
         return {
           id: qid('gap7b'),
@@ -1006,17 +1212,46 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'geometry',
           kind: 'numeric-input',
+          subSkill: 'vertical',
+          difficulty,
           promptHe: `שני ישרים נחתכים בצורת X. אחת הזוויות היא ${a}°. מהו גודל הזווית הקודקודית שמולה (במעלות)?`,
-          stimulus: `α = ${a}° → β = ?`,
+          stimulus: `α = ${a}°`,
           stimulusDir: 'ltr',
           correctAnswer: String(a),
           acceptedAnswers: [`${a}°`],
           hints: [
             'זוויות קודקודיות נמצאות בדיוק זו מול זו בחיתוך שני ישרים.',
-            'זוויות קודקודיות תמיד שוות בדיוק!',
+            'זוויות קודקודיות שוות זו לזו תמיד!',
           ],
           explanationSteps: [
             `זוויות קודקודיות תמיד שוות זו לזו, ולכן הזווית שמולה היא בדיוק ${a}°!`,
+          ],
+        };
+      }
+      if (mode === 'co-interior') {
+        const a = pick([52, 64, 72, 85, 108, 118, 126]);
+        const ans = 180 - a;
+        return {
+          id: qid('gap7ci'),
+          topicId,
+          subject: 'geometry',
+          grade: 7,
+          strand: 'geometry',
+          kind: 'numeric-input',
+          subSkill: 'co-interior',
+          difficulty,
+          promptHe: `ישר חותך שני ישרים מקבילים ויוצר זווית של ${a}°. מהו גודל הזווית החד-צדדית הפנימית שלה (במעלות)?`,
+          stimulus: `a ∥ b,  α = ${a}°`,
+          stimulusDir: 'ltr',
+          correctAnswer: String(ans),
+          acceptedAnswers: [`${ans}°`],
+          hints: [
+            'בין ישרים מקבילים, זוויות חד-צדדיות פנימיות אינן בהכרח שוות — מה סכומן?',
+            'סכום זוויות חד-צדדיות פנימיות בין ישרים מקבילים הוא תמיד 180°!',
+          ],
+          explanationSteps: [
+            `סכום זוויות חד-צדדיות פנימיות בין מקבילים הוא 180°.`,
+            `180° - ${a}° = ${ans}°`,
           ],
         };
       }
@@ -1029,14 +1264,16 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'geometry',
         kind: 'numeric-input',
+        subSkill: 'parallel',
+        difficulty,
         promptHe: `ישר חותך שני ישרים מקבילים ויוצר זווית של ${a}°. מהו גודל הזווית ה${kind === 'מתאימות' ? 'מתאימה' : 'מתחלפת'} לה (במעלות)?`,
-        stimulus: `a ∥ b, α = ${a}° → β = ?`,
+        stimulus: `a ∥ b,  α = ${a}°`,
         stimulusDir: 'ltr',
         correctAnswer: String(a),
         acceptedAnswers: [`${a}°`],
         hints: [
-          'בין ישרים מקבילים, זוויות מתאימות (צורת F) וזוויות מתחלפות (צורת Z) שוות זו לזו!',
-          `אין צורך לחסר — שתי הזוויות שוות בדיוק.`,
+          'בין ישרים מקבילים, זוויות מתאימות (צורת F) וזוויות מתחלפות (צורת Z) מקיימות קשר שוויון!',
+          'אין צורך לחסר מ-180° — שתי הזוויות שוות בגודלן.',
         ],
         explanationSteps: [
           `בין שני ישרים מקבילים, זוויות ${kind} תמיד שוות — לכן β = ${a}°!`,
@@ -1045,11 +1282,11 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     }
 
     case 'geo-polygons-area-7': {
-      const variant = randInt(0, 1);
-      if (variant === 0) {
-        const b1 = randInt(4, 10);
-        const b2 = b1 + randInt(2, 8);
-        const h = pick([4, 6, 8, 10]);
+      const mode = subSkill || pick(['trapezoid-area', 'isosceles-angle']);
+      if (mode === 'trapezoid-area') {
+        const b1 = randInt(difficulty === 'basic' ? 4 : 5, difficulty === 'challenge' ? 12 : 9);
+        const b2 = b1 + randInt(2, difficulty === 'challenge' ? 10 : 6);
+        const h = pick(difficulty === 'basic' ? [4, 6] : [4, 6, 8, 10]);
         const area = ((b1 + b2) * h) / 2;
         return {
           id: qid('gpa7a'),
@@ -1058,13 +1295,14 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           grade: 7,
           strand: 'geometry',
           kind: 'numeric-input',
+          subSkill: 'trapezoid-area',
+          difficulty,
           promptHe: `בסיסי טרפז הם ${b1} ס״מ ו-${b2} ס״מ, וגובה הטרפז הוא ${h} ס״מ. מהו שטח הטרפז (בסמ״ר)?`,
-          stimulus: `((${b1} + ${b2}) × ${h}) ÷ 2 = ?`,
-          stimulusDir: 'ltr',
+          diagram: { type: 'quadrilateral', data: { shape: 'trapezoid', topBase: b1, base: b2, height: h } },
           correctAnswer: String(area),
           hints: [
             'נוסחת שטח טרפז: (סכום הבסיסים × הגובה) חלקי 2.',
-            `קודם חברו את שני הבסיסים: ${b1} + ${b2} = ${b1 + b2}.`,
+            'למשל: לטרפז עם בסיסים 4 ו-6 וגובה 4 — ((4 + 6) × 4) ÷ 2 = 20 סמ״ר.',
           ],
           explanationSteps: [
             `סכום הבסיסים: ${b1} + ${b2} = ${b1 + b2}`,
@@ -1073,7 +1311,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           ],
         };
       }
-      const topAngle = pick([20, 30, 40, 50, 70, 80, 100]);
+      const topAngle = pick(difficulty === 'basic' ? [40, 60, 80, 100] : [20, 30, 40, 50, 70, 80, 100, 110]);
       const baseAngle = (180 - topAngle) / 2;
       return {
         id: qid('gpa7b'),
@@ -1082,14 +1320,14 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'geometry',
         kind: 'numeric-input',
+        subSkill: 'isosceles-angle',
+        difficulty,
         promptHe: `במשולש שווה-שוקיים זווית הראש היא ${topAngle}°. מהו גודל כל אחת מזוויות הבסיס (במעלות)?`,
-        stimulus: `(180° - ${topAngle}°) ÷ 2 = ?`,
-        stimulusDir: 'ltr',
         correctAnswer: String(baseAngle),
         acceptedAnswers: [`${baseAngle}°`],
         hints: [
           'סכום הזוויות במשולש הוא 180°, ובמשולש שווה-שוקיים שתי זוויות הבסיס שוות!',
-          `חסרו ${topAngle}° מ-180° וחלקו ב-2.`,
+          'שלב 1: חסרו את זווית הראש מ-180°. שלב 2: חלקו את מה שנשאר שווה בשווה ל-2.',
         ],
         explanationSteps: [
           `לשתי זוויות הבסיס יחד נשאר: 180° - ${topAngle}° = ${180 - topAngle}°`,
@@ -1101,6 +1339,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     case 'eng-past-prog-7': {
       const items = [
         {
+          sub: 'was-were',
           promptHe: 'השלימו נכון ב-Past Progressive (פעולה ממושכת בעבר):',
           stimulus: 'I ___ studying when my friend called.',
           options: ['was', 'were', 'am', 'is'],
@@ -1109,6 +1348,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'עם I בעבר ממושך משתמשים ב-was + V-ing.',
         },
         {
+          sub: 'was-were',
           promptHe: 'השלימו את המשפט בעבר ממושך (They):',
           stimulus: 'They ___ walking in Jerusalem when it started to rain.',
           options: ['were', 'was', 'are', 'did'],
@@ -1117,6 +1357,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'עם They / We / You משתמשים תמיד ב-were!',
         },
         {
+          sub: 'while-when',
           promptHe: 'בחרו את צורת הפועל הנכונה אחרי while (פעולה ממושכת):',
           stimulus: 'While Dan was ___ his bike, he saw his teacher.',
           options: ['riding', 'rode', 'ride', 'rides'],
@@ -1125,6 +1366,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'ב-Past Progressive הפועל שאחרי was/were תמיד מקבל ing (riding)!',
         },
         {
+          sub: 'while-when',
           promptHe: 'השלימו את הפעולה הקצרה שנקטעה באמצע (Past Simple):',
           stimulus: 'We were eating dinner when the phone ___.',
           options: ['rang', 'was ringing', 'ring', 'ringing'],
@@ -1133,6 +1375,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'אחרי when בפעולה פתאומית קצרה משתמשים ב-Past Simple (rang)!',
         },
         {
+          sub: 'was-were',
           promptHe: 'השלימו את המשפט בעבר ממושך (She):',
           stimulus: 'She ___ reading a history book at 8 o’clock last night.',
           options: ['was', 'were', 'is', 'did'],
@@ -1141,6 +1384,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'עם He / She / It בעבר ממושך משתמשים ב-was + V-ing!',
         },
         {
+          sub: 'while-when',
           promptHe: 'השלימו את הפעולה שהתרחשה במקביל (While):',
           stimulus: 'While Mom was baking challah, we ___ the table.',
           options: ['were setting', 'setted', 'are setting', 'was setting'],
@@ -1149,6 +1393,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'שתי פעולות ממושכות במקביל בעבר: עם we משתמשים ב-were setting!',
         },
         {
+          sub: 'question-neg',
           promptHe: 'השלימו את השאלה בעבר ממושך:',
           stimulus: 'What ___ you doing when the bell rang?',
           options: ['were', 'was', 'did', 'are'],
@@ -1157,6 +1402,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'בשאלת Past Progressive עם you משתמשים ב-were!',
         },
         {
+          sub: 'question-neg',
           promptHe: 'השלימו את המשפט בעבר ממושך בשלילה:',
           stimulus: 'Eliav ___ sleeping when his father came home.',
           options: ["wasn't", "weren't", "didn't", "isn't"],
@@ -1165,7 +1411,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'בשלילה בעבר ממושך ליחיד משתמשים ב-wasn’t + V-ing!',
         },
       ];
-      const it = pick(items);
+      const filtered = subSkill ? items.filter((i) => i.sub === subSkill) : items;
+      const it = pick(filtered.length > 0 ? filtered : items);
       return {
         id: qid('epp7'),
         topicId,
@@ -1173,6 +1420,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'grammar',
         kind: 'multiple-choice',
+        subSkill: it.sub,
+        difficulty,
         promptHe: it.promptHe,
         stimulus: it.stimulus,
         stimulusDir: 'ltr',
@@ -1187,6 +1436,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
     case 'eng-modals-cond-7': {
       const items = [
         {
+          sub: 'conditional',
           promptHe: 'השלימו את משפט התנאי הראשון (First Conditional — שימו לב לכלל של If!):',
           stimulus: 'If you ___ hard, you will succeed!',
           options: ['study', 'will study', 'studied', 'studying'],
@@ -1195,6 +1445,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'כלל ברזל: בחלק של ה-If משתמשים ב-Present Simple (study) — לעולם לא will!',
         },
         {
+          sub: 'conditional',
           promptHe: 'השלימו את התוצאה במשפט תנאי ראשון:',
           stimulus: 'If it rains tomorrow, we ___ stay at home.',
           options: ['will', 'are', 'were', 'did'],
@@ -1203,6 +1454,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'בחלק התוצאה של תנאי ראשון משתמשים ב-will + V1!',
         },
         {
+          sub: 'modals',
           promptHe: 'בחרו את ה-Modal המתאים למתן עצה טובה ("כדאי לך"):',
           stimulus: 'You look tired. You ___ get some rest.',
           options: ['should', 'are', 'have', 'was'],
@@ -1211,6 +1463,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'should משמש למתן עצה ידידותית ("כדאי / מומלץ").',
         },
         {
+          sub: 'modals',
           promptHe: 'בחרו את צורת הפועל הנכונה אחרי Modal (must):',
           stimulus: 'Students must ___ their homework before class.',
           options: ['finish', 'finishing', 'finished', 'to finish'],
@@ -1219,6 +1472,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'אחרי Modal (must / should / can) תמיד מגיע פועל בסיסי נקי (V1) בלי to ובלי ing!',
         },
         {
+          sub: 'conditional',
           promptHe: 'השלימו משפט תנאי ראשון עם גוף שלישי יחיד (He):',
           stimulus: 'If Dan ___ early, he will catch the bus.',
           options: ['leaves', 'will leave', 'left', 'leaving'],
@@ -1227,6 +1481,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'בחלק של ה-If משתמשים ב-Present Simple, ועם Dan (He) מוסיפים s: leaves!',
         },
         {
+          sub: 'modals',
           promptHe: 'בחרו את ה-Modal המתאים לאיסור ברור ("אסור"):',
           stimulus: 'You ___ talk during the exam.',
           options: ["mustn't", 'should', 'can', 'will'],
@@ -1235,6 +1490,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: "mustn't מביע איסור מוחלט — אסור לדבר בזמן מבחן.",
         },
         {
+          sub: 'conditional',
           promptHe: 'השלימו משפט תנאי ראשון (תוצאה):',
           stimulus: 'If we water the garden, the flowers ___ grow tall.',
           options: ['will', 'were', 'did', 'are'],
@@ -1243,6 +1499,7 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'בחלק התוצאה של First Conditional משתמשים ב-will + V1!',
         },
         {
+          sub: 'modals',
           promptHe: 'בחרו את צורת הפועל הנכונה אחרי Modal (should):',
           stimulus: 'We should ___ kind words to everyone.',
           options: ['use', 'using', 'used', 'to use'],
@@ -1251,7 +1508,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
           exp: 'אחרי should הפועל תמיד נשאר בצורת הבסיס הנקייה (V1): use!',
         },
       ];
-      const it = pick(items);
+      const filtered = subSkill ? items.filter((i) => i.sub === subSkill) : items;
+      const it = pick(filtered.length > 0 ? filtered : items);
       return {
         id: qid('emc7'),
         topicId,
@@ -1259,6 +1517,8 @@ export function generateExpandedTopicQuestion(topicId: string, grade: GradeLevel
         grade: 7,
         strand: 'grammar',
         kind: 'multiple-choice',
+        subSkill: it.sub,
+        difficulty,
         promptHe: it.promptHe,
         stimulus: it.stimulus,
         stimulusDir: 'ltr',

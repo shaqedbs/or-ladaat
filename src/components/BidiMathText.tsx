@@ -8,31 +8,69 @@ interface BidiMathTextProps {
 }
 
 /**
- * Regex detecting an isolated mathematical expression or equation:
- * - Equations/expressions with operators (+, -, ×, ÷, *, /, :, =, <, >, ≤, ≥, ≈, ?)
- * - Square roots (`√49`, `√49 = 7`), powers (`2³`), degrees (`90°`), percentages (`25%`)
- * - Mixed numbers (`2 1/4`), fractions (`3/4`, `x/3`), ratios (`2:3`), coordinates `(-2, 5)`, negative numbers (`-5`)
- * - Explicitly avoids consuming Hebrew prefix hyphens (`ב-3/4`, `ל-1/2`, `ב-7×8`) as minus signs!
+ * Regex building blocks for detecting isolated mathematical expressions/equations inside RTL Hebrew prose:
+ * - Supports both ASCII hyphen-minus (`-`) and Unicode minus (`−`, U+2212) everywhere
+ * - Handles negative units (`-5°C`), parenthesized fractions (`(3/4) × (2/1)`),
+ *   parenthesized negatives (`(-4) × (-3) = 12`), and algebraic terms (`3x + 2x = 5x`, `4x + 5 = 17`)
+ * - Explicitly avoids consuming Hebrew prefix hyphens (`ב-3/4`, `ל-1/2`, `ב-7×8`)
+ * - Explicitly avoids consuming Hebrew label colons (`ב-3: x = 15 ÷ 3 = 5`, `שלב 1: 3 + 2 = 5`)
  */
-const MATH_EXPR_RE =
-  /((?:√?\(?-?(?<![\u0590-\u05FF]-)\d+\s+\d+\/\d+|\(?√?(?<![\u0590-\u05FF])-\d[\d,.]*\)?|\(?√?\d[\d,.]*\)?[²³⁴⁵°%]?)(?:\s*(?:[+\-×÷*/=<>≤≥≈:]|\^)\s*(?:√?\d+\s+\d+\/\d+|\(?√?-?[a-zA-Z0-9?][\d,.a-zA-Z°%²³⁴⁵]*\)?(?:\/[a-zA-Z0-9]+)?))+|√\d[\d,.]*|(?<![\u0590-\u05FF])-\d+\s+\d+\/\d+(?!\/\d)|\b\d+\s+\d+\/\d+(?!\/\d)|(?<![\u0590-\u05FF])-\d+\/\d+(?!\/\d)|\b\d+\/\d+(?!\/\d)|\b\d+[a-zA-Z]\/\d+(?!\/\d)|\b[a-zA-Z]\/\d+(?!\/\d)|\b\d+(?:\.\d+)?[°%²³⁴⁵]|\b[a-zA-Z]\s*=\s*-?\d[\d,.]*(?:\s*[+\-×÷*/:]\s*\d[\d,.]*)*|\b\d*[a-zA-Z]\s*[+-]\s*\d+\s*=\s*-?\d+|\(-?\d+,\s*-?\d+\)|(?<![\u0590-\u05FF\w])-\d+(?:\.\d+)?(?![\w]))/g;
+const LEAD_SIGN = String.raw`(?:(?<![\u0590-\u05FF])-|\u2212)`;
+const OPT_SIGN = String.raw`(?:(?<![\u0590-\u05FF])-|\u2212)?`;
+const ANY_SIGN = String.raw`[-−]`;
+const UNIT_SUFFIX = String.raw`(?:°[CF]?|[%²³⁴⁵])?`;
+const FRAC_OR_TERM = String.raw`(?:\d+(?:[.,]\d+)?(?:\/[a-zA-Z0-9]+)?[a-zA-Z]?(?![a-zA-Z])|[a-zA-Z](?![a-zA-Z])(?:\/\d+)?|(?<!\S)\?)`;
+const MIXED_NUM = String.raw`\d+\s+\d+\/\d+(?!\/\d)`;
+const INNER_ATOM = String.raw`(?:√?${ANY_SIGN}?(?:${MIXED_NUM}|${FRAC_OR_TERM})${UNIT_SUFFIX})`;
+const PAREN_FLAT = String.raw`\(\s*${INNER_ATOM}(?:\s*[+\-−×÷*/^]\s*${INNER_ATOM})*\s*\)`;
+const PAREN_EXPR = String.raw`(?:\d+)?\(\s*(?:${PAREN_FLAT}|${INNER_ATOM})(?:\s*[+\-−×÷*/^]\s*(?:${PAREN_FLAT}|${INNER_ATOM}))*\s*\)${UNIT_SUFFIX}`;
+const LEAD_OPERAND = String.raw`(?:${OPT_SIGN}${PAREN_EXPR}|${OPT_SIGN}√?${MIXED_NUM}|${OPT_SIGN}√?${FRAC_OR_TERM}${UNIT_SUFFIX})`;
+const NEXT_OPERAND = String.raw`(?:${ANY_SIGN}?${PAREN_EXPR}|${ANY_SIGN}?√?${MIXED_NUM}|${ANY_SIGN}?√?${FRAC_OR_TERM}${UNIT_SUFFIX})`;
+// Colon is a math operator ONLY for compact ratios (`2:3`) or spaced Israeli division (`54 : 9`),
+// never for Hebrew prose labels like `ב-3: x = 15 ÷ 3 = 5` or `שלב 1: 3 + 2 = 5`.
+const COMPOUND_OP = String.raw`(?:\s*[+\-−×÷*/=<>≤≥≈^]\s*|:(?=\d)|\s+:\s+(?=[(\d]))`;
+
+const MATH_EXPR_RE = new RegExp(
+  [
+    // 1. Compound expressions / equations (with >= 1 operator)
+    `${LEAD_OPERAND}(?:${COMPOUND_OP}${NEXT_OPERAND})+`,
+    // 2. Coordinate pairs like `(-4, 2)` or `(3, -5)`
+    String.raw`\(${ANY_SIGN}?\d+(?:\.\d+)?,\s*${ANY_SIGN}?\d+(?:\.\d+)?\)`,
+    // 3. Parenthesized signed numbers or fractions like `(-8)` or `(3/4)`
+    String.raw`\(\s*${ANY_SIGN}\d+(?:[.,]\d+)?(?:\/\d+)?\s*\)`,
+    String.raw`\(\s*${ANY_SIGN}?\d+\/\d+(?!\/\d)\s*\)`,
+    // 4. Square roots like `√49`
+    String.raw`√\d[\d,.]*`,
+    // 5. Standalone mixed numbers like `2 1/4` or `-2 1/4`
+    `${OPT_SIGN}${MIXED_NUM}`,
+    // 6. Standalone simple fractions like `3/4`, `-3/4`, `3x/4`, `x/3`
+    String.raw`${OPT_SIGN}(?:\d+[a-zA-Z]?|[a-zA-Z](?![a-zA-Z]))\/\d+(?!\/\d)`,
+    // 7. Standalone signed numbers (with optional units like `-5°C`, `−12`, `-3.5%`)
+    String.raw`${LEAD_SIGN}\d+(?:[.,]\d+)?(?:°[CF]?|[%²³⁴⁵])?(?![\w])`,
+    // 8. Standalone unsigned numbers with math units (`90°`, `25%`, `2³`, `36°C`)
+    String.raw`\b\d+(?:[.,]\d+)?(?:°[CF]?|[%²³⁴⁵])`,
+    // 9. Standalone algebraic term with coefficient (`3x`, `12y`)
+    String.raw`\b\d+[a-zA-Z](?![a-zA-Z])`,
+  ].join('|'),
+  'g'
+);
 
 const PURE_EQUATION_RE =
-  /^[\s()[\]0-9a-zA-Z.,+\-×÷*/:=<>≤≥≈?°%²³⁴⁵π√✓₪]+$/;
+  /^[\s()[\]0-9a-zA-Z.,+\-−×÷*/:=<>≤≥≈?°%²³⁴⁵π√✓₪]+$/;
 
 /**
  * Matches mixed numbers (`2 1/4`) or simple fractions (`3/4`, `12/5`, `x/3`)
  * while explicitly excluding calendar dates with two slashes (`15/05/2026`).
  */
 const FRACTION_RE =
-  /(^|[^\d/])(?:(-?\d+)\s+(\d+)\/(\d+)(?![\d/])|(-?[a-zA-Z0-9]+)\/([a-zA-Z0-9]+)(?![\d/]))/g;
+  /(^|[^\d/])(?:([-−]?\d+)\s+(\d+)\/(\d+)(?![\d/])|([-−]?[a-zA-Z0-9]+)\/([a-zA-Z0-9]+)(?![\d/]))/g;
 
 function hasHebrew(s: string): boolean {
   return /[\u0590-\u05FF]/.test(s);
 }
 
 function hasMathOperators(s: string): boolean {
-  return /[+\-×÷=<>≤≥≈/√²³⁴⁵°%]/.test(s) && /\d/.test(s);
+  return /[+\-−×÷=<>≤≥≈/√²³⁴⁵°%]/.test(s) && /\d/.test(s);
 }
 
 function isPureMathExpression(s: string): boolean {
@@ -157,14 +195,26 @@ function renderInlineBidi(segment: string): React.ReactNode {
   return parts.length > 0 ? parts : segment;
 }
 
-/** Finds a Hebrew label colon `:` that is NOT an arithmetic division/ratio colon between digits (e.g. `54 : 9 = 6`). */
+/**
+ * Finds a Hebrew label colon `:` that is NOT an arithmetic division/ratio colon between digits
+ * (e.g. skips `2:3` and `54 : 9 = 6`, while detecting label colons like `ב-3: x = 15 ÷ 3 = 5` and `שלב 1: 3 + 2 = 5`).
+ */
 function findLabelColonIndex(text: string): number {
   for (let i = 1; i < text.length - 3; i++) {
     if (text[i] !== ':') continue;
-    const before = text.slice(0, i).trimEnd();
-    const after = text.slice(i + 1).trimStart();
-    if (/\d$/.test(before) && /^\d/.test(after)) {
+    const prevChar = text[i - 1];
+    const nextChar = text[i + 1];
+    // Compact ratio `2:3`
+    if (/\d/.test(prevChar) && /\d/.test(nextChar)) {
       continue;
+    }
+    // Spaced Israeli division `54 : 9`
+    if (/\s/.test(prevChar) && /\s/.test(nextChar)) {
+      const before = text.slice(0, i).trimEnd();
+      const after = text.slice(i + 1).trimStart();
+      if (/\d$/.test(before) && /^[(\d]/.test(after)) {
+        continue;
+      }
     }
     return i;
   }
@@ -219,7 +269,7 @@ export const BidiMathText: React.FC<BidiMathTextProps> = ({
       const label = trimmed.slice(0, colonIdx + 1).trim();
       const rest = trimmed.slice(colonIdx + 1).trim();
       const unitMatch = rest.match(
-        /^([()[\]0-9a-zA-Z.,\s+\-×÷*/:=<>≤≥≈?°%²³⁴⁵π√✓]+?)(?:\s+([\u0590-\u05FF"״׳'().\s]+))?$/
+        /^([()[\]0-9a-zA-Z.,\s+\-−×÷*/:=<>≤≥≈?°%²³⁴⁵π√✓]+?)(?:\s+([\u0590-\u05FF"״׳'().\s]+))?$/
       );
       if (unitMatch && isPureMathExpression(unitMatch[1].trim())) {
         const eq = unitMatch[1].trim();
@@ -246,7 +296,7 @@ export const BidiMathText: React.FC<BidiMathTextProps> = ({
 
     // Case 3: Starts directly with a full equation followed by Hebrew unit (e.g. `180° - 65° = 115°.`)
     const leadingEq = trimmed.match(
-      /^([()[\]0-9a-zA-Z.,\s+\-×÷*/:=<>≤≥≈?°%²³⁴⁵π√]+)(?:\s+([\u0590-\u05FF"״׳'.,!\s]+))?$/
+      /^([()[\]0-9a-zA-Z.,\s+\-−×÷*/:=<>≤≥≈?°%²³⁴⁵π√]+)(?:\s+([\u0590-\u05FF"״׳'.,!\s]+))?$/
     );
     if (leadingEq && isPureMathExpression(leadingEq[1].trim()) && leadingEq[1].includes('=')) {
       const eq = leadingEq[1].trim();

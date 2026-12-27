@@ -48,8 +48,14 @@ function isChoiceOptionContext(text: string, matchStart: number, matchEnd: numbe
   return sepRight.test(after) || sepLeft.test(before);
 }
 
+const EXAMPLE_MARKER_RE = /(?:למשל|לדוגמה|דוגמה\s*:)/;
+const SOLVED_INTERMEDIATE_EXPR_RE =
+  /(\d+(?:[.,]\d+)?(?:\s*[+\-−×÷*/]\s*\d+(?:[.,]\d+)?)+)\s*=\s*([-−]?\d+(?:[.,]\d+)?)/g;
+const DISCOUNT_REVEAL_RE = /ההנחה\s+היא\s+\d+(?:[.,]\d+)?(?:\s*₪|\s*ש״ח|\s*ש"ח)?/g;
+
 /**
- * Ensures Hint 1 & Hint 2 ALWAYS guide the child's thinking WITHOUT ever spoiling the final answer!
+ * Ensures Hint 1 & Hint 2 ALWAYS guide the child's thinking WITHOUT ever spoiling the final answer
+ * or leaking transparent intermediate calculations for the current exercise!
  */
 export function sanitizeHintNoSpoiler(
   hint: string,
@@ -70,16 +76,33 @@ export function sanitizeHintNoSpoiler(
   const candidates = extractComparableAnswers(ans);
   if (candidates.length === 0) return clean;
 
+  let working = clean;
+
   for (const cand of candidates) {
     const escaped = escapeRegex(cand);
-    const isNumericLike = /^-?[\d,./]+$/.test(cand);
+    const isNumericLike = /^[-−]?[\d,./]+$/.test(cand);
+    const isIntegerLike = /^-?\d+$/.test(cand);
     const isHebrewCand = /^[\u0590-\u05FF]/.test(cand);
     const directPrefixRe = isHebrewCand && cand.length >= 2 ? '(?:[הבלמוכש]-?)?' : '';
 
+    // 0. Catch narrow range-sandwich spoilers around an integer answer (e.g. "בין 4 ל-6" when answer is 5)
+    if (isIntegerLike) {
+      const n = Number(cand);
+      if (Number.isFinite(n)) {
+        const sandwichRe = new RegExp(
+          `בין\\s+(?:${escapeRegex(String(n - 1))}\\s+ל-?\\s*${escapeRegex(String(n + 1))}|${escapeRegex(String(n + 1))}\\s+ל-?\\s*${escapeRegex(String(n - 1))})(?!\\d)`,
+          'i'
+        );
+        if (sandwichRe.test(cleanNoNikud)) {
+          return safeGeneric;
+        }
+      }
+    }
+
     // 1. Direct equation/reveal patterns (e.g. `= 10.`, `שווה 10`, `בא 6`, `הוא 5.`, `→ cape.`, `: יָד`)
-    // Uses `(?!\.\d)` instead of rejecting `.` so answers before a sentence period are caught without matching decimals.
+    // Uses `(?!\.\d)(?!\/\d)` so answers before a period are caught without matching inside decimals or fractions.
     const directRevealRe = new RegExp(
-      `(=|→|:|שווה\\s+ל-?|שווה|בא|הוא|היא|נבחר|שמים)\\s*["״']?(${directPrefixRe}${escaped})(?![\\da-zA-Z\\u0590-\\u05FF])(?!\\.\\d)`,
+      `(=|→|:|שווה\\s+ל-?|שווה|בא|הוא|היא|נבחר|שמים)\\s*["״']?(${directPrefixRe}${escaped})(?![\\da-zA-Z\\u0590-\\u05FF])(?!\\.\\d)(?!\\/\\d)`,
       'gi'
     );
 
@@ -106,9 +129,9 @@ export function sanitizeHintNoSpoiler(
       }
 
       if (isNumericLike) {
-        const eqOnly = new RegExp(`=\\s*${escaped}(?!\\d)(?!\\.\\d)`, 'i');
-        if (eqOnly.test(clean)) {
-          return clean.replace(eqOnly, `= ? (${g(child, 'נסה לחשב את השלב הזה!', 'נסי לחשב את השלב הזה!')})`);
+        const eqOnly = new RegExp(`=\\s*${escaped}(?!\\d)(?!\\.\\d)(?!\\/\\d)`, 'i');
+        if (eqOnly.test(working)) {
+          return working.replace(eqOnly, `= ? (${g(child, 'נסה לחשב את השלב הזה!', 'נסי לחשב את השלב הזה!')})`);
         }
       }
       return safeGeneric;
@@ -139,7 +162,16 @@ export function sanitizeHintNoSpoiler(
     }
   }
 
-  return clean;
+  // 3. Mask transparent intermediate solved formulas in non-example hints (preserving analogous "למשל:" examples)
+  if (!EXAMPLE_MARKER_RE.test(cleanNoNikud)) {
+    working = working.replace(
+      DISCOUNT_REVEAL_RE,
+      g(child, 'חשוב קודם כמה שקלים שווה ההנחה', 'חשבי קודם כמה שקלים שווה ההנחה')
+    );
+    working = working.replace(SOLVED_INTERMEDIATE_EXPR_RE, '$1 = ?');
+  }
+
+  return working;
 }
 
 /**
