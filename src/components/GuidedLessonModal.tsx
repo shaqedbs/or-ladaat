@@ -20,12 +20,12 @@ import {
 } from '../data/conceptGlossary';
 import { getTopicsBySubject } from '../data/curriculum';
 import { generateQuestionForTopic } from '../engine/diagnostic';
-import { getAlternativeExplanations, getLessonStoryIntro } from '../engine/teacherExplainer';
+import { getAlternativeExplanations, getLessonStoryIntro, sanitizeHintNoSpoiler } from '../engine/teacherExplainer';
 import type { ChildProfile, CurriculumTopic, GradeLevel, Question, Subject } from '../types';
 import { registerBackHandler } from '../utils/backNavigation';
 import { g, gradeLabel, resolveGenderedHebrew, subjectEmoji, subjectLabel } from '../utils/hebrew';
 import { playSound, speakEnglish, speakHebrew, stopSpeaking } from '../utils/sound';
-import { AnimatedLessonClip } from './AnimatedLessonClip';
+import { AnimatedLessonClip, hasMatchingLessonClip } from './AnimatedLessonClip';
 import { BidiMathText } from './BidiMathText';
 import { MathDiagram } from './MathDiagram';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -117,9 +117,9 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
   const relevantConcepts = useMemo(
     () =>
       activeTopic
-        ? getRelevantConceptsForTopic(activeTopic.id, activeTopic.subject, activeTopic.keywords)
+        ? getRelevantConceptsForTopic(activeTopic.id, activeTopic.subject, activeTopic.keywords, child.grade)
         : [],
-    [activeTopic]
+    [activeTopic, child.grade]
   );
 
   const handleAskConcept = (rawTerm: string) => {
@@ -413,7 +413,9 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
             {/* STEP 1: ANIMATED VISUAL CLIP + WARM REAL-LIFE INTRO */}
             {step === 'intro' && (
               <div className="lesson-card-stage">
-                <AnimatedLessonClip topic={activeTopic} soundEnabled={soundEnabled} />
+                {hasMatchingLessonClip(activeTopic) && (
+                  <AnimatedLessonClip topic={activeTopic} soundEnabled={soundEnabled} />
+                )}
 
                 <div className="lesson-intro-hero">
                   <div className="lesson-intro-head">
@@ -883,7 +885,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                         💛 כמעט! אל דאגה, {g(child, 'בוא נבדוק', 'בואי נבדוק')} רמז קטן וננסה שוב:
                       </strong>
                       <p>
-                        <BidiMathText text={resolveGenderedHebrew(warmupQ.hints[0], child)} />
+                        <BidiMathText text={sanitizeHintNoSpoiler(warmupQ.hints[0], warmupQ.correctAnswer, child)} />
                       </p>
                     </div>
                   )}

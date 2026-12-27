@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Pause, Play, RotateCcw, SkipForward, Volume2 } from 'lucide-react';
+import { Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import type { CurriculumTopic } from '../types';
-import { speakHebrew, stopSpeaking } from '../utils/sound';
+import { speakHebrew, stopSpeaking, subscribeSpeaking } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
 
 interface AnimatedLessonClipProps {
@@ -27,21 +27,101 @@ interface ClipFrame {
   formula?: string;
 }
 
-function pickSceneForTopic(topic: CurriculumTopic): ClipScene {
-  const id = topic.id.toLowerCase();
-  if (id.includes('frac')) return 'fractions';
-  if (id.includes('order') || id.includes('powers')) return 'order-ops';
-  if (id.includes('percent') || id.includes('ratio') || id.includes('dec')) return 'percent';
-  if (id.includes('integer')) return 'integers';
-  if (id.includes('equation') || id.includes('algebra') || id.includes('enrich')) return 'equations';
-  if (id.includes('coord') || id.includes('stats')) return 'coords';
-  if (id.includes('angle') || id.includes('parallel')) return 'angles';
-  if (id.includes('circle') || id.includes('solid')) return 'circle';
-  if (id.includes('rect') || id.includes('perimeter') || id.includes('triangle') || id.includes('quad') || id.includes('polygon') || id.includes('shape') || id.includes('unit')) {
-    return 'area-perimeter';
-  }
-  if (topic.subject === 'english') return 'english';
-  return 'numbers';
+/**
+ * Explicit map of all 71 curriculum topicIds to verified matching SVG clip scenes.
+ * Only topics whose content directly matches the existing SVG frames get a scene;
+ * all others explicitly map to null so misleading visuals are never shown.
+ */
+const TOPIC_CLIP_SCENE_MAP: Record<string, ClipScene | null> = {
+  // ---- Elementary & Grade 7 Math ----
+  'math-add-sub-2': null,
+  'math-mul-div-3': null,
+  'math-place-value-3': 'numbers',
+  'math-place-value-4': 'numbers',
+  'math-vertical-ops-4': null,
+  'math-order-ops-4': 'order-ops',
+  'math-divisibility-5': null,
+  'math-powers-6': null,
+  'math-frac-basic-3': 'fractions',
+  'math-frac-intro-4': 'fractions',
+  'math-frac-addsub-5': null,
+  'math-decimals-5': null,
+  'math-frac-muldiv-6': null,
+  'math-dec-muldiv-6': null,
+  'math-percent-6': 'percent',
+  'math-ratio-6': null,
+  'math-word-4': null,
+  'math-stats-5': null,
+  'math-word-6': null,
+  'math-enrich-7': null,
+  'math-integers-7': 'integers',
+  'math-algebra-expr-7': null,
+  'math-equations-7': 'equations',
+  'math-coords-7': 'coords',
+
+  // ---- Kindergarten & Grade 1 Math ----
+  'math-count-0': null,
+  'math-compare-0': null,
+  'math-add-0': null,
+  'math-sub-0': null,
+  'math-shapes-0': null,
+
+  // ---- Geometry ----
+  'geo-shapes-3': null,
+  'geo-perimeter-3': null,
+  'geo-angles-4': 'angles',
+  'geo-rect-area-4': 'area-perimeter',
+  'geo-triangles-5': null,
+  'geo-quads-5': null,
+  'geo-units-5': null,
+  'geo-circle-6': 'circle',
+  'geo-solids-6': null,
+  'geo-angles-parallel-7': null,
+  'geo-polygons-area-7': null,
+
+  // ---- English ----
+  'eng-phonics-3': null,
+  'eng-basics-3': null,
+  'eng-vocab-4': null,
+  'eng-vocab-5': null,
+  'eng-vocab-6': null,
+  'eng-vocab-7': null,
+  'eng-be-pronouns-4': null,
+  'eng-have-can-4': null,
+  'eng-pres-simple-5': null,
+  'eng-pres-prog-5': 'english',
+  'eng-past-simple-6': null,
+  'eng-future-comp-6': null,
+  'eng-tenses-7': null,
+  'eng-past-prog-7': null,
+  'eng-modals-cond-7': null,
+  'eng-reading-4': null,
+  'eng-reading-5': null,
+  'eng-reading-6': null,
+  'eng-reading-7': null,
+  'eng-listening-4': null,
+  'eng-spelling-4': null,
+  'eng-speaking-4': null,
+
+  // ---- Hebrew (Kindergarten & Grade 1) ----
+  'heb-letters-0': null,
+  'heb-phonemic-0': null,
+  'heb-nikud-a-0': null,
+  'heb-nikud-i-e-0': null,
+  'heb-nikud-o-u-0': null,
+  'heb-syllables-0': null,
+  'heb-words-0': null,
+  'heb-writing-0': null,
+  'heb-sentences-1': null,
+};
+
+function pickSceneForTopic(topic: CurriculumTopic): ClipScene | null {
+  return TOPIC_CLIP_SCENE_MAP[topic.id] ?? null;
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function hasMatchingLessonClip(topic: CurriculumTopic): boolean {
+  return pickSceneForTopic(topic) !== null;
 }
 
 const SCENE_FRAMES: Record<ClipScene, ClipFrame[]> = {
@@ -102,31 +182,58 @@ const SCENE_FRAMES: Record<ClipScene, ClipFrame[]> = {
   ],
 };
 
-export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic }) => {
+export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic, soundEnabled }) => {
   const scene = pickSceneForTopic(topic);
-  const frames = SCENE_FRAMES[scene];
+  const frames = scene ? SCENE_FRAMES[scene] : [];
   const [prevTopicId, setPrevTopicId] = useState(topic.id);
   const [frameIdx, setFrameIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const [isNarrating, setIsNarrating] = useState(false);
 
   if (prevTopicId !== topic.id) {
     setPrevTopicId(topic.id);
     setFrameIdx(0);
     setPlaying(true);
+    setIsNarrating(false);
   }
 
+  const activeNarration = soundEnabled && isNarrating;
+
   useEffect(() => {
-    if (!playing) return;
+    return subscribeSpeaking((speaking) => {
+      if (!speaking) setIsNarrating(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!soundEnabled && isNarrating) {
+      stopSpeaking();
+    }
+  }, [soundEnabled, isNarrating]);
+
+  useEffect(() => {
+    if (!scene || !playing || activeNarration || frames.length <= 1) return;
     const t = window.setInterval(() => {
       setFrameIdx((prev) => (prev + 1) % frames.length);
     }, 3400);
     return () => window.clearInterval(t);
-  }, [playing, frames.length]);
+  }, [scene, playing, activeNarration, frames.length]);
+
+  if (!scene || frames.length === 0) return null;
 
   const current = frames[frameIdx] || frames[0];
 
   const handleNarrate = () => {
-    speakHebrew(current.captionHe, false);
+    if (!soundEnabled) return;
+    if (isNarrating) {
+      stopSpeaking();
+      setIsNarrating(false);
+      return;
+    }
+    const started = speakHebrew(current.captionHe, false);
+    if (started) {
+      setIsNarrating(true);
+    }
   };
 
   return (
@@ -147,6 +254,8 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic })
             type="button"
             className="btn btn-soft btn-xs"
             onClick={() => {
+              stopSpeaking();
+              setIsNarrating(false);
               setPlaying(false);
               setFrameIdx((prev) => (prev + 1) % frames.length);
             }}
@@ -159,6 +268,7 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic })
             className="btn btn-soft btn-xs"
             onClick={() => {
               stopSpeaking();
+              setIsNarrating(false);
               setFrameIdx(0);
               setPlaying(true);
             }}
@@ -166,8 +276,15 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic })
           >
             <RotateCcw size={14} />
           </button>
-          <button type="button" className="btn btn-soft btn-xs" onClick={handleNarrate} title="הקרא שלב זה">
-            <Volume2 size={14} />
+          <button
+            type="button"
+            className="btn btn-soft btn-xs"
+            onClick={handleNarrate}
+            disabled={!soundEnabled}
+            title={soundEnabled ? (isNarrating ? 'עצור הקראה' : 'הקרא שלב זה') : 'השמע מושתק'}
+            aria-label={soundEnabled ? (isNarrating ? 'עצור הקראה' : 'הקרא שלב זה') : 'השמע מושתק'}
+          >
+            {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
           </button>
         </div>
       </div>
@@ -281,7 +398,7 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic })
                 return (
                   <g key={n}>
                     <line x1={x} y1="76" x2={x} y2="92" stroke={n === 0 ? '#D97706' : '#145374'} strokeWidth={n === 0 ? 3.5 : 2} />
-                    <text x={x} y="112" textAnchor="middle" fill={n < 0 ? '#B91C1C' : n === 0 ? '#D97706' : '#166534'} fontSize="13" fontWeight="800">
+                    <text x={x} y="112" textAnchor="middle" fill={n < 0 ? '#B91C1C' : n === 0 ? '#D97706' : '#166534'} fontSize="13" fontWeight="800" direction="ltr" unicodeBidi="isolate">
                       {n}
                     </text>
                   </g>
@@ -304,15 +421,44 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic })
                 fill="#FFFFFF"
                 fontSize="12"
                 fontWeight="800"
+                direction="ltr"
+                unicodeBidi="isolate"
               >
                 {frameIdx === 0 ? '0' : frameIdx === 1 ? '-3' : '+2'}
               </text>
               {frameIdx === 2 && (
                 <path d="M 78 44 Q 163 6 244 44" fill="none" stroke="#1976A5" strokeWidth="2.5" strokeDasharray="5 4" />
               )}
-              <text x="180" y="140" textAnchor="middle" fill="#145374" fontSize="13.5" fontWeight="800" direction="ltr">
-                {frameIdx === 0 ? 'שליליים (−)  ←  0  →  חיוביים (+)' : frameIdx === 1 ? 'מתחילים ב-(-3)' : '-3 + 5 = +2 ✓'}
-              </text>
+              {frameIdx === 0 ? (
+                <g>
+                  <text x="92" y="140" textAnchor="middle" fill="#B91C1C" fontSize="13" fontWeight="800" direction="rtl">
+                    שליליים (−)
+                  </text>
+                  <text x="148" y="140" textAnchor="middle" fill="#145374" fontSize="13.5" fontWeight="800">
+                    ←
+                  </text>
+                  <text x="180" y="140" textAnchor="middle" fill="#D97706" fontSize="13.5" fontWeight="800">
+                    0
+                  </text>
+                  <text x="212" y="140" textAnchor="middle" fill="#145374" fontSize="13.5" fontWeight="800">
+                    →
+                  </text>
+                  <text x="268" y="140" textAnchor="middle" fill="#166534" fontSize="13" fontWeight="800" direction="rtl">
+                    חיוביים (+)
+                  </text>
+                </g>
+              ) : frameIdx === 1 ? (
+                <text x="180" y="140" textAnchor="middle" fill="#145374" fontSize="13.5" fontWeight="800" direction="rtl">
+                  מתחילים בנקודה{' '}
+                  <tspan direction="ltr" unicodeBidi="isolate">
+                    -3
+                  </tspan>
+                </text>
+              ) : (
+                <text x="180" y="140" textAnchor="middle" fill="#145374" fontSize="13.5" fontWeight="800" direction="ltr" unicodeBidi="isolate">
+                  -3 + 5 = +2 ✓
+                </text>
+              )}
             </g>
           )}
 
@@ -501,6 +647,8 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic })
             type="button"
             className={`clip-dot ${i === frameIdx ? 'active' : ''}`}
             onClick={() => {
+              stopSpeaking();
+              setIsNarrating(false);
               setPlaying(false);
               setFrameIdx(i);
             }}
