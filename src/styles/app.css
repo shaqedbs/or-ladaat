@@ -1083,24 +1083,40 @@ p {
 }
 
 .vertical-op-box {
-  font-family: var(--font-en);
+  font-family: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 1.9rem;
   font-weight: 800;
   background: var(--surface-soft);
-  padding: 16px 32px;
+  padding: 16px 28px;
   border-radius: var(--radius-md);
-  min-width: 170px;
+  min-width: 140px;
   text-align: right;
-  letter-spacing: 3px;
+  letter-spacing: 0.08em;
+  display: inline-grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  align-items: baseline;
 }
 
 .vop-op {
   display: flex;
-  justify-content: space-between;
-  gap: 18px;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.vop-sign {
+  text-align: center;
+  color: var(--primary);
+  min-width: 1ch;
+}
+
+.vop-num {
+  text-align: right;
 }
 
 .vop-line {
+  grid-column: 1 / -1;
   height: 3px;
   background: var(--text-main);
   margin: 6px 0;
@@ -2909,22 +2925,48 @@ p {
   max-width: 420px;
 }
 
+.kinder-group-box.ten-frame {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  justify-items: center;
+  align-items: center;
+  gap: 8px 10px;
+  max-width: none;
+}
+
 .kinder-item-emoji {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 2.35rem;
   line-height: 1.1;
   transition: opacity 0.2s ease;
 }
 
-.kinder-item-emoji.crossed {
-  opacity: 0.28;
-  filter: grayscale(1);
-  text-decoration: line-through;
+.kinder-item-emoji.crossed .kinder-emoji-glyph {
+  opacity: 0.36;
+  filter: grayscale(0.85);
+}
+
+.kinder-cross-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(255, 255, 255, 0.85));
 }
 
 .kinder-op-sign {
   font-size: 2.2rem;
   font-weight: 900;
   color: var(--primary);
+}
+
+.kinder-compare-badge {
+  font-size: 1.9rem;
+  line-height: 1;
 }
 
 /* Daily Parasha Riddle & Daily Challenge Row */
@@ -6019,10 +6061,43 @@ p {
   gap: 10px;
 }
 
+.lesson-catalog-intro-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .lesson-catalog-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 12px;
+}
+
+.lesson-catalog-card-shell {
+  position: relative;
+  display: flex;
+}
+
+.lesson-catalog-card-shell .lesson-catalog-card {
+  width: 100%;
+}
+
+.lesson-catalog-card-shell.has-speak .lesson-cat-top {
+  padding-inline-end: 40px;
+}
+
+.lesson-cat-speak-btn {
+  top: 10px;
+  left: 10px;
+}
+
+.lesson-step-item-audio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .lesson-catalog-card {
