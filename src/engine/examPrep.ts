@@ -1,9 +1,22 @@
 import { getTopicsBySubject } from '../data/curriculum';
 import { ENGLISH_VOCAB_LIST, generateCustomVocabQuestion } from '../data/englishBank';
 import { generateQuestionForTopic } from './diagnostic';
-import type { ChildId, ChildProfile, CustomVocabWord, ExamPlan, ExamStudyDay, GradeLevel, Question, Subject } from '../types';
+import type {
+  ChildId,
+  ChildProfile,
+  CustomVocabWord,
+  ExamPlan,
+  ExamStudyDay,
+  GradeLevel,
+  Question,
+  QuestionDifficulty,
+  Subject,
+} from '../types';
 import { daysUntil } from '../utils/hebrew';
 import { formatHebrewCalendarDate, getExamDateBlockReason } from '../utils/hebrewCalendar';
+
+/** Official passing score threshold (%) for graded mock exams */
+export const MOCK_EXAM_PASS_SCORE = 75;
 
 /**
  * Rich Hebrew & English concept synonyms per curriculum topic so free-text exam
@@ -406,10 +419,202 @@ export function buildCustomVocabDrillQuestions(
   return questions;
 }
 
+function getTopicMasteryScoreForExam(
+  topicId: string,
+  subject: Subject,
+  child: ChildProfile | null
+): number {
+  if (!child) return 60;
+  const m = child.mastery?.[topicId];
+  if (m && m.attempts > 0) return Math.max(0, Math.min(100, m.score));
+  const tb = child.diagnostics?.[subject]?.topicBreakdown?.[topicId];
+  if (tb && tb.total > 0) return Math.round((tb.correct / tb.total) * 100);
+  return 60;
+}
+
+/**
+ * Map exam.difficultyMode (and adaptive child signals) to a concrete QuestionDifficulty
+ * passed directly into question generators — eliminating placebo difficulty modes (R2-20).
+ */
+export function resolveMockExamDifficulty(
+  difficultyMode: ExamPlan['difficultyMode'] | string | undefined,
+  child: ChildProfile | null,
+  subject: Subject,
+  topicId: string,
+  baseGrade: GradeLevel
+): QuestionDifficulty {
+  const mode = (difficultyMode || 'adaptive').toLowerCase();
+  if (mode === 'challenge' || mode === 'harder') return 'challenge';
+  if (mode === 'grade' || mode === 'standard') return 'standard';
+  if (mode === 'easier' || mode === 'review' || mode === 'basic') return 'basic';
+
+  // 'adaptive' mode: adapt per topic using mastery + diagnostic signals
+  if (!child) return 'standard';
+  const m = child.mastery?.[topicId];
+  if (m && m.attempts > 0) {
+    if (m.score < 60) return 'basic';
+    if (m.score >= 88) return 'challenge';
+    return 'standard';
+  }
+  const tb = child.diagnostics?.[subject]?.topicBreakdown?.[topicId];
+  if (tb && tb.total > 0) {
+    const rate = tb.correct / tb.total;
+    if (rate < 0.6) return 'basic';
+    if (rate >= 0.9) return 'challenge';
+    return 'standard';
+  }
+  const diag = child.diagnostics?.[subject];
+  if (diag?.status === 'completed' && typeof diag.currentEstGrade === 'number') {
+    if (diag.currentEstGrade <= baseGrade - 0.5) return 'basic';
+    if (diag.currentEstGrade >= baseGrade + 0.6) return 'challenge';
+  }
+  return 'standard';
+}
+
+/**
+ * Allocate concrete question quotas across exam topics so weaker topics genuinely receive
+ * MORE questions (via largest-remainder proportional weighting) while guaranteeing every
+ * exam topic gets coverage whenever totalSlots >= topicIds.length.
+ */
+function allocateWeightedTopicCounts(
+  rawTopicIds: string[],
+  totalSlots: number,
+  subject: Subject,
+  child: ChildProfile | null
+): Map<string, number> {
+  const uniqueTopics = Array.from(new Set(rawTopicIds));
+  const counts = new Map<string, number>();
+  if (uniqueTopics.length === 0 || totalSlots <= 0) return counts;
+
+  const entries = uniqueTopics.map((tid, idx) => {
+    const score = getTopicMasteryScoreForExam(tid, subject, child);
+    // Monotonically higher weight for weaker topics: score 20 -> ~2.78, score 60 -> ~1.70, score 95 -> ~1.04
+    const weight = 1 + Math.pow(Math.max(0, 100 - score) / 100, 1.35) * 2.4;
+    return { tid, score, weight, idx };
+  });
+
+  if (totalSlots <= entries.length) {
+    const weakestFirst = [...entries].sort((a, b) => a.score - b.score || a.idx - b.idx);
+    for (let i = 0; i < totalSlots; i++) {
+      counts.set(weakestFirst[i].tid, 1);
+    }
+    return counts;
+  }
+
+  // Step 1: Guarantee at least 1 question per exam topic for full syllabus coverage
+  for (const e of entries) {
+    counts.set(e.tid, 1);
+  }
+
+  // Step 2: Distribute remaining slots proportionally by weakness weight (Hamilton method)
+  const remaining = totalSlots - entries.length;
+  const totalWeight = entries.reduce((sum, e) => sum + e.weight, 0);
+  let distributed = 0;
+  const remainders = entries.map((e) => {
+    const exact = totalWeight > 0 ? (remaining * e.weight) / totalWeight : remaining / entries.length;
+    const whole = Math.floor(exact);
+    counts.set(e.tid, (counts.get(e.tid) || 0) + whole);
+    distributed += whole;
+    return { ...e, frac: exact - whole };
+  });
+
+  let leftover = remaining - distributed;
+  remainders.sort((a, b) => b.frac - a.frac || a.score - b.score || a.idx - b.idx);
+  for (let i = 0; i < remainders.length && leftover > 0; i++) {
+    const tid = remainders[i].tid;
+    counts.set(tid, (counts.get(tid) || 0) + 1);
+    leftover--;
+  }
+
+  return counts;
+}
+
+function getReadingPassageKey(q: Question): string | null {
+  if (!q.passage) return null;
+  const title = (q.passage.title || '').trim();
+  const body = Array.isArray(q.passage.paragraphs) ? q.passage.paragraphs.join('\n').trim() : '';
+  if (!title && !body) return null;
+  return `${title}|${body}`;
+}
+
+function fisherYatesCopy<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * Shuffle mock exam questions (mixing AI, custom-vocab, and generated topic questions)
+ * while keeping questions that share the same reading passage strictly contiguous!
+ */
+export function shuffleExamQuestionsPreservingPassages(questions: Question[]): Question[] {
+  if (questions.length <= 1) return [...questions];
+
+  interface QuestionBlock {
+    id: number;
+    items: Question[];
+    hasAi: boolean;
+  }
+
+  const blocks: QuestionBlock[] = [];
+  const passageBlockIdx = new Map<string, number>();
+
+  for (const q of questions) {
+    const pKey = getReadingPassageKey(q);
+    if (pKey) {
+      const existingIdx = passageBlockIdx.get(pKey);
+      if (existingIdx !== undefined) {
+        blocks[existingIdx].items.push(q);
+        if (q.isAiGenerated) blocks[existingIdx].hasAi = true;
+      } else {
+        passageBlockIdx.set(pKey, blocks.length);
+        blocks.push({ id: blocks.length, items: [q], hasAi: Boolean(q.isAiGenerated) });
+      }
+    } else {
+      blocks.push({ id: blocks.length, items: [q], hasAi: Boolean(q.isAiGenerated) });
+    }
+  }
+
+  if (blocks.length <= 1) {
+    return blocks.flatMap((b) => b.items);
+  }
+
+  const aiBlockCount = blocks.filter((b) => b.hasAi).length;
+  const hasMixedAi = aiBlockCount > 0 && aiBlockCount < blocks.length;
+
+  const isDegenerate = (candidate: QuestionBlock[]): boolean => {
+    const sameAsInput = candidate.every((b, idx) => b.id === idx);
+    if (sameAsInput) return true;
+    // Prevent all AI questions from staying clumped at the very beginning [0..aiBlockCount-1]
+    if (hasMixedAi && candidate.slice(0, aiBlockCount).every((b) => b.hasAi)) {
+      return true;
+    }
+    return false;
+  };
+
+  let shuffled = fisherYatesCopy(blocks);
+  for (let attempt = 0; attempt < 5 && isDegenerate(shuffled); attempt++) {
+    shuffled = fisherYatesCopy(blocks);
+  }
+
+  // Deterministic tie-breaker if random retries still kept AI clumped at the start
+  if (hasMixedAi && shuffled.slice(0, aiBlockCount).every((b) => b.hasAi)) {
+    const targetIdx = Math.min(shuffled.length - 1, Math.max(aiBlockCount, Math.floor(shuffled.length / 2)));
+    [shuffled[0], shuffled[targetIdx]] = [shuffled[targetIdx], shuffled[0]];
+  } else if (shuffled.every((b, idx) => b.id === idx) && shuffled.length >= 2) {
+    [shuffled[0], shuffled[shuffled.length - 1]] = [shuffled[shuffled.length - 1], shuffled[0]];
+  }
+
+  return shuffled.flatMap((b) => b.items);
+}
+
 /**
  * Generates an adaptive, level-matched graded Exam strictly across the chosen topics,
- * teacher word list, & AI questions — prioritizing weaker topics in the child's mastery
- * while guaranteeing variety and zero unrelated material!
+ * teacher word list, & AI questions — allocating MORE questions to weaker topics,
+ * passing real difficulty tiers, and shuffling naturally (preserving reading passages)!
  */
 export function buildMockExamQuestions(
   exam: ExamPlan,
@@ -448,45 +653,88 @@ export function buildMockExamQuestions(
   };
 
   if (exam.customAiQuestions && exam.customAiQuestions.length > 0) {
-    for (const q of exam.customAiQuestions.slice(0, Math.min(5, exam.customAiQuestions.length))) {
+    const maxAi = Math.min(5, exam.customAiQuestions.length, count);
+    for (const q of exam.customAiQuestions.slice(0, maxAi)) {
       pushUnique(q);
     }
   }
 
   const customWords = exam.customVocabWords || [];
-  const rawTopics = exam.topicIds || [];
+  const rawTopics = Array.from(new Set(exam.topicIds || []));
+  const remainingSlots = Math.max(0, count - questions.length);
 
-  // Sort selected topics so weaker topics (from child mastery) appear slightly earlier & get reinforced!
-  const weightedTopics = child
-    ? [...rawTopics].sort((a, b) => (child.mastery?.[a]?.score ?? 50) - (child.mastery?.[b]?.score ?? 50))
-    : rawTopics;
-
-  if (customWords.length > 0 && weightedTopics.length === 0) {
+  if (customWords.length > 0 && rawTopics.length === 0) {
     let tries = 0;
     while (questions.length < count && tries < count * 5) {
       tries++;
       const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
       if (!pushUnique(q) && tries > count * 2) questions.push(q);
     }
-    return questions;
+    return shuffleExamQuestionsPreservingPassages(questions);
   }
 
-  let i = 0;
-  let topicCursor = 0;
-  let guard = 0;
-  while (questions.length < count && guard < count * 6) {
-    guard++;
-    if (customWords.length > 0 && (i % 2 === 0 || weightedTopics.length === 0)) {
+  // Split remaining slots between teacher custom vocab (if present) and weighted syllabus topics
+  const vocabSlots =
+    customWords.length > 0
+      ? Math.min(remainingSlots, Math.max(1, Math.round(remainingSlots * 0.4)))
+      : 0;
+  const topicSlots = Math.max(0, remainingSlots - vocabSlots);
+
+  if (vocabSlots > 0) {
+    let addedVocab = 0;
+    let tries = 0;
+    while (addedVocab < vocabSlots && questions.length < count && tries < vocabSlots * 5) {
+      tries++;
       const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
-      if (!pushUnique(q) && guard > count * 3) questions.push(q);
-    } else if (weightedTopics.length > 0) {
-      const tid = weightedTopics[topicCursor++ % weightedTopics.length];
-      const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen);
-      if (!pushUnique(q) && guard > count * 3) questions.push(q);
+      if (pushUnique(q)) {
+        addedVocab++;
+      } else if (tries > vocabSlots * 2) {
+        questions.push(q);
+        addedVocab++;
+      }
+    }
+  }
+
+  // Generate weighted quotas per topic with real difficulty tier propagation
+  const topicQuotas = allocateWeightedTopicCounts(rawTopics, topicSlots, exam.subject, child);
+  for (const [tid, quota] of topicQuotas.entries()) {
+    const diff = resolveMockExamDifficulty(exam.difficultyMode, child, exam.subject, tid, baseGrade);
+    let addedForTopic = 0;
+    let tries = 0;
+    while (addedForTopic < quota && questions.length < count && tries < quota * 6) {
+      tries++;
+      const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen, diff);
+      if (pushUnique(q)) {
+        addedForTopic++;
+      } else if (tries > quota * 3) {
+        questions.push(q);
+        addedForTopic++;
+      }
+    }
+  }
+
+  // Safety top-up if uniqueness dedup left any unfilled slots
+  const weakestOrdered = [...rawTopics].sort(
+    (a, b) =>
+      getTopicMasteryScoreForExam(a, exam.subject, child) -
+      getTopicMasteryScoreForExam(b, exam.subject, child)
+  );
+  let fillCursor = 0;
+  let guard = 0;
+  while (questions.length < count && guard < count * 4) {
+    guard++;
+    if (weakestOrdered.length > 0) {
+      const tid = weakestOrdered[fillCursor++ % weakestOrdered.length];
+      const diff = resolveMockExamDifficulty(exam.difficultyMode, child, exam.subject, tid, baseGrade);
+      const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen, diff);
+      if (!pushUnique(q) && guard > count * 2) questions.push(q);
+    } else if (customWords.length > 0) {
+      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
+      if (!pushUnique(q) && guard > count * 2) questions.push(q);
     } else {
       break;
     }
-    i++;
   }
-  return questions;
+
+  return shuffleExamQuestionsPreservingPassages(questions);
 }

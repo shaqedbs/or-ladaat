@@ -20,6 +20,7 @@ import {
   buildMockExamQuestions,
   createExamPlan,
   matchTopicsFromSyllabus,
+  MOCK_EXAM_PASS_SCORE,
   parseTeacherVocabList,
 } from '../engine/examPrep';
 import { analyzeExamSyllabusWithAI } from '../engine/gemini';
@@ -31,6 +32,12 @@ import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
 import { SummaryModal } from './SummaryModal';
+
+function difficultyModeLabel(mode?: ExamPlan['difficultyMode']): string {
+  if (mode === 'challenge') return 'רמת אתגר והעשרה';
+  if (mode === 'grade') return 'רמת הכיתה בדיוק';
+  return 'מותאם לרמה שלי';
+}
 
 interface ExamPrepViewProps {
   child: ChildProfile;
@@ -353,6 +360,11 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                     </select>
                   </label>
                 </div>
+
+                <div className="info-banner" style={{ marginTop: 2 }}>
+                  🔒 <strong>תנאי מבחן הדמה:</strong> רמה נבחרת — <strong>{difficultyModeLabel(difficultyMode)}</strong> · סף הצלחה:{' '}
+                  <strong>{MOCK_EXAM_PASS_SCORE}+</strong> · ללא רמזים ובדיקה רק בסיום (עם תחקור מלא ופתרונות מיד לאחר ההגשה).
+                </div>
               </div>
 
               <HebrewDateInput
@@ -498,6 +510,18 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                   </div>
                   <h2>{activeExam.title}</h2>
                   {activeExam.syllabusText && <p className="exam-syllabus-quote">חומר המבחן: {activeExam.syllabusText}</p>}
+                  <div className="chip-row" style={{ marginTop: 10 }}>
+                    <span className="hero-badge">🎯 רמת קושי: {difficultyModeLabel(activeExam.difficultyMode)}</span>
+                    <span className="hero-badge">✅ סף הצלחה: {MOCK_EXAM_PASS_SCORE}+</span>
+                    <span className="hero-badge">📝 {activeExam.questionCount || 12} שאלות מעורבבות</span>
+                  </div>
+                  <p className="exam-syllabus-quote" style={{ marginTop: 8 }}>
+                    {g(
+                      child,
+                      `🔒 מבחן הדמה מתקיים בתנאי אמת: ללא רמזים ובדיקה רק בסיום — ומיד לאחר ההגשה תקבל ציון (סף הצלחה ${MOCK_EXAM_PASS_SCORE}+) ותחקור מלא של כל טעות.`,
+                      `🔒 מבחן הדמה מתקיים בתנאי אמת: ללא רמזים ובדיקה רק בסיום — ומיד לאחר ההגשה תקבלי ציון (סף הצלחה ${MOCK_EXAM_PASS_SCORE}+) ותחקור מלא של כל טעות.`
+                    )}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -742,11 +766,21 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                     const wrongDetails = (res.detailedAnswers || []).filter((it) => it.outcome !== 'correct');
                     const hasSolutions = wrongDetails.length > 0 || res.missedQuestions.length > 0;
                     const isOpen = expandedReviewId === res.id;
+                    const passed = res.scorePercent >= MOCK_EXAM_PASS_SCORE;
                     return (
                       <div key={res.id} className="mock-result-block">
                         <div className="mock-result-row">
                           <div>
-                            <strong>ציון: {res.scorePercent} / 100</strong> ({res.correctCount} מתוך {res.totalQuestions})
+                            <strong>ציון: {res.scorePercent} / 100</strong> ({res.correctCount} מתוך {res.totalQuestions}){' '}
+                            <span className={passed ? 'done-chip' : 'muted-note'} style={{ marginInlineStart: 6 }}>
+                              {passed
+                                ? g(
+                                    child,
+                                    `✅ עבר את סף ההצלחה (${MOCK_EXAM_PASS_SCORE}+)`,
+                                    `✅ עברה את סף ההצלחה (${MOCK_EXAM_PASS_SCORE}+)`
+                                  )
+                                : `📌 מתחת לסף ההצלחה (${MOCK_EXAM_PASS_SCORE})`}
+                            </span>
                             <div className="muted-note">
                               {new Date(res.takenAt).toLocaleDateString('he-IL', {
                                 day: 'numeric',
