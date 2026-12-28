@@ -699,6 +699,16 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pinNoticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pinNoticeTimerRef.current !== null) {
+        window.clearTimeout(pinNoticeTimerRef.current);
+        pinNoticeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [tool, setTool] = useState<DrawTool>('pen');
   const [color, setColor] = useState(PEN_COLORS[0].hex);
@@ -889,7 +899,11 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
 
     if (!snippet) {
       setPinNotice('כתבו קודם מספר או תרגיל במחברת ואז לחצו להצמיד!');
-      window.setTimeout(() => setPinNotice(''), 2500);
+      if (pinNoticeTimerRef.current !== null) window.clearTimeout(pinNoticeTimerRef.current);
+      pinNoticeTimerRef.current = window.setTimeout(() => {
+        pinNoticeTimerRef.current = null;
+        setPinNotice('');
+      }, 2500);
       return;
     }
 
@@ -910,7 +924,11 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ onClose, questionHint })
     setSelectedOverlayId(item.id);
     setMobileTab('canvas');
     setPinNotice('הוצמד ללוח! אפשר לגרור לכל מקום 🎯');
-    window.setTimeout(() => setPinNotice(''), 2200);
+    if (pinNoticeTimerRef.current !== null) window.clearTimeout(pinNoticeTimerRef.current);
+    pinNoticeTimerRef.current = window.setTimeout(() => {
+      pinNoticeTimerRef.current = null;
+      setPinNotice('');
+    }, 2200);
   };
 
   const handleUndo = () => {

@@ -105,8 +105,17 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   const sceneRef = useRef<HTMLDivElement | null>(null);
   const dragMovedRef = useRef(false);
   const dragPreviewRef = useRef<{ kind: 'item' | 'smiley'; id: string; x: number; y: number } | null>(null);
+  const bounceTimerRef = useRef<number | null>(null);
 
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    return () => {
+      if (bounceTimerRef.current !== null) {
+        window.clearTimeout(bounceTimerRef.current);
+        bounceTimerRef.current = null;
+      }
+      stopSpeaking();
+    };
+  }, []);
 
   useEffect(() => {
     if (!soundEnabled) {
@@ -298,7 +307,11 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
     if (isKinder && soundEnabled) {
       speakHebrew(text, false);
     }
-    window.setTimeout(() => {
+    if (bounceTimerRef.current !== null) {
+      window.clearTimeout(bounceTimerRef.current);
+    }
+    bounceTimerRef.current = window.setTimeout(() => {
+      bounceTimerRef.current = null;
       setBouncingId((curr) => (curr === id ? null : curr));
     }, 600);
   };

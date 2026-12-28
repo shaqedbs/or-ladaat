@@ -258,6 +258,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const petEmoji = petStage ? petStage.current.emoji : '🦁';
   const savedLessonTopic = child.savedLesson ? getTopicById(child.savedLesson.topicId) : null;
 
+  const riddleResetTimerRef = useRef<number | null>(null);
+  const focusScrollTimerRef = useRef<number | null>(null);
+
   const handleRiddleAnswer = (idx: number) => {
     if (riddleChoice !== null || riddleAlreadyDone) return;
     setRiddleChoice(idx);
@@ -270,13 +273,27 @@ export const ChildHub: React.FC<ChildHubProps> = ({
       if (isKindergarten && soundEnabled) {
         speakHebrew(g(child, 'כמעט! בוא ננסה תשובה אחרת!', 'כמעט! בואי ננסה תשובה אחרת!'));
       }
-      window.setTimeout(() => setRiddleChoice(null), 900);
+      if (riddleResetTimerRef.current !== null) {
+        window.clearTimeout(riddleResetTimerRef.current);
+      }
+      riddleResetTimerRef.current = window.setTimeout(() => {
+        riddleResetTimerRef.current = null;
+        setRiddleChoice(null);
+      }, 900);
     }
   };
 
-  // Stop any active TTS narration when leaving ChildHub
+  // Stop any active TTS narration and clear pending timeouts when leaving ChildHub
   useEffect(() => {
     return () => {
+      if (riddleResetTimerRef.current !== null) {
+        window.clearTimeout(riddleResetTimerRef.current);
+        riddleResetTimerRef.current = null;
+      }
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current);
+        focusScrollTimerRef.current = null;
+      }
       stopSpeaking();
     };
   }, []);
@@ -1531,7 +1548,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       }}
                       onFocus={(e) => {
                         const target = e.currentTarget;
-                        window.setTimeout(() => {
+                        if (focusScrollTimerRef.current !== null) {
+                          window.clearTimeout(focusScrollTimerRef.current);
+                        }
+                        focusScrollTimerRef.current = window.setTimeout(() => {
+                          focusScrollTimerRef.current = null;
                           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         }, 220);
                       }}

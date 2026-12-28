@@ -1,14 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChildHub } from './components/ChildHub';
-import { ExamPrepView } from './components/ExamPrepView';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
 import { FloatingFeedbackReportControl } from './components/FeedbackReportModal';
-import { ParentZone } from './components/ParentZone';
-import { PracticeArena, type ArenaMode } from './components/PracticeArena';
+import type { ArenaMode } from './components/PracticeArena';
 import { ProfilePicker } from './components/ProfilePicker';
-import { QuickGames } from './components/QuickGames';
 import { FloatingStopSpeechBar } from './components/StopSpeechControl';
-import { WorldAndShop } from './components/WorldAndShop';
 import { getTopicById } from './data/curriculum';
 import {
   buildDailyChallengeQuestions,
@@ -16,7 +12,8 @@ import {
   generateQuestionForTopic,
   recordDiagnosticAnswer,
 } from './engine/diagnostic';
-import { buildCustomVocabDrillQuestions, MOCK_EXAM_PASS_SCORE } from './engine/examPrep';
+import { buildCustomVocabDrillQuestions } from './engine/examPrep';
+import { calculateSessionRewards, getAdaptiveDifficultyForTopic } from './engine/sessionRewards';
 import type {
   AppState,
   ChildId,
@@ -40,7 +37,6 @@ import {
   registerBackHandler,
   requestAppExit,
 } from './utils/backNavigation';
-import { UpdateModal } from './components/UpdateModal';
 import { checkForAppUpdate, type UpdateCheckResult } from './utils/appUpdater';
 import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
 import {
@@ -51,9 +47,50 @@ import {
   speakHebrew,
   stopSpeaking,
 } from './utils/sound';
-import { loadLocalState, mergeAppStates, saveLocalState, syncWithCloud } from './utils/storage';
+import {
+  getLastStorageWarning,
+  loadLocalState,
+  mergeAppStates,
+  saveLocalState,
+  subscribeStorageWarning,
+  syncWithCloud,
+  type StorageWarning,
+} from './utils/storage';
 
-const APP_VERSION = '3.2.2';
+const ParentZone = lazy(() =>
+  import('./components/ParentZone').then((m) => ({ default: m.ParentZone }))
+);
+const WorldAndShop = lazy(() =>
+  import('./components/WorldAndShop').then((m) => ({ default: m.WorldAndShop }))
+);
+const ExamPrepView = lazy(() =>
+  import('./components/ExamPrepView').then((m) => ({ default: m.ExamPrepView }))
+);
+const QuickGames = lazy(() =>
+  import('./components/QuickGames').then((m) => ({ default: m.QuickGames }))
+);
+const PracticeArena = lazy(() =>
+  import('./components/PracticeArena').then((m) => ({ default: m.PracticeArena }))
+);
+const UpdateModal = lazy(() =>
+  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
+
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.2.2';
+
+const ScreenLoadingFallback: React.FC = () => (
+  <div className="subpage-wrap" role="status" aria-live="polite">
+    <main className="subpage-main narrow" style={{ paddingTop: 48 }}>
+      <div className="card-panel" style={{ textAlign: 'center', padding: '32px 20px' }}>
+        <div style={{ fontSize: '2rem', marginBottom: 8 }}>✨</div>
+        <h2 style={{ margin: '0 0 6px' }}>טוען מסך...</h2>
+        <p className="muted-note" style={{ margin: 0 }}>
+          רגע קטן ואנחנו ממשיכים בלמידה!
+        </p>
+      </div>
+    </main>
+  </div>
+);
 
 type Screen =
   | { name: 'welcome' }
@@ -82,93 +119,6 @@ function updateStreak(child: ChildProfile): { streakDays: number; lastActiveDate
     return { streakDays: child.streakDays + 1, lastActiveDateIso: today };
   }
   return { streakDays: 1, lastActiveDateIso: today };
-}
-
-function getAdaptiveDifficultyForTopic(mastery?: TopicMastery): QuestionDifficulty {
-  if (!mastery || mastery.needsReinforcement || mastery.attempts < 3 || mastery.score < 60) {
-    return 'basic';
-  }
-  if (mastery.difficultyTier) {
-    return mastery.difficultyTier;
-  }
-  if (mastery.stars >= 2 && mastery.score >= 82 && mastery.attempts >= 5) {
-    return 'challenge';
-  }
-  return 'standard';
-}
-
-function calculateSessionRewards(params: {
-  modeType: ArenaMode['type'];
-  correct: number;
-  total: number;
-  dontKnow: number;
-}) {
-  const safeTotal = Math.max(1, params.total);
-  const pct = Math.round((params.correct / safeTotal) * 100);
-  const attemptedCount = Math.max(0, params.total - params.dontKnow);
-  const passedMockExam = params.modeType === 'mock-exam' && pct >= MOCK_EXAM_PASS_SCORE;
-
-  if (params.modeType === 'diagnostic') {
-    const diagParticipated =
-      attemptedCount > 0 && (params.correct >= 1 || attemptedCount >= Math.ceil(safeTotal * 0.4));
-    if (!diagParticipated) {
-      return {
-        meetsEffortThreshold: false,
-        coinsEarned: 0,
-        xpEarned: 0,
-        petXpGain: 0,
-        dailyGoalCredit: 0,
-        markDailyChallengeDone: false,
-        passedMockExam: false,
-      };
-    }
-    return {
-      meetsEffortThreshold: true,
-      coinsEarned: Math.max(10, params.correct * 5 + 10),
-      xpEarned: Math.max(15, params.correct * 10 + params.total * 3),
-      petXpGain: Math.max(8, params.correct * 3 + 5),
-      dailyGoalCredit: attemptedCount,
-      markDailyChallengeDone: false,
-      passedMockExam: false,
-    };
-  }
-
-  const meetsEffortThreshold =
-    attemptedCount > 0 &&
-    (safeTotal <= 7
-      ? params.correct >= 2 || (params.correct >= 1 && pct >= 30)
-      : params.correct >= 2 && pct >= 30);
-
-  if (!meetsEffortThreshold) {
-    return {
-      meetsEffortThreshold: false,
-      coinsEarned: 0,
-      xpEarned: params.correct > 0 ? params.correct * 3 : 0,
-      petXpGain: 0,
-      dailyGoalCredit: 0,
-      markDailyChallengeDone: false,
-      passedMockExam: false,
-    };
-  }
-
-  const baseCoins =
-    params.modeType === 'mock-exam' && !passedMockExam
-      ? Math.max(5, params.correct * 3)
-      : Math.max(10, params.correct * 5 + 10);
-  const coinsEarned = params.modeType === 'daily-challenge' ? baseCoins * 2 : baseCoins;
-  const xpEarned = Math.max(15, params.correct * 10 + params.total * 3);
-  const petXpGain = Math.max(8, params.correct * 3 + 5);
-  const dailyGoalCredit = Math.max(params.correct, attemptedCount);
-
-  return {
-    meetsEffortThreshold: true,
-    coinsEarned,
-    xpEarned,
-    petXpGain,
-    dailyGoalCredit,
-    markDailyChallengeDone: params.modeType === 'daily-challenge',
-    passedMockExam,
-  };
 }
 
 function shuffleArrayDifferent<T>(items: T[]): T[] {
@@ -360,6 +310,14 @@ export const App: React.FC = () => {
   );
   const [syncMessage, setSyncMessage] = useState('');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [storageWarning, setStorageWarning] = useState<StorageWarning | null>(() => getLastStorageWarning());
+
+  useEffect(() => {
+    const unsubscribe = subscribeStorageWarning((warning) => {
+      setStorageWarning(warning);
+    });
+    return unsubscribe;
+  }, []);
 
   const runUpdateCheck = useCallback(async () => {
     setCheckingUpdate(true);
@@ -385,6 +343,8 @@ export const App: React.FC = () => {
   const activeChildIdRef = useRef(activeChildId);
   const hubSubjectChosenRef = useRef(hubSubjectChosen);
   const syncTimerRef = useRef<number | null>(null);
+  const resyncTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const syncInFlightRef = useRef(false);
   const pendingResyncRef = useRef(false);
   const tehilaGreetedSessionRef = useRef(false);
@@ -403,6 +363,22 @@ export const App: React.FC = () => {
   useEffect(() => {
     hubSubjectChosenRef.current = hubSubjectChosen;
   }, [hubSubjectChosen]);
+
+  // Clear all scheduled cloud sync timers on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (resyncTimerRef.current !== null) {
+        window.clearTimeout(resyncTimerRef.current);
+        resyncTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Always start newly opened screens cleanly at top so nothing sits scrolled under the sticky utility bar
   useEffect(() => {
@@ -512,6 +488,7 @@ export const App: React.FC = () => {
     setSyncMessage('מסנכרן לענן...');
     try {
       const res = await syncWithCloud(current);
+      if (!mountedRef.current) return;
       if (res.ok && res.mergedState) {
         const syncedState = res.mergedState;
         setState((latest) => mergeAppStates(latest, syncedState));
@@ -528,10 +505,16 @@ export const App: React.FC = () => {
       }
     } finally {
       syncInFlightRef.current = false;
-      if (pendingResyncRef.current) {
+      if (pendingResyncRef.current && mountedRef.current) {
         pendingResyncRef.current = false;
-        window.setTimeout(() => {
-          void runCloudSyncRef.current();
+        if (resyncTimerRef.current !== null) {
+          window.clearTimeout(resyncTimerRef.current);
+        }
+        resyncTimerRef.current = window.setTimeout(() => {
+          resyncTimerRef.current = null;
+          if (mountedRef.current) {
+            void runCloudSyncRef.current();
+          }
         }, 400);
       }
     }
@@ -567,9 +550,12 @@ export const App: React.FC = () => {
       pendingResyncRef.current = true;
       return;
     }
-    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     syncTimerRef.current = window.setTimeout(() => {
-      runCloudSync();
+      syncTimerRef.current = null;
+      if (mountedRef.current) {
+        void runCloudSync();
+      }
     }, 2200);
   }, [runCloudSync]);
 
@@ -753,9 +739,16 @@ export const App: React.FC = () => {
       total: summary.total,
       dontKnow: summary.dontKnow,
     });
-    const { coinsEarned, xpEarned, petXpGain, dailyGoalCredit, meetsEffortThreshold, markDailyChallengeDone } = rewards;
+    const {
+      coinsEarned,
+      xpEarned,
+      petXpGain,
+      dailyGoalCredit,
+      meetsEffortThreshold,
+      markDailyChallengeDone,
+      passedMockExam,
+    } = rewards;
     const mockScorePct = Math.round((summary.correct / Math.max(1, summary.total)) * 100);
-    const passedMockExam = summary.modeType === 'mock-exam' && mockScorePct >= MOCK_EXAM_PASS_SCORE;
     const today = todayIso();
     const now = Date.now();
 
@@ -1549,21 +1542,53 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
+      {storageWarning && (
+        <div
+          className="inline-warn"
+          role="alert"
+          style={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 90,
+            margin: 0,
+            borderRadius: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '10px 16px',
+          }}
+        >
+          <span>⚠️ {storageWarning.messageHe}</span>
+          <button
+            type="button"
+            className="btn btn-soft btn-xs"
+            onClick={() => setStorageWarning(null)}
+            aria-label="סגור התראת אחסון"
+          >
+            ✕ סגור
+          </button>
+        </div>
+      )}
       <FloatingFeedbackReportControl
         context={reportContext}
         appVersion={APP_VERSION}
         onSubmitReport={handleSubmitFeedbackReport}
       />
-      <div className="app-screen-body">{renderScreen()}</div>
+      <div className="app-screen-body">
+        <Suspense fallback={<ScreenLoadingFallback />}>{renderScreen()}</Suspense>
+      </div>
       <FloatingStopSpeechBar />
       {showUpdateModal && (
-        <UpdateModal
-          currentVersion={APP_VERSION}
-          updateInfo={updateInfo}
-          checking={checkingUpdate}
-          onCheckNow={runUpdateCheck}
-          onClose={() => setShowUpdateModal(false)}
-        />
+        <Suspense fallback={null}>
+          <UpdateModal
+            currentVersion={APP_VERSION}
+            updateInfo={updateInfo}
+            checking={checkingUpdate}
+            onCheckNow={runUpdateCheck}
+            onClose={() => setShowUpdateModal(false)}
+          />
+        </Suspense>
       )}
       {showExitConfirm && (
         <ExitConfirmModal

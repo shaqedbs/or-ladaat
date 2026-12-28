@@ -191,8 +191,17 @@ const HebrewKinderGames: React.FC<{
   const [pickedWord, setPickedWord] = useState<string | null>(null);
   const [matchedWords, setMatchedWords] = useState<string[]>([]);
   const [wrongFlash, setWrongFlash] = useState<string | null>(null);
+  const wrongFlashTimerRef = useRef<number | null>(null);
 
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => {
+    return () => {
+      if (wrongFlashTimerRef.current !== null) {
+        window.clearTimeout(wrongFlashTimerRef.current);
+        wrongFlashTimerRef.current = null;
+      }
+      stopSpeaking();
+    };
+  }, []);
 
   const handleTraceSuccess = (text: string, spoken: string) => {
     playSound('celebrate', soundEnabled);
@@ -218,7 +227,13 @@ const HebrewKinderGames: React.FC<{
     } else {
       playSound('gentle-try', soundEnabled);
       setWrongFlash(plain);
-      setTimeout(() => setWrongFlash(null), 480);
+      if (wrongFlashTimerRef.current !== null) {
+        window.clearTimeout(wrongFlashTimerRef.current);
+      }
+      wrongFlashTimerRef.current = window.setTimeout(() => {
+        wrongFlashTimerRef.current = null;
+        setWrongFlash(null);
+      }, 480);
     }
   };
 
@@ -744,9 +759,15 @@ const EnglishMiniGames: React.FC<{
     setMicStatus('');
   };
 
-  // Clean up mic, AI request, audio & blob URLs on unmount!
+  const wrongFlashTimerRef = useRef<number | null>(null);
+
+  // Clean up mic, AI request, timers, audio & blob URLs on unmount!
   useEffect(() => {
     return () => {
+      if (wrongFlashTimerRef.current !== null) {
+        window.clearTimeout(wrongFlashTimerRef.current);
+        wrongFlashTimerRef.current = null;
+      }
       speakSessionRef.current += 1;
       stopRef.current?.(true);
       stopRef.current = null;
@@ -855,7 +876,13 @@ const EnglishMiniGames: React.FC<{
     } else {
       playSound('gentle-try', soundEnabled);
       setWrongFlash(enOfHe);
-      setTimeout(() => setWrongFlash(null), 500);
+      if (wrongFlashTimerRef.current !== null) {
+        window.clearTimeout(wrongFlashTimerRef.current);
+      }
+      wrongFlashTimerRef.current = window.setTimeout(() => {
+        wrongFlashTimerRef.current = null;
+        setWrongFlash(null);
+      }, 500);
     }
   };
 

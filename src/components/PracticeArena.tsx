@@ -25,6 +25,7 @@ import {
 } from '../engine/diagnostic';
 import { MOCK_EXAM_PASS_SCORE } from '../engine/examPrep';
 import { getExtraAiExplanation } from '../engine/gemini';
+import { calculateSessionRewards, getAdaptiveDifficultyForTopic } from '../engine/sessionRewards';
 import { getAlternativeExplanations, sanitizeHintNoSpoiler } from '../engine/teacherExplainer';
 import type {
   ChildProfile,
@@ -34,7 +35,6 @@ import type {
   QuestionDifficulty,
   QuestionReportSnapshot,
   Subject,
-  TopicMastery,
   TopicSessionResult,
 } from '../types';
 import { getQuestionFingerprint } from '../utils/antiRepeat';
@@ -72,20 +72,6 @@ import { SummaryModal } from './SummaryModal';
 const NUMERIC_UNIT_PREFIX_RE = /^(?:₪\s*)+/;
 const NUMERIC_UNIT_SUFFIX_RE =
   /(?:\s*(?:°\s*[cf]|°|%|₪|סמ["״]ר|סמ["״]ק|ס["״]מ|ק["״]מ|מ["״]ר|מ["״]ל|ק["״]ג|ש["״]ח|מ['׳]|מעלות|מעלה|מטרים|מטר|אחוזים|אחוז|שקלים|שקל|דקות|דקה|שעות|שעה|גרם|ליטר|cm²|cm³|cm|m²|m³|km|kg|ml))+$/i;
-
-/** Choose adaptive practice difficulty tier based on real topic mastery (R2-18) */
-function getAdaptiveDifficultyForTopic(mastery?: TopicMastery): QuestionDifficulty {
-  if (!mastery || mastery.needsReinforcement || mastery.attempts < 3 || mastery.score < 60) {
-    return 'basic';
-  }
-  if (mastery.difficultyTier) {
-    return mastery.difficultyTier;
-  }
-  if (mastery.stars >= 2 && mastery.score >= 82 && mastery.attempts >= 5) {
-    return 'challenge';
-  }
-  return 'standard';
-}
 
 /** Normalize numeric-input strings by trimming common Hebrew/math measurement units without affecting negatives (R2-29) */
 function normalizeNumericInputText(val: string): string {
@@ -151,91 +137,6 @@ function isAnswerCorrect(
     if (!Number.isNaN(numU) && !Number.isNaN(numC) && Math.abs(numU - numC) < 1e-6) return true;
   }
   return false;
-}
-
-interface SessionRewardsResult {
-  meetsEffortThreshold: boolean;
-  coinsEarned: number;
-  xpEarned: number;
-  petXpGain: number;
-  dailyGoalCredit: number;
-  markDailyChallengeDone: boolean;
-  passedMockExam: boolean;
-}
-
-/** Honest session reward calculator blocking coins/XP/daily-goal credit on 0% or all "I don't know" (R2-08, R2-20) */
-function calculateSessionRewards(params: {
-  modeType: ArenaMode['type'];
-  correct: number;
-  total: number;
-  dontKnow: number;
-}): SessionRewardsResult {
-  const safeTotal = Math.max(1, params.total);
-  const pct = Math.round((params.correct / safeTotal) * 100);
-  const attemptedCount = Math.max(0, params.total - params.dontKnow);
-  const passedMockExam = params.modeType === 'mock-exam' && pct >= MOCK_EXAM_PASS_SCORE;
-
-  if (params.modeType === 'diagnostic') {
-    const diagParticipated =
-      attemptedCount > 0 && (params.correct >= 1 || attemptedCount >= Math.ceil(safeTotal * 0.4));
-    if (!diagParticipated) {
-      return {
-        meetsEffortThreshold: false,
-        coinsEarned: 0,
-        xpEarned: 0,
-        petXpGain: 0,
-        dailyGoalCredit: 0,
-        markDailyChallengeDone: false,
-        passedMockExam: false,
-      };
-    }
-    return {
-      meetsEffortThreshold: true,
-      coinsEarned: Math.max(10, params.correct * 5 + 10),
-      xpEarned: Math.max(15, params.correct * 10 + params.total * 3),
-      petXpGain: Math.max(8, params.correct * 3 + 5),
-      dailyGoalCredit: attemptedCount,
-      markDailyChallengeDone: false,
-      passedMockExam: false,
-    };
-  }
-
-  const meetsEffortThreshold =
-    attemptedCount > 0 &&
-    (safeTotal <= 7
-      ? params.correct >= 2 || (params.correct >= 1 && pct >= 30)
-      : params.correct >= 2 && pct >= 30);
-
-  if (!meetsEffortThreshold) {
-    return {
-      meetsEffortThreshold: false,
-      coinsEarned: 0,
-      xpEarned: params.correct > 0 ? params.correct * 3 : 0,
-      petXpGain: 0,
-      dailyGoalCredit: 0,
-      markDailyChallengeDone: false,
-      passedMockExam: false,
-    };
-  }
-
-  const baseCoins =
-    params.modeType === 'mock-exam' && !passedMockExam
-      ? Math.max(5, params.correct * 3)
-      : Math.max(10, params.correct * 5 + 10);
-  const coinsEarned = params.modeType === 'daily-challenge' ? baseCoins * 2 : baseCoins;
-  const xpEarned = Math.max(15, params.correct * 10 + params.total * 3);
-  const petXpGain = Math.max(8, params.correct * 3 + 5);
-  const dailyGoalCredit = Math.max(params.correct, attemptedCount);
-
-  return {
-    meetsEffortThreshold: true,
-    coinsEarned,
-    xpEarned,
-    petXpGain,
-    dailyGoalCredit,
-    markDailyChallengeDone: params.modeType === 'daily-challenge',
-    passedMockExam,
-  };
 }
 
 /** Split mixed Hebrew/English explanation prose into language-tagged speech segments (R3-15) */

@@ -77,7 +77,18 @@ import {
   type TtsDiagnosticStatus,
 } from '../utils/sound';
 import type { UpdateCheckResult } from '../utils/appUpdater';
-import { createInitialAppState, createInitialDiagnostic, decodePairingCode, encodePairingCode, mergeAppStates } from '../utils/storage';
+import {
+  createInitialAppState,
+  createInitialDiagnostic,
+  decodePairingCode,
+  encodePairingCode,
+  exportSafeAppStateJson,
+  hashParentPin,
+  isDefaultParentPin,
+  mergeAppStates,
+  parseSafeImportedJson,
+  verifyParentPin,
+} from '../utils/storage';
 import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -99,6 +110,16 @@ interface ParentZoneProps {
 
 type ParentTab = 'reports' | 'feedback' | 'exams' | 'goals' | 'sync' | 'ai';
 
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 15_000;
+
+interface PendingConfirmAction {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}
+
 export const ParentZone: React.FC<ParentZoneProps> = ({
   state,
   appVersion,
@@ -115,16 +136,47 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [failedPinAttempts, setFailedPinAttempts] = useState(0);
+  const [pinLockoutUntil, setPinLockoutUntil] = useState(0);
+  const [pinLockoutSec, setPinLockoutSec] = useState(0);
   const [tab, setTab] = useState<ParentTab>('reports');
   const [reportChild, setReportChild] = useState<ChildId>('eliav');
   const [voiceEditChild, setVoiceEditChild] = useState<ChildId>('eliav');
   const [expandedMockId, setExpandedMockId] = useState<string | null>(null);
   const [zoomedShot, setZoomedShot] = useState<{ src: string; title: string } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ fileName: string; parsedState: Partial<AppState> } | null>(null);
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [includeSecretsInExport, setIncludeSecretsInExport] = useState(false);
   const [extTtsKeyDraft, setExtTtsKeyDraft] = useState(state.settings.externalTtsApiKey || '');
   const [aiTesting, setAiTesting] = useState(false);
   const [aiTestElapsedSec, setAiTestElapsedSec] = useState(0);
   const [aiTestResult, setAiTestResult] = useState<GeminiTestResult | null>(null);
   const aiTestAbortRef = useRef<AbortController | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+  const pendingTimersRef = useRef<Set<number>>(new Set());
+
+  const isDefaultPin = useMemo(
+    () => isDefaultParentPin(state.settings.parentPin),
+    [state.settings.parentPin]
+  );
+
+  useEffect(() => {
+    if (pinLockoutUntil <= 0) return;
+    const tick = () => {
+      const remMs = pinLockoutUntil - Date.now();
+      if (remMs <= 0) {
+        setPinLockoutUntil(0);
+        setPinLockoutSec(0);
+        setPinError('');
+      } else {
+        setPinLockoutSec(Math.ceil(remMs / 1000));
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [pinLockoutUntil]);
 
   useEffect(() => {
     if (!aiTesting) return;
@@ -136,20 +188,29 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   }, [aiTesting]);
 
   useEffect(() => {
-    if (!zoomedShot) return;
+    if (!zoomedShot && !confirmAction && !pendingImport) return;
+    const dismissTopModal = () => {
+      if (confirmAction) {
+        setConfirmAction(null);
+      } else if (pendingImport) {
+        setPendingImport(null);
+      } else if (zoomedShot) {
+        setZoomedShot(null);
+      }
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomedShot(null);
+      if (e.key === 'Escape') dismissTopModal();
     };
     window.addEventListener('keydown', onKey);
     const unreg = registerBackHandler(() => {
-      setZoomedShot(null);
+      dismissTopModal();
       return true;
     });
     return () => {
       window.removeEventListener('keydown', onKey);
       unreg();
     };
-  }, [zoomedShot]);
+  }, [zoomedShot, confirmAction, pendingImport]);
 
   const activeSchoolYearStart = state.settings.schoolYearStartYear ?? getDefaultSchoolYearStartYear();
   const schoolYearInfo = useMemo(() => getSchoolYearInfo(activeSchoolYearStart), [activeSchoolYearStart]);
@@ -195,12 +256,28 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
   const [heVoices, setHeVoices] = useState<{ name: string; lang: string }[]>([]);
   const [ttsDiag, setTtsDiag] = useState<TtsDiagnosticStatus | null>(null);
 
+  const scheduleManagedTimeout = (fn: () => void, delayMs: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimersRef.current.delete(id);
+      fn();
+    }, delayMs);
+    pendingTimersRef.current.add(id);
+    return id;
+  };
+
   useEffect(() => {
+    const timers = pendingTimersRef.current;
     return () => {
       stopMicTestRef.current?.(true);
       stopMicTestRef.current = null;
       aiTestAbortRef.current?.abort();
       aiTestAbortRef.current = null;
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
       stopSpeaking();
     };
   }, []);
@@ -321,17 +398,62 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     };
   }, [pairingCode]);
 
+  const flashCopiedMsg = (msg: string, durationMs = 2500) => {
+    setCopiedMsg(msg);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopiedMsg('');
+    }, durationMs);
+  };
+
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === state.settings.parentPin) {
+    const now = Date.now();
+    if (pinLockoutUntil > now) {
+      setPinLockoutSec(Math.ceil((pinLockoutUntil - now) / 1000));
+      return;
+    }
+    const cleanInput = pinInput.trim();
+    if (verifyParentPin(cleanInput, state.settings.parentPin)) {
       setUnlocked(true);
       setPinError('');
+      setFailedPinAttempts(0);
+      setPinLockoutUntil(0);
+      setPinLockoutSec(0);
+      // Transparently migrate legacy plaintext PIN to salted SHA-256 hash on successful unlock
+      if (!state.settings.parentPin.trim().startsWith('sha256:')) {
+        const hashed = hashParentPin(cleanInput);
+        onUpdateState((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, parentPin: hashed, updatedAt: Date.now() },
+        }));
+      }
     } else {
-      setPinError('קוד שגוי — נסו שוב (קוד ברירת המחדל הראשוני הוא 1234)');
+      const nextFails = failedPinAttempts + 1;
+      if (nextFails >= PIN_MAX_ATTEMPTS) {
+        const until = now + PIN_LOCKOUT_MS;
+        setFailedPinAttempts(0);
+        setPinLockoutUntil(until);
+        setPinLockoutSec(Math.ceil(PIN_LOCKOUT_MS / 1000));
+        setPinInput('');
+        setPinError('בוצעו 5 ניסיונות שגויים — הגישה ננעלה זמנית למשך 15 שניות.');
+      } else {
+        setFailedPinAttempts(nextFails);
+        const remaining = PIN_MAX_ATTEMPTS - nextFails;
+        setPinError(
+          isDefaultPin
+            ? `קוד שגוי — נסו שוב (קוד ברירת המחדל הראשוני הוא 1234). נותרו ${remaining} ניסיונות.`
+            : `קוד שגוי — נסו שוב. נותרו ${remaining} ניסיונות.`
+        );
+      }
     }
   };
 
   if (!unlocked) {
+    const isLockedOut = pinLockoutSec > 0;
     return (
       <div className="subpage-wrap">
         <header className="subpage-header">
@@ -353,7 +475,11 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
           <form className="card-panel pin-card" onSubmit={handleUnlock}>
             <div className="pin-icon">🔒</div>
             <h2>כניסה לאזור ההורים</h2>
-            <p className="muted-note">הזינו את קוד ה-PIN (קוד ראשוני: 1234 — ניתן לשנות מיד אחרי הכניסה).</p>
+            <p className="muted-note">
+              {isDefaultPin
+                ? 'הזינו את קוד ה-PIN (קוד ראשוני: 1234 — מומלץ לשנות מיד אחרי הכניסה).'
+                : 'הזינו את קוד ה-PIN האישי שהוגדר לאזור ההורים.'}
+            </p>
             <input
               type="password"
               inputMode="numeric"
@@ -362,12 +488,23 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
               className="big-answer-input"
               placeholder="••••"
               value={pinInput}
+              disabled={isLockedOut}
               onChange={(e) => setPinInput(e.target.value)}
               autoFocus
             />
-            {pinError && <div className="inline-warn">{pinError}</div>}
-            <button type="submit" className="btn btn-primary btn-lg">
-              כניסה
+            {isLockedOut ? (
+              <div className="inline-warn" role="alert">
+                ⏳ יותר מדי ניסיונות שגויים — ניתן לנסות שוב בעוד {pinLockoutSec} שניות.
+              </div>
+            ) : (
+              pinError && (
+                <div className="inline-warn" role="alert">
+                  {pinError}
+                </div>
+              )
+            )}
+            <button type="submit" className="btn btn-primary btn-lg" disabled={isLockedOut || !pinInput.trim()}>
+              {isLockedOut ? `נעול (${pinLockoutSec} שנ׳)` : 'כניסה'}
             </button>
           </form>
         </main>
@@ -559,8 +696,8 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
         updatedAt: Date.now(),
       },
     }));
-    setTimeout(() => {
-      onTriggerSync();
+    scheduleManagedTimeout(() => {
+      void onTriggerSync();
     }, 150);
   };
 
@@ -588,42 +725,57 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     }));
     setPairingInput('');
     setPairingNotice('המכשיר חובר בהצלחה לענן המשפחתי! מסנכרן נתונים עכשיו...');
-    setTimeout(() => onTriggerSync(), 200);
+    scheduleManagedTimeout(() => {
+      void onTriggerSync();
+    }, 200);
   };
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const jsonText = exportSafeAppStateJson(state, { includeSecrets: includeSecretsInExport });
+    const blob = new Blob([jsonText], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `or-ladaat-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    flashCopiedMsg(
+      includeSecretsInExport
+        ? '✅ קובץ הגיבוי (כולל מפתחות ו-PIN) הורד למכשיר.'
+        : '✅ קובץ גיבוי בטוח (ללא מפתחות API ו-PIN) הורד למכשיר.',
+      3000
+    );
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.target;
     const file = inputEl.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setPairingNotice('⚠️ קובץ הגיבוי גדול מדי (מותר עד 5MB).');
+      inputEl.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as Partial<AppState> | null;
+        const res = parseSafeImportedJson(String(reader.result ?? ''));
+        if (!res.ok) {
+          setPairingNotice(`⚠️ ${res.error}`);
+          return;
+        }
+        const parsed = res.state;
         if (
-          parsed &&
-          typeof parsed === 'object' &&
           parsed.profiles &&
           typeof parsed.profiles === 'object' &&
           parsed.profiles.eliav &&
           parsed.profiles.hodaya
         ) {
-          onUpdateState(() => mergeAppStates(createInitialAppState(), parsed as AppState));
-          setPairingNotice('✅ הגיבוי שוחזר ומוזג בהצלחה (כולל שמירה על פרופיל תהילה)!');
+          setImportMode('merge');
+          setPendingImport({ fileName: file.name, parsedState: parsed });
         } else {
           setPairingNotice('⚠️ קובץ הגיבוי אינו בפורמט תקין של אור לדעת (חסרים פרופילי הילדים).');
         }
-      } catch {
-        setPairingNotice('⚠️ קובץ הגיבוי אינו קובץ JSON תקין.');
       } finally {
         inputEl.value = '';
       }
@@ -635,10 +787,54 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     reader.readAsText(file);
   };
 
+  const confirmImportBackup = () => {
+    if (!pendingImport) return;
+    const imported = pendingImport.parsedState;
+    const mode = importMode;
+    onUpdateState((prev) => {
+      const preparedImported: AppState = {
+        ...(imported as AppState),
+        settings: imported.settings
+          ? {
+              ...imported.settings,
+              parentPin: imported.settings.parentPin?.trim()
+                ? imported.settings.parentPin
+                : prev.settings.parentPin,
+              geminiApiKey: imported.settings.geminiApiKey?.trim()
+                ? imported.settings.geminiApiKey
+                : prev.settings.geminiApiKey,
+              externalTtsApiKey: imported.settings.externalTtsApiKey?.trim()
+                ? imported.settings.externalTtsApiKey
+                : prev.settings.externalTtsApiKey,
+              sync: {
+                ...prev.settings.sync,
+                ...(imported.settings.sync || {}),
+                familyCode: imported.settings.sync?.familyCode?.trim()
+                  ? imported.settings.sync.familyCode
+                  : prev.settings.sync.familyCode,
+                supabaseAnonKey: imported.settings.sync?.supabaseAnonKey?.trim()
+                  ? imported.settings.sync.supabaseAnonKey
+                  : prev.settings.sync.supabaseAnonKey,
+              },
+            }
+          : prev.settings,
+      };
+      if (mode === 'replace') {
+        return mergeAppStates(createInitialAppState(), preparedImported);
+      }
+      return mergeAppStates(prev, preparedImported);
+    });
+    setPendingImport(null);
+    setPairingNotice(
+      mode === 'replace'
+        ? '✅ הגיבוי הוחלף במלואו בהצלחה (מפתחות מקומיים שלא הופיעו בגיבוי נשמרו).'
+        : '✅ הגיבוי מוזג בהצלחה עם הנתונים הקיימים (ההתקדמות העדכנית נשמרה)!'
+    );
+  };
+
   const copyText = (txt: string, label: string) => {
     const showCopied = () => {
-      setCopiedMsg(`${label} הועתק!`);
-      setTimeout(() => setCopiedMsg(''), 2500);
+      flashCopiedMsg(`${label} הועתק!`, 2500);
     };
     const fallbackCopy = () => {
       try {
@@ -693,24 +889,69 @@ export const ParentZone: React.FC<ParentZoneProps> = ({
     });
   };
 
+  const requestResetDiagnostic = (cid: ChildId, sub: Subject) => {
+    const targetName = state.profiles[cid].name;
+    setConfirmAction({
+      title: 'אישור איפוס אבחון',
+      body: `האם לאפס את אבחון ה${subjectLabel(sub)} של ${targetName}? תוצאות האבחון הקודם יימחקו (מטבעות, תרגולים והעולם האישי יישמרו).`,
+      confirmLabel: 'כן, אפס אבחון',
+      onConfirm: () => {
+        resetDiagnostic(cid, sub);
+        setConfirmAction(null);
+      },
+    });
+  };
+
+  const requestDeleteExam = (ex: ExamPlan) => {
+    const targetName = state.profiles[ex.childId]?.name || '';
+    setConfirmAction({
+      title: 'אישור מחיקת מבחן',
+      body: `האם למחוק לצמיתות את המבחן "${ex.title}" (${subjectLabel(ex.subject)} · ${targetName}) כולל כל ציוני הדמה שלו?`,
+      confirmLabel: 'כן, מחק מבחן',
+      onConfirm: () => {
+        onUpdateState((prev) => {
+          const next = { ...prev.exams };
+          delete next[ex.id];
+          return {
+            ...prev,
+            exams: next,
+            deletedExamIds: { ...(prev.deletedExamIds || {}), [ex.id]: Date.now() },
+          };
+        });
+        setConfirmAction(null);
+      },
+    });
+  };
+
   const firebaseRulesSnippet = `{
   "rules": {
+    ".read": false,
+    ".write": false,
     "or_ladaat_families": {
+      ".read": false,
+      ".write": false,
       "$familyHash": {
-        ".read": true,
-        ".write": true
+        ".read": "$familyHash.matches(/^[0-9a-f]{32}$/)",
+        ".write": "$familyHash.matches(/^[0-9a-f]{32}$/)",
+        ".validate": "newData.hasChildren(['profiles', 'settings'])"
       }
     }
   }
 }`;
 
   const supabaseSqlSnippet = `create table if not exists or_ladaat_sync (
-  family_hash text primary key,
+  family_hash text primary key check (family_hash ~ '^[0-9a-f]{32}$'),
   payload jsonb not null,
   updated_at timestamptz default now()
 );
 alter table or_ladaat_sync enable row level security;
-create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (true);`;
+
+-- הגבלת גישה מאובטחת לפי מזהה המשפחה (מומלץ להחליף ב-family_hash שלכם,
+-- או לעטוף בפונקציית RPC עם SECURITY DEFINER / כותרת בקשה מאומתת):
+create policy "or_ladaat_family_only" on or_ladaat_sync
+  for all
+  using (family_hash = '<YOUR_32_CHAR_FAMILY_HASH>')
+  with check (family_hash = '<YOUR_32_CHAR_FAMILY_HASH>');`;
 
   const childSubjects = getChildSubjects(child);
   const feedbackReports = [...(state.feedbackReports || [])].sort((a, b) => b.createdAt - a.createdAt);
@@ -767,6 +1008,18 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
       feedbackReports: (prev.feedbackReports || []).filter((r) => r.id !== reportId),
       deletedFeedbackIds: { ...(prev.deletedFeedbackIds || {}), [reportId]: Date.now() },
     }));
+  };
+
+  const requestDeleteReport = (rep: UserFeedbackReport) => {
+    setConfirmAction({
+      title: 'אישור מחיקת דיווח',
+      body: `האם למחוק לצמיתות את הדיווח של ${rep.childName} מתוך "${rep.screenLabel}"?`,
+      confirmLabel: 'כן, מחק דיווח',
+      onConfirm: () => {
+        deleteReport(rep.id);
+        setConfirmAction(null);
+      },
+    });
   };
 
   return (
@@ -1001,7 +1254,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                         <button
                           type="button"
                           className="icon-pill"
-                          onClick={() => deleteReport(rep.id)}
+                          onClick={() => requestDeleteReport(rep)}
                           title="מחק דיווח"
                           aria-label="מחק דיווח"
                         >
@@ -1076,7 +1329,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                         <button
                           type="button"
                           className="btn btn-soft btn-xs"
-                          onClick={() => resetDiagnostic(child.id, sub)}
+                          onClick={() => requestResetDiagnostic(child.id, sub)}
                         >
                           אפס אבחון
                         </button>
@@ -1498,17 +1751,9 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                             <button
                               type="button"
                               className="icon-pill"
-                              onClick={() =>
-                                onUpdateState((prev) => {
-                                  const next = { ...prev.exams };
-                                  delete next[ex.id];
-                                  return {
-                                    ...prev,
-                                    exams: next,
-                                    deletedExamIds: { ...(prev.deletedExamIds || {}), [ex.id]: Date.now() },
-                                  };
-                                })
-                              }
+                              onClick={() => requestDeleteExam(ex)}
+                              title="מחק מבחן"
+                              aria-label="מחק מבחן"
                             >
                               <Trash2 size={16} />
                             </button>
@@ -2084,8 +2329,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                                     'he',
                                     `שלום ${targetChild.name}! מעכשיו אני הקול האישי שלך!`
                                   );
-                                  setCopiedMsg(`הקול "${vp.nameHe}" הוגדר עבור ${targetChild.name}!`);
-                                  setTimeout(() => setCopiedMsg(''), 2500);
+                                  flashCopiedMsg(`הקול "${vp.nameHe}" הוגדר עבור ${targetChild.name}!`, 2500);
                                 }}
                               >
                                 <span className="voice-profile-emoji">{vp.emoji}</span>
@@ -2181,8 +2425,10 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                               ...prev,
                               settings: { ...prev.settings, externalTtsApiKey: clean, updatedAt: Date.now() },
                             }));
-                            setCopiedMsg(clean ? 'מפתח מנוע הקריינות נשמר!' : 'מפתח הקריינות נוקה (חוזר למנוע המובנה).');
-                            setTimeout(() => setCopiedMsg(''), 2500);
+                            flashCopiedMsg(
+                              clean ? 'מפתח מנוע הקריינות נשמר!' : 'מפתח הקריינות נוקה (חוזר למנוע המובנה).',
+                              2500
+                            );
                           }}
                         />
                         <button
@@ -2195,8 +2441,10 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                               ...prev,
                               settings: { ...prev.settings, externalTtsApiKey: clean, updatedAt: Date.now() },
                             }));
-                            setCopiedMsg(clean ? 'מפתח מנוע הקריינות נשמר!' : 'מפתח הקריינות נוקה (חוזר למנוע המובנה).');
-                            setTimeout(() => setCopiedMsg(''), 2500);
+                            flashCopiedMsg(
+                              clean ? 'מפתח מנוע הקריינות נשמר!' : 'מפתח הקריינות נוקה (חוזר למנוע המובנה).',
+                              2500
+                            );
                           }}
                         >
                           שמור מפתח
@@ -2260,39 +2508,45 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
 
               <div className="pin-change-row">
                 <label className="field-label">
-                  שינוי קוד PIN להורים (4–8 ספרות)
+                  שינוי קוד PIN להורים (4–8 ספרות בלבד)
                   <input
                     type="password"
                     inputMode="numeric"
+                    maxLength={8}
+                    pattern="[0-9]{4,8}"
+                    dir="ltr"
                     className="text-input"
-                    placeholder="קוד חדש..."
+                    placeholder="4–8 ספרות..."
                     value={newPin}
-                    onChange={(e) => setNewPin(e.target.value)}
+                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     onKeyDown={(e) => {
-                      if (e.key !== 'Enter' || newPin.trim().length < 4) return;
+                      const cleanPin = newPin.replace(/\D/g, '');
+                      if (e.key !== 'Enter' || cleanPin.length < 4 || cleanPin.length > 8) return;
                       e.preventDefault();
+                      const hashedPin = hashParentPin(cleanPin);
                       onUpdateState((prev) => ({
                         ...prev,
-                        settings: { ...prev.settings, parentPin: newPin.trim(), updatedAt: Date.now() },
+                        settings: { ...prev.settings, parentPin: hashedPin, updatedAt: Date.now() },
                       }));
                       setNewPin('');
-                      setCopiedMsg('קוד ה-PIN עודכן בהצלחה!');
-                      setTimeout(() => setCopiedMsg(''), 2500);
+                      flashCopiedMsg('קוד ה-PIN עודכן ונשמר בהצפנה בהצלחה!', 2500);
                     }}
                   />
                 </label>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={newPin.trim().length < 4}
+                  disabled={!/^\d{4,8}$/.test(newPin)}
                   onClick={() => {
+                    const cleanPin = newPin.replace(/\D/g, '');
+                    if (cleanPin.length < 4 || cleanPin.length > 8) return;
+                    const hashedPin = hashParentPin(cleanPin);
                     onUpdateState((prev) => ({
                       ...prev,
-                      settings: { ...prev.settings, parentPin: newPin.trim(), updatedAt: Date.now() },
+                      settings: { ...prev.settings, parentPin: hashedPin, updatedAt: Date.now() },
                     }));
                     setNewPin('');
-                    setCopiedMsg('קוד ה-PIN עודכן בהצלחה!');
-                    setTimeout(() => setCopiedMsg(''), 2500);
+                    flashCopiedMsg('קוד ה-PIN עודכן ונשמר בהצפנה בהצלחה!', 2500);
                   }}
                 >
                   עדכן PIN
@@ -2332,10 +2586,52 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     type="text"
                     dir="ltr"
                     className="text-input"
-                    placeholder="eliav-hodaya-5786"
+                    placeholder="למשל: my-family-7492-k8x"
                     value={familyCode}
                     onChange={(e) => setFamilyCode(e.target.value)}
                   />
+                </label>
+              </div>
+
+              {familyCode.trim().toLowerCase() === 'eliav-hodaya' && (
+                <div className="inline-warn" style={{ marginTop: 10 }}>
+                  ⚠️ קוד המשפחה הוא עדיין ברירת המחדל החלשה (<code>eliav-hodaya</code>). מומלץ להחליף אותו לקוד משפחתי ייחודי וארוך יותר (לפחות 12 תווים עם מספרים/אותיות אקראיות) כדי להגן על נתוני המשפחה בענן.
+                </div>
+              )}
+
+              <div className="speech-tune-box" style={{ marginTop: 12 }}>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={state.settings.syncSecretsToCloud !== false}
+                    onChange={(e) => {
+                      const allowSecrets = e.target.checked;
+                      onUpdateState((prev) => ({
+                        ...prev,
+                        settings: {
+                          ...prev.settings,
+                          syncSecretsToCloud: allowSecrets,
+                          updatedAt: Date.now(),
+                        },
+                      }));
+                    }}
+                    style={{ marginTop: 4 }}
+                  />
+                  <span>
+                    <strong>🔐 סנכרן מפתחות API וקוד PIN בענן (מוצפן ב-AES-GCM)</strong>
+                    <div className="muted-note" style={{ margin: '2px 0 0' }}>
+                      {state.settings.syncSecretsToCloud !== false
+                        ? 'כשהאפשרות פעילה, מפתחות ה-AI/TTS וקוד ה-PIN מוצפנים בדפדפן בהצפנת AES-GCM (נגזר מקוד המשפחה) לפני השליחה לענן כדי שמכשירים אחרים במשפחה יקבלו אותם אוטומטית.'
+                        : 'כבוי: מפתחות ה-API וקוד ה-PIN נשארים מקומיים במכשיר זה בלבד ואינם נשלחים כלל לענן.'}
+                    </div>
+                  </span>
                 </label>
               </div>
 
@@ -2359,7 +2655,7 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                       <li>נכנסים אל <code>console.firebase.google.com</code> ולוחצים <strong>Add project</strong>.</li>
                       <li>בתפריט בצד לוחצים <strong>Build → Realtime Database → Create Database</strong> (אפשר לבחור אזור Europe).</li>
                       <li>מעתיקים את כתובת ה-URL שמתחילה ב-<code>https://...firebasedatabase.app</code> ומדביקים למעלה.</li>
-                      <li>בלשונית <strong>Rules</strong> ב-Firebase מדביקים את הכלל הבא ולוחצים Publish (כדי שלא יפוג אחרי 30 יום):</li>
+                      <li>בלשונית <strong>Rules</strong> ב-Firebase מדביקים את הכלל המאובטח הבא (חוסם קריאת שורש ורשימת משפחות, ומאפשר גישה רק לצומת ה-SHA-256 של המשפחה) ולוחצים Publish:</li>
                     </ol>
                     <div className="code-copy-box" dir="ltr">
                       <pre>{firebaseRulesSnippet}</pre>
@@ -2404,7 +2700,10 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                     </label>
                   </div>
                   <details className="guide-details">
-                    <summary>📖 פקודת SQL חד-פעמית ל-Supabase SQL Editor</summary>
+                    <summary>📖 פקודת SQL מאובטחת ל-Supabase SQL Editor</summary>
+                    <p className="muted-note" style={{ marginBottom: 8 }}>
+                      אל תשתמשו במדיניות פתוחה לכל הציבור — צמצמו את מדיניות ה-RLS למזהה <code>family_hash</code> שלכם בלבד (או הגנו באמצעות פונקציית RPC עם <code>SECURITY DEFINER</code> / כותרת בקשה מאומתת).
+                    </p>
                     <div className="code-copy-box" dir="ltr">
                       <pre>{supabaseSqlSnippet}</pre>
                       <button
@@ -2493,9 +2792,30 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
             {/* Offline JSON Backup */}
             <section className="card-panel">
               <h3>💾 גיבוי ושחזור מקומי (קובץ JSON)</h3>
+              <p className="muted-note" style={{ marginTop: 4 }}>
+                כברירת מחדל קובץ הגיבוי <strong>אינו כולל</strong> מפתחות API, קוד PIN או סודות ענן — כדי שתוכלו לשמור או לשתף אותו בבטחה. בעת שחזור תוכלו לבחור בין מיזוג עם הנתונים הקיימים להחלפה מלאה.
+              </p>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  margin: '10px 0 12px',
+                  cursor: 'pointer',
+                  fontSize: '0.92rem',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeSecretsInExport}
+                  onChange={(e) => setIncludeSecretsInExport(e.target.checked)}
+                />
+                <span>כלול מפתחות API, קוד PIN וקוד משפחה בקובץ הגיבוי (לגיבוי אישי מאובטח בלבד)</span>
+              </label>
               <div className="sync-action-row">
                 <button type="button" className="btn btn-soft btn-sm" onClick={handleExportJson}>
-                  <Download size={16} /> הורד קובץ גיבוי
+                  <Download size={16} />{' '}
+                  {includeSecretsInExport ? 'הורד גיבוי מלא (כולל סודות)' : 'הורד קובץ גיבוי בטוח'}
                 </button>
                 <label className="btn btn-soft btn-sm file-btn">
                   <Upload size={16} /> שחזר מקובץ גיבוי
@@ -2545,12 +2865,12 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                       ...prev,
                       settings: { ...prev.settings, geminiApiKey: clean, updatedAt: Date.now() },
                     }));
-                    setCopiedMsg(
+                    flashCopiedMsg(
                       clean
                         ? '✅ מפתח ה-AI נשמר! לחצו עכשיו על "🧪 בדוק חיבור Gemini AI עכשיו!" לבדיקה מהירה.'
-                        : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).'
+                        : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).',
+                      4000
                     );
-                    setTimeout(() => setCopiedMsg(''), 4000);
                   }}
                 />
               </label>
@@ -2566,12 +2886,12 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
                       ...prev,
                       settings: { ...prev.settings, geminiApiKey: clean, updatedAt: Date.now() },
                     }));
-                    setCopiedMsg(
+                    flashCopiedMsg(
                       clean
                         ? '✅ מפתח ה-AI נשמר! לחצו עכשיו על "🧪 בדוק חיבור Gemini AI עכשיו!" לבדיקה מהירה.'
-                        : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).'
+                        : 'חיבור ה-AI כובה (המנוע המובנה ממשיך לפעול כרגיל).',
+                      4000
                     );
-                    setTimeout(() => setCopiedMsg(''), 4000);
                   }}
                 >
                   💾 שמור מפתח AI
@@ -2738,6 +3058,114 @@ create policy "or_ladaat_rw" on or_ladaat_sync for all using (true) with check (
               </a>
               <button type="button" className="btn btn-soft btn-sm" onClick={() => setZoomedShot(null)}>
                 סגור
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div className="modal-backdrop report-modal-backdrop" onClick={() => setConfirmAction(null)}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="parent-confirm-title"
+          >
+            <div className="modal-header">
+              <div className="modal-title-row">
+                <span className="topic-emoji-lg">⚠️</span>
+                <div>
+                  <div className="eyebrow-tag">אישור פעולה</div>
+                  <h3 id="parent-confirm-title">{confirmAction.title}</h3>
+                </div>
+              </div>
+              <button type="button" className="icon-pill" onClick={() => setConfirmAction(null)} aria-label="ביטול">
+                <X size={20} />
+              </button>
+            </div>
+            <p style={{ margin: '10px 0 16px', lineHeight: 1.6 }}>{confirmAction.body}</p>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={confirmAction.onConfirm}>
+                {confirmAction.confirmLabel}
+              </button>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => setConfirmAction(null)}>
+                ביטול
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingImport && (
+        <div className="modal-backdrop report-modal-backdrop" onClick={() => setPendingImport(null)}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="parent-import-title"
+          >
+            <div className="modal-header">
+              <div className="modal-title-row">
+                <span className="topic-emoji-lg">💾</span>
+                <div>
+                  <div className="eyebrow-tag">שחזור מקובץ גיבוי</div>
+                  <h3 id="parent-import-title">אישור ייבוא נתונים</h3>
+                </div>
+              </div>
+              <button type="button" className="icon-pill" onClick={() => setPendingImport(null)} aria-label="ביטול">
+                <X size={20} />
+              </button>
+            </div>
+            <p className="muted-note" style={{ margin: '8px 0 12px' }}>
+              קובץ שנבחר: <strong dir="ltr">{pendingImport.fileName}</strong>
+            </p>
+            <div className="games-stack" style={{ gap: 10, marginBottom: 16 }}>
+              <label
+                className="speech-tune-box"
+                style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}
+              >
+                <input
+                  type="radio"
+                  name="import-backup-mode"
+                  checked={importMode === 'merge'}
+                  onChange={() => setImportMode('merge')}
+                  style={{ marginTop: 4 }}
+                />
+                <span>
+                  <strong>מיזוג עם הנתונים הקיימים (מומלץ — ברירת מחדל בטוחה)</strong>
+                  <div className="muted-note" style={{ margin: '2px 0 0' }}>
+                    מאחד את ההתקדמות, המבחנים והמטבעות מהגיבוי עם הנתונים העדכניים במכשיר בלי למחוק הישגים חדשים.
+                  </div>
+                </span>
+              </label>
+              <label
+                className="speech-tune-box"
+                style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}
+              >
+                <input
+                  type="radio"
+                  name="import-backup-mode"
+                  checked={importMode === 'replace'}
+                  onChange={() => setImportMode('replace')}
+                  style={{ marginTop: 4 }}
+                />
+                <span>
+                  <strong>החלפה מלאה של הנתונים המקומיים</strong>
+                  <div className="muted-note" style={{ margin: '2px 0 0' }}>
+                    מחליף את התקדמות המכשיר בתוכן קובץ הגיבוי (מפתחות מקומיים וקוד PIN שלא נכללו בגיבוי יישמרו).
+                  </div>
+                </span>
+              </label>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={confirmImportBackup}>
+                {importMode === 'merge' ? 'אשר ומזג נתונים' : 'אשר והחלף במלואו'}
+              </button>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => setPendingImport(null)}>
+                ביטול
               </button>
             </div>
           </div>

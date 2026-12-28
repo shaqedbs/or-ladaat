@@ -61,13 +61,6 @@ export function resolveGenderedHebrew(text: string, genderOrChild: Gender | Chil
     .replace(/מתרגש\/ים/g, isMale ? 'מתרגש' : 'מתרגשת');
 }
 
-export function getDefaultSchoolYearStart(): number {
-  const now = new Date();
-  // Israeli school year runs Sep 1 (month 8) to Jun 30 (month 5).
-  // In July–August (months 6–7), default to the upcoming September school year!
-  return now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
-}
-
 export function gradeLabel(grade: GradeLevel | number): string {
   const rounded = Math.max(0, Math.min(7, Math.round(grade)));
   const map: Record<number, string> = {
