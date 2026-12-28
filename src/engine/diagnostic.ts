@@ -79,8 +79,8 @@ const HEBREW_GRADE0_ORDER = [
 ];
 const HEBREW_GRADE1_ORDER = ['heb-sentences-1'];
 
-/** Known sub-skills per topic so in-range revisits test distinct skills instead of leaking 2+ grades ahead */
-const TOPIC_DIAGNOSTIC_SUBSKILLS: Record<string, string[]> = {
+/** Known sub-skills per topic so in-range revisits, 3-star mastery, and mock exams test distinct skills */
+export const TOPIC_DIAGNOSTIC_SUBSKILLS: Record<string, string[]> = {
   'math-compare-0': ['visual-compare', 'bigger', 'after', 'before'],
   'math-add-sub-2': ['add', 'sub'],
   'math-place-value-3': ['digit-val', 'expanded', 'round'],
@@ -115,7 +115,44 @@ const TOPIC_DIAGNOSTIC_SUBSKILLS: Record<string, string[]> = {
   'geo-solids-6': ['volume', 'cube-volume', 'surface-area', 'missing-height'],
   'geo-angles-parallel-7': ['adjacent', 'vertical', 'parallel', 'co-interior'],
   'geo-polygons-area-7': ['trapezoid-area', 'isosceles-angle'],
+  // English (Grades 3–7 — all 22 eng-* topics)
+  'eng-phonics-3': ['digraph-sh', 'digraph-ch', 'magic-e', 'digraph-ph', 'rhyming-ight', 'digraph-th'],
+  'eng-basics-3': ['grammar', 'vocab'],
+  'eng-vocab-4': ['en-to-he', 'he-to-en', 'context'],
+  'eng-vocab-5': ['en-to-he', 'he-to-en', 'context'],
+  'eng-vocab-6': ['en-to-he', 'he-to-en', 'context'],
+  'eng-vocab-7': ['en-to-he', 'he-to-en', 'context'],
+  'eng-be-pronouns-4': ['to-be-affirmative', 'to-be-negative', 'to-be-question', 'articles-a-an', 'pronouns-possessive'],
+  'eng-have-can-4': ['have-has-affirmative', 'have-has-negative-q', 'can-cant', 'there-is-are', 'plurals'],
+  'eng-pres-simple-5': ['ps-affirmative', 'ps-negative', 'ps-question'],
+  'eng-pres-prog-5': ['prog-affirmative', 'prog-spelling', 'prog-negative-q', 'prepositions'],
+  'eng-past-simple-6': ['past-affirmative', 'past-negative', 'past-question', 'past-was-were'],
+  'eng-future-comp-6': ['future-will', 'future-going-to', 'comparative', 'superlative', 'wh-questions'],
+  'eng-tenses-7': ['modals', 'first-conditional', 'past-progressive', 'mixed-tenses'],
+  'eng-past-prog-7': ['was-were', 'while-when', 'question-neg'],
+  'eng-modals-cond-7': ['modals', 'conditional'],
+  'eng-reading-4': ['detail', 'inference'],
+  'eng-reading-5': ['detail', 'inference'],
+  'eng-reading-6': ['detail', 'main-idea', 'inference'],
+  'eng-reading-7': ['detail', 'vocab-in-context', 'inference'],
+  'eng-listening-4': ['listen-word', 'listen-sentence'],
+  'eng-spelling-4': ['word-tiles', 'word-spelling'],
+  'eng-speaking-4': ['speak-word', 'speak-sentence'],
+  // Hebrew Kindergarten & Grade 1 (all 9 heb-* topics matching hebrewBank.ts)
+  'heb-letters-0': ['find-letter', 'letter-to-pic', 'final-letter'],
+  'heb-phonemic-0': ['start-sound', 'rhyme', 'end-sound'],
+  'heb-nikud-a-0': ['nikud-a-word', 'nikud-a-syllable', 'nikud-a-sound'],
+  'heb-nikud-i-e-0': ['nikud-ie-word', 'nikud-ie-syllable', 'nikud-ie-sound'],
+  'heb-nikud-o-u-0': ['nikud-ou-word', 'nikud-ou-syllable', 'nikud-ou-sound'],
+  'heb-syllables-0': ['tiles-short', 'tiles-medium', 'tiles-long'],
+  'heb-words-0': ['pic-to-word', 'word-to-pic'],
+  'heb-writing-0': ['trace-letter', 'trace-word', 'trace-final-letter'],
+  'heb-sentences-1': ['sentence-what', 'sentence-where', 'sentence-who'],
 };
+
+export function getTopicSubSkills(topicId: string): string[] {
+  return TOPIC_DIAGNOSTIC_SUBSKILLS[topicId] || [];
+}
 
 function getStrandsForChild(subject: Subject, childGrade: GradeLevel): { key: string; label: string }[] {
   if (subject === 'math' && childGrade <= 1) return KINDER_MATH_STRANDS;
@@ -233,11 +270,15 @@ export function getNextDiagnosticQuestion(
     const strandTopics = hebTopics.filter((t) => t.strand === strandObj.key);
     const unseenInStrand = strandTopics.filter((t) => !askedTopicIds.has(t.id));
     if (unseenInStrand.length > 0) {
-      return generateQuestionForTopic(unseenInStrand[0].id, child.grade, undefined, sessionSeen);
+      const chosen = unseenInStrand[0];
+      const diff = pickDiagnosticDifficulty(strandEst, chosen.grade);
+      return generateQuestionForTopic(chosen.id, child.grade, pickSubSkillForRepeat(chosen.id, 0), sessionSeen, diff);
     }
     const anyUnseen = hebTopics.filter((t) => !askedTopicIds.has(t.id));
     if (anyUnseen.length > 0) {
-      return generateQuestionForTopic(anyUnseen[0].id, child.grade, undefined, sessionSeen);
+      const chosen = anyUnseen[0];
+      const diff = pickDiagnosticDifficulty(strandEst, chosen.grade);
+      return generateQuestionForTopic(chosen.id, child.grade, pickSubSkillForRepeat(chosen.id, 0), sessionSeen, diff);
     }
     return generateUniqueWithHistory(
       `diag-hebrew-${strandObj.key}`,
@@ -411,7 +452,7 @@ export function getNextDiagnosticQuestion(
   }
   return generateUniqueWithHistory(
     `diag-eng-${targetGrade}-${strandObj.key}`,
-    () => generateEnglishByGradeStrand(targetGrade, strandObj.key),
+    () => generateEnglishByGradeStrand(targetGrade, strandObj.key, fallbackDiff),
     sessionSeen
   );
 }
@@ -616,20 +657,23 @@ export function generateQuestionForTopic(
   difficulty: QuestionDifficulty = 'standard'
 ): Question {
   const topic = CURRICULUM_TOPICS.find((t) => t.id === topicId);
-  const bucket = subSkill ? `q:${topicId}:${subSkill}:${difficulty}` : `q:${topicId}:${difficulty}`;
+  // Keep anti-repeat history bucket independent of difficulty tier so switching basic/standard/challenge never repeats immediately
+  const bucket = subSkill ? `q:${topicId}:${subSkill}` : `q:${topicId}`;
   return generateUniqueWithHistory(
     bucket,
     () => {
       const expanded = generateExpandedTopicQuestion(topicId, childGrade, subSkill, difficulty);
       if (expanded) return { ...expanded, difficulty: expanded.difficulty ?? difficulty };
       if (topic?.subject === 'hebrew' || topicId.startsWith('heb-')) {
-        const q = generateHebrewQuestion(topicId, subSkill);
+        const q = generateHebrewQuestion(topicId, subSkill, difficulty);
         return { ...q, difficulty: q.difficulty ?? difficulty };
       }
       if (topic?.subject === 'english' || topicId.startsWith('eng-') || topicId === 'custom-exam-vocab') {
         const q = generateEnglishQuestion(
           topicId === 'custom-exam-vocab' ? `eng-vocab-${Math.max(4, Math.min(7, childGrade))}` : topicId,
-          childGrade
+          childGrade,
+          subSkill,
+          difficulty
         );
         return { ...q, difficulty: q.difficulty ?? difficulty };
       }

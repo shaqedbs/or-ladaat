@@ -1,6 +1,6 @@
 import { getTopicsBySubject } from '../data/curriculum';
 import { ENGLISH_VOCAB_LIST, generateCustomVocabQuestion } from '../data/englishBank';
-import { generateQuestionForTopic } from './diagnostic';
+import { generateQuestionForTopic, getTopicSubSkills } from './diagnostic';
 import type {
   ChildId,
   ChildProfile,
@@ -663,11 +663,19 @@ export function buildMockExamQuestions(
   const rawTopics = Array.from(new Set(exam.topicIds || []));
   const remainingSlots = Math.max(0, count - questions.length);
 
+  const customVocabDiff = resolveMockExamDifficulty(
+    exam.difficultyMode,
+    child,
+    exam.subject,
+    'custom-exam-vocab',
+    baseGrade
+  );
+
   if (customWords.length > 0 && rawTopics.length === 0) {
     let tries = 0;
     while (questions.length < count && tries < count * 5) {
       tries++;
-      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
+      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST, customVocabDiff);
       if (!pushUnique(q) && tries > count * 2) questions.push(q);
     }
     return shuffleExamQuestionsPreservingPassages(questions);
@@ -685,7 +693,7 @@ export function buildMockExamQuestions(
     let tries = 0;
     while (addedVocab < vocabSlots && questions.length < count && tries < vocabSlots * 5) {
       tries++;
-      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
+      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST, customVocabDiff);
       if (pushUnique(q)) {
         addedVocab++;
       } else if (tries > vocabSlots * 2) {
@@ -695,15 +703,23 @@ export function buildMockExamQuestions(
     }
   }
 
-  // Generate weighted quotas per topic with real difficulty tier propagation
+  // Generate weighted quotas per topic with real difficulty tier & diverse subSkill propagation
   const topicQuotas = allocateWeightedTopicCounts(rawTopics, topicSlots, exam.subject, child);
+  const subSkillCursorByTopic = new Map<string, number>();
   for (const [tid, quota] of topicQuotas.entries()) {
     const diff = resolveMockExamDifficulty(exam.difficultyMode, child, exam.subject, tid, baseGrade);
+    const subSkills = getTopicSubSkills(tid);
     let addedForTopic = 0;
     let tries = 0;
     while (addedForTopic < quota && questions.length < count && tries < quota * 6) {
       tries++;
-      const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen, diff);
+      const cursor = subSkillCursorByTopic.get(tid) || 0;
+      const targetSub =
+        subSkills.length > 0 && tries <= quota * 3
+          ? subSkills[cursor % subSkills.length]
+          : undefined;
+      subSkillCursorByTopic.set(tid, cursor + 1);
+      const q = generateQuestionForTopic(tid, effectiveGrade, targetSub, sessionSeen, diff);
       if (pushUnique(q)) {
         addedForTopic++;
       } else if (tries > quota * 3) {
@@ -726,10 +742,14 @@ export function buildMockExamQuestions(
     if (weakestOrdered.length > 0) {
       const tid = weakestOrdered[fillCursor++ % weakestOrdered.length];
       const diff = resolveMockExamDifficulty(exam.difficultyMode, child, exam.subject, tid, baseGrade);
-      const q = generateQuestionForTopic(tid, effectiveGrade, undefined, sessionSeen, diff);
+      const subSkills = getTopicSubSkills(tid);
+      const cursor = subSkillCursorByTopic.get(tid) || 0;
+      const targetSub = subSkills.length > 0 ? subSkills[cursor % subSkills.length] : undefined;
+      subSkillCursorByTopic.set(tid, cursor + 1);
+      const q = generateQuestionForTopic(tid, effectiveGrade, targetSub, sessionSeen, diff);
       if (!pushUnique(q) && guard > count * 2) questions.push(q);
     } else if (customWords.length > 0) {
-      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST);
+      const q = generateCustomVocabQuestion(customWords, effectiveGrade, ENGLISH_VOCAB_LIST, customVocabDiff);
       if (!pushUnique(q) && guard > count * 2) questions.push(q);
     } else {
       break;

@@ -16,7 +16,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { getTopicById } from '../data/curriculum';
-import { ENGLISH_VOCAB_LIST } from '../data/englishBank';
+import { areEnglishAnswersEquivalent, ENGLISH_VOCAB_LIST, getSafeEnglishAudio } from '../data/englishBank';
 import { generateCustomVocabQuestion } from '../data/englishExpansion';
 import {
   generateQuestionForTopic,
@@ -59,6 +59,7 @@ import {
   speakEnglish,
   speakHebrew,
   stopSpeaking,
+  subscribeSpeaking,
 } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
 import { GuidedLessonModal } from './GuidedLessonModal';
@@ -99,19 +100,20 @@ function normalizeNumericInputText(val: string): string {
   return base.replace(NUMERIC_UNIT_PREFIX_RE, '').replace(NUMERIC_UNIT_SUFFIX_RE, '').trim();
 }
 
-/** Pure answer checker for PracticeArena (R2-29) */
+/** Pure answer checker for PracticeArena (R2-29, R3-16) */
 function isAnswerCorrect(
   userAnswer: string,
-  question: Pick<Question, 'kind' | 'correctAnswer' | 'acceptedAnswers'>
+  question: Pick<Question, 'kind' | 'correctAnswer' | 'acceptedAnswers' | 'subject'>
 ): boolean {
   const normalizeAns = (val: string) =>
     stripNikud(val)
+      .replace(/[\u2018\u2019]/g, "'")
       .trim()
       .toLowerCase()
       .replace(/[\u2212\u2013]/g, '-')
       .replace(/,/g, '')
       .replace(/\s+/g, ' ')
-      .replace(/[.?!]$/g, '')
+      .replace(/[.?!]+$/g, '')
       .trim();
 
   const cleanUser = normalizeAns(userAnswer);
@@ -121,6 +123,13 @@ function isAnswerCorrect(
   const rawValidList = [question.correctAnswer, ...(question.acceptedAnswers || [])];
   const validList = rawValidList.map(normalizeAns);
   if (validList.includes(cleanUser)) return true;
+
+  // Fair English normalization (contractions, curly apostrophes, UK/US spelling, multiple punctuation)
+  if (question.subject === 'english' || (question.kind !== 'numeric-input' && /[a-z]/i.test(cleanUser))) {
+    if (rawValidList.some((acc) => areEnglishAnswersEquivalent(userAnswer, acc))) {
+      return true;
+    }
+  }
 
   if (question.kind === 'numeric-input') {
     const normUserNumStr = normalizeNumericInputText(userAnswer);
@@ -229,53 +238,50 @@ function calculateSessionRewards(params: {
   };
 }
 
-/**
- * Prevents English TTS from ever spoiling the missing answer before the child responds:
- * - Fill-in-the-blank sentences ("___" / "_____") speak the blanked stimulus (with a word-length silent pause!)
- * - Hebrew-to-English vocab, word-tile sentence ordering, and "cap + e → ?" hide pre-answer audio
- * - After answering (feedback phase), the full completed English sentence/word can be heard for reinforcement!
- */
-function getSafeEnglishAudio(
-  question: Question,
-  phase: 'answering' | 'feedback' | 'reinforce' | 'finished'
-): { text: string; isBlanked: boolean } | null {
-  if (!question.audioText || question.passage) return null;
+/** Split mixed Hebrew/English explanation prose into language-tagged speech segments (R3-15) */
+function splitMixedLanguageSegments(raw: string): { lang: 'he' | 'en'; text: string }[] {
+  const prepared = raw
+    .replace(/\bV1\b/g, 'צורת הבסיס')
+    .replace(/\bV2\b/g, 'צורת העבר')
+    .replace(/\s*→\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!prepared) return [];
 
-  if (phase !== 'answering') {
-    return { text: question.audioText, isBlanked: false };
-  }
+  const segments: { lang: 'he' | 'en'; text: string }[] = [];
+  // Match multi-letter English words/phrases (with contractions, spaces, basic punctuation inside English runs)
+  const enRunRe = /[A-Za-z][A-Za-z'’-]*(?:[\s,;:!?/-]+[A-Za-z0-9'’-]+)*/g;
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
 
-  if (
-    question.kind === 'listening-mc' ||
-    question.kind === 'text-input' ||
-    question.kind === 'speaking'
-  ) {
-    return { text: question.audioText, isBlanked: false };
-  }
-
-  const stim = (question.stimulus || '').trim();
-
-  if (/__+/.test(stim)) {
-    const cleanedStim = stim.replace(/\([^)]*[\u0590-\u05FF][^)]*\)/g, '').trim();
-    const hasEnglishContext = /[A-Za-z]/.test(cleanedStim.replace(/__+/g, ''));
-    if (!hasEnglishContext) return null;
-    return { text: cleanedStim, isBlanked: true };
-  }
-
-  if (question.kind === 'word-tiles') {
-    return null;
-  }
-
-  const normAudio = question.audioText.trim().toLowerCase().replace(/[.?!]+$/g, '');
-  const normAns = question.correctAnswer.trim().toLowerCase().replace(/[.?!]+$/g, '');
-  if (normAns && normAudio === normAns) {
-    const stimHasWord = stim.toLowerCase().includes(normAns);
-    if (!stimHasWord) {
-      return null;
+  const pushSeg = (lang: 'he' | 'en', chunk: string) => {
+    const cleaned = chunk.replace(/^[\s"״'׳():,;.\-–—]+|[\s"״'׳():,;.\-–—]+$/g, '').trim();
+    if (!cleaned) return;
+    if (lang === 'he' && !/[\u0590-\u05FF0-9]/.test(cleaned)) return;
+    if (lang === 'en' && !/[A-Za-z]/.test(cleaned)) return;
+    const prev = segments[segments.length - 1];
+    if (prev && prev.lang === lang) {
+      prev.text = `${prev.text}. ${cleaned}`;
+    } else {
+      segments.push({ lang, text: cleaned });
     }
-  }
+  };
 
-  return { text: question.audioText, isBlanked: false };
+  while ((match = enRunRe.exec(prepared)) !== null) {
+    const token = match[0];
+    // Keep single-letter grammar markers (e.g. "s", "e", "y", "a") attached to Hebrew prose unless multi-word
+    const hasWord = /[A-Za-z]{2,}/.test(token) || /\s/.test(token);
+    if (!hasWord) continue;
+    if (match.index > lastIdx) {
+      pushSeg('he', prepared.slice(lastIdx, match.index));
+    }
+    pushSeg('en', token);
+    lastIdx = match.index + token.length;
+  }
+  if (lastIdx < prepared.length) {
+    pushSeg('he', prepared.slice(lastIdx));
+  }
+  return segments;
 }
 
 export type ArenaMode =
@@ -423,6 +429,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const feedbackTimerRef = useRef<number | null>(null);
   const mockNoticeTimerRef = useRef<number | null>(null);
   const aiExplainAbortRef = useRef<AbortController | null>(null);
+  const mixedSpeechSeqRef = useRef(0);
+  const mixedSpeechCleanupRef = useRef<(() => void) | null>(null);
+
+  const cancelMixedSpeech = () => {
+    mixedSpeechSeqRef.current += 1;
+    mixedSpeechCleanupRef.current?.();
+    mixedSpeechCleanupRef.current = null;
+  };
 
   // Optional AI explanation
   const [aiExplain, setAiExplain] = useState('');
@@ -478,6 +492,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         window.clearTimeout(mockNoticeTimerRef.current);
         mockNoticeTimerRef.current = null;
       }
+      cancelMixedSpeech();
       aiExplainAbortRef.current?.abort();
       stopMicRef.current?.(true);
       if (micAudioUrlRef.current) {
@@ -527,6 +542,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       window.clearTimeout(feedbackTimerRef.current);
       feedbackTimerRef.current = null;
     }
+    cancelMixedSpeech();
     aiExplainAbortRef.current?.abort();
     aiExplainAbortRef.current = null;
     setLoadingAi(false);
@@ -553,13 +569,82 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const checkAnswerValue = (userAnswer: string): boolean => isAnswerCorrect(userAnswer, question);
 
   const scheduleFeedbackSpeech = (text: string, delayMs: number) => {
+    if (!soundEnabled) return;
     if (feedbackTimerRef.current !== null) {
       window.clearTimeout(feedbackTimerRef.current);
     }
     feedbackTimerRef.current = window.setTimeout(() => {
       feedbackTimerRef.current = null;
-      speakHebrew(text);
+      if (soundEnabled) speakHebrew(text);
     }, delayMs);
+  };
+
+  const speakMixedExplanation = (steps: string[]) => {
+    if (!soundEnabled) return;
+    cancelMixedSpeech();
+    const mySeq = ++mixedSpeechSeqRef.current;
+    const combined = steps.map((s) => resolveGenderedHebrew(s, child)).join('. ');
+    if (!combined.trim()) return;
+
+    const segments = splitMixedLanguageSegments(combined);
+    const hasBothLanguages =
+      segments.some((s) => s.lang === 'he') && segments.some((s) => s.lang === 'en');
+
+    if (question.subject !== 'english' || !hasBothLanguages) {
+      speakHebrew(combined, false);
+      return;
+    }
+
+    const playAt = (idx: number) => {
+      if (mixedSpeechSeqRef.current !== mySeq || idx >= segments.length) return;
+      const seg = segments[idx];
+      const started =
+        seg.lang === 'en'
+          ? speakEnglish(seg.text, englishAccent, false)
+          : speakHebrew(seg.text, false);
+      if (!started) {
+        playAt(idx + 1);
+        return;
+      }
+      let sawActive = false;
+      let settled = false;
+      let pauseTimer: number | null = null;
+      const maxTimer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          unsub();
+          if (mixedSpeechSeqRef.current === mySeq) playAt(idx + 1);
+        }
+      }, 15000);
+
+      const unsub = subscribeSpeaking((isSpeakingNow) => {
+        if (mixedSpeechSeqRef.current !== mySeq) {
+          unsub();
+          window.clearTimeout(maxTimer);
+          if (pauseTimer !== null) window.clearTimeout(pauseTimer);
+          return;
+        }
+        if (isSpeakingNow) {
+          sawActive = true;
+        } else if (sawActive && !settled) {
+          settled = true;
+          unsub();
+          window.clearTimeout(maxTimer);
+          pauseTimer = window.setTimeout(() => {
+            if (mixedSpeechSeqRef.current === mySeq) playAt(idx + 1);
+          }, 140);
+        }
+      });
+
+      mixedSpeechCleanupRef.current = () => {
+        settled = true;
+        unsub();
+        window.clearTimeout(maxTimer);
+        if (pauseTimer !== null) window.clearTimeout(pauseTimer);
+      };
+    };
+
+    playAt(0);
   };
 
   const finishSession = (override?: {
@@ -821,6 +906,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   };
 
   const handleNext = () => {
+    cancelMixedSpeech();
     stopSpeaking();
     if (isReinforcementStep) {
       setIsReinforcementStep(false);
@@ -888,6 +974,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   );
 
   const handleSaveAndExit = () => {
+    cancelMixedSpeech();
     stopSpeaking();
     stopMicRef.current?.(true);
     if (!isDiagnostic && onSaveProgressAndExit && phase !== 'finished') {
@@ -1326,26 +1413,32 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <button
                     type="button"
                     className="btn btn-soft btn-xs"
-                    onClick={() =>
+                    disabled={!soundEnabled}
+                    onClick={() => {
+                      if (!soundEnabled) return;
+                      cancelMixedSpeech();
                       speakEnglish(
                         `${question.passage!.title}. ${question.passage!.paragraphs.join(' ')}`,
                         englishAccent,
                         false
-                      )
-                    }
+                      );
+                    }}
                   >
                     <Volume2 size={15} /> הקרא סיפור
                   </button>
                   <button
                     type="button"
                     className="btn btn-soft btn-xs"
-                    onClick={() =>
+                    disabled={!soundEnabled}
+                    onClick={() => {
+                      if (!soundEnabled) return;
+                      cancelMixedSpeech();
                       speakEnglish(
                         `${question.passage!.title}. ${question.passage!.paragraphs.join(' ')}`,
                         englishAccent,
                         true
-                      )
-                    }
+                      );
+                    }}
                   >
                     🐢 לאט
                   </button>
@@ -1371,8 +1464,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               className="kinder-gesture-guide"
               role="button"
               tabIndex={0}
-              onClick={() => question.audioHe && speakHebrew(question.audioHe, false)}
-              onKeyDown={(e) => e.key === 'Enter' && question.audioHe && speakHebrew(question.audioHe, false)}
+              onClick={() => soundEnabled && question.audioHe && speakHebrew(question.audioHe, false)}
+              onKeyDown={(e) => e.key === 'Enter' && soundEnabled && question.audioHe && speakHebrew(question.audioHe, false)}
               title="לחצי כדי לשמוע שוב"
             >
               <div className="gesture-steps-icons">
@@ -1418,14 +1511,24 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               <button
                 type="button"
                 className="btn btn-primary btn-lg kinder-listen-hero-btn"
-                onClick={() => speakHebrew(question.audioHe!, false)}
+                disabled={!soundEnabled}
+                onClick={() => {
+                  if (!soundEnabled) return;
+                  cancelMixedSpeech();
+                  speakHebrew(question.audioHe!, false);
+                }}
               >
                 <Volume2 size={24} /> הַקְשִׁיבִי שׁוּב 🔊
               </button>
               <button
                 type="button"
                 className="btn btn-soft"
-                onClick={() => speakHebrew(question.audioHe!, true)}
+                disabled={!soundEnabled}
+                onClick={() => {
+                  if (!soundEnabled) return;
+                  cancelMixedSpeech();
+                  speakHebrew(question.audioHe!, true);
+                }}
               >
                 🐢 לְאַט
               </button>
@@ -1469,7 +1572,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => speakEnglish(safeEnglishAudio.text, englishAccent, false)}
+                  disabled={!soundEnabled}
+                  onClick={() => {
+                    if (!soundEnabled) return;
+                    cancelMixedSpeech();
+                    speakEnglish(safeEnglishAudio.text, englishAccent, false);
+                  }}
                 >
                   <Volume2 size={18} />{' '}
                   {phase === 'feedback' && /__+/.test(question.stimulus || '')
@@ -1479,7 +1587,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 <button
                   type="button"
                   className="btn btn-soft btn-sm"
-                  onClick={() => speakEnglish(safeEnglishAudio.text, englishAccent, true)}
+                  disabled={!soundEnabled}
+                  onClick={() => {
+                    if (!soundEnabled) return;
+                    cancelMixedSpeech();
+                    speakEnglish(safeEnglishAudio.text, englishAccent, true);
+                  }}
                 >
                   🐢 השמע לאט וברור
                 </button>
@@ -1519,14 +1632,16 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               {(question.kind === 'multiple-choice' || question.kind === 'listening-mc') && question.options && (
                 <div className={`options-grid ${isHebrewKinder ? 'kinder-options' : ''}`}>
                   {question.options.map((opt, idx) => {
-                    const isLtr = /^[A-Za-z0-9\-+/.<>=\s()'?!:%]+$/.test(opt);
+                    const isLtr = /^[A-Za-z0-9\-+/.<>=\s()'’‘?!:%]+$/.test(opt);
+                    const displayOpt = isMathOrGeo ? opt : resolveGenderedHebrew(opt, child);
                     const allowKinderOptSpeak =
                       isHebrewKinder &&
                       (question.subject === 'math' ||
                         question.subSkill === 'rhyme' ||
-                        question.subSkill === 'letter-to-pic');
+                        question.subSkill === 'letter-to-pic' ||
+                        question.topicId === 'heb-sentences-1');
                     const emojiMatch = isHebrewKinder
-                      ? opt.match(/^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*(.*)$/u)
+                      ? displayOpt.match(/^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*(.*)$/u)
                       : null;
 
                     return (
@@ -1546,7 +1661,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                             </span>
                           ) : (
                             <span className="opt-text" dir={isLtr ? 'ltr' : 'rtl'}>
-                              {isMathOrGeo ? <BidiMathText text={opt} separateEquations={false} /> : opt}
+                              {isMathOrGeo ? (
+                                <BidiMathText text={opt} separateEquations={false} />
+                              ) : (
+                                <bdi dir={isLtr ? 'ltr' : 'auto'}>{displayOpt}</bdi>
+                              )}
                             </span>
                           )}
                         </button>
@@ -1554,12 +1673,15 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                           <button
                             type="button"
                             className="kinder-opt-speak-pill"
+                            disabled={!soundEnabled}
                             onClick={(e) => {
                               e.stopPropagation();
-                              speakHebrew(opt, false);
+                              if (!soundEnabled) return;
+                              cancelMixedSpeech();
+                              speakHebrew(displayOpt, false);
                             }}
-                            title="שמעי אפשרות זו"
-                            aria-label={`הקרא ${opt}`}
+                            title={g(child, 'שמע אפשרות זו', 'שמעי אפשרות זו')}
+                            aria-label={`הקרא ${displayOpt}`}
                           >
                             <Volume2 size={16} />
                           </button>
@@ -1577,6 +1699,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                     type="text"
                     inputMode={question.kind === 'numeric-input' ? 'decimal' : 'text'}
                     dir="ltr"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     className="big-answer-input"
                     placeholder={
                       question.kind === 'numeric-input' ? 'הקלידו את המספר...' : 'Type the English word...'
@@ -1608,7 +1733,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                     disabled={!inputVal.trim()}
                     onClick={handleSubmitTypedOrTiles}
                   >
-                    <Check size={18} /> בדוק תשובה
+                    <Check size={18} /> {g(child, 'בדוק תשובה', 'בדקי תשובה')}
                   </button>
                 </div>
               )}
@@ -1700,7 +1825,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                         <button
                           type="button"
                           className="btn btn-soft btn-sm"
-                          onClick={() => playTrackedAudioUrl(micAudioUrl)}
+                          disabled={!soundEnabled}
+                          onClick={() => soundEnabled && playTrackedAudioUrl(micAudioUrl)}
                         >
                           <Volume2 size={16} /> {g(child, 'שמע את ההקלטה שלי', 'שמעי את ההקלטה שלי')}
                         </button>
@@ -1801,14 +1927,19 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                         {isMathOrGeo ? (
                           <BidiMathText text={question.correctAnswer} separateEquations={false} />
                         ) : (
-                          question.correctAnswer
+                          <bdi dir="auto">{resolveGenderedHebrew(question.correctAnswer, child)}</bdi>
                         )}
                       </strong>
                       {chosenOption && outcome === 'wrong' && (
                         <span className="your-choice">
                           {' '}
                           (בחרת:{' '}
-                          {isMathOrGeo ? <BidiMathText text={chosenOption} separateEquations={false} /> : chosenOption})
+                          {isMathOrGeo ? (
+                            <BidiMathText text={chosenOption} separateEquations={false} />
+                          ) : (
+                            <bdi dir="auto">{resolveGenderedHebrew(chosenOption, child)}</bdi>
+                          )}
+                          )
                         </span>
                       )}
                     </div>
@@ -1820,18 +1951,22 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 <div className="explanation-steps">
                   <div className="exp-title-row">
                     <span className="exp-title">דרך הפתרון שלב אחר שלב:</span>
-                    <button
-                      type="button"
-                      className="btn btn-soft btn-xs"
-                      onClick={() =>
-                        speakHebrew(
-                          question.explanationSteps.map((s) => resolveGenderedHebrew(s, child)).join('. '),
-                          false
-                        )
-                      }
-                    >
-                      <Volume2 size={14} /> הקרא הסבר
-                    </button>
+                    <div className="audio-btn-group">
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-xs"
+                        disabled={!soundEnabled}
+                        onClick={() => speakMixedExplanation(question.explanationSteps)}
+                      >
+                        <Volume2 size={14} /> הקרא הסבר
+                      </button>
+                      <span
+                        onClick={() => cancelMixedSpeech()}
+                        style={{ display: 'inline-flex' }}
+                      >
+                        <StopSpeechButton size="xs" label="עצור" />
+                      </span>
+                    </div>
                   </div>
                   <ol>
                     {question.explanationSteps.map((st, idx) => (
@@ -1853,7 +1988,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                         <button
                           type="button"
                           className="btn btn-soft btn-xs"
-                          onClick={() => speakHebrew(`${alt.title}. ${alt.body}`, false)}
+                          disabled={!soundEnabled}
+                          onClick={() => speakMixedExplanation([`${alt.title}. ${alt.body}`])}
                         >
                           <Volume2 size={13} /> הקרא
                         </button>

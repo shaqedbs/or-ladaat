@@ -1,4 +1,5 @@
 import type { CurriculumTopic, GradeLevel, Question, QuestionDifficulty } from '../types';
+import { pickNonRepeating } from '../utils/antiRepeat';
 
 /**
  * Official Israeli Ministry of Education (משרד החינוך — ממ״ד) Grades 3 & 7 Full Expansion Topics!
@@ -394,8 +395,8 @@ export const EXPANDED_CURRICULUM_TOPICS: CurriculumTopic[] = [
         },
         {
           heading: 'שלילה ושאלה',
-          body: 'בשלילה מוסיפים not (wasn’t או weren’t). בשאלה מעבירים את Was או Were לתחילת המשפט.',
-          example: 'Were you sleeping at 9 PM? — No, I wasn’t.',
+          body: "בשלילה מוסיפים not (wasn't או weren't). בשאלה מעבירים את Was או Were לתחילת המשפט.",
+          example: "Were you sleeping at 9 PM? — No, I wasn't.",
           exampleDir: 'ltr',
         },
       ],
@@ -775,6 +776,7 @@ export function generateExpandedTopicQuestion(
       const bank = [
         {
           sub: 'grammar',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'השלימו את המשפט הראשון באנגלית (אני במצב רוח שמח היום!):',
           stimulus: 'I ___ happy today!',
           options: ['am', 'is', 'are', 'have'],
@@ -784,6 +786,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'grammar',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'השלימו נכון (שימו לב לאות הראשונה של המילה apple!):',
           stimulus: 'This is ___ apple.',
           options: ['an', 'a', 'are', 'am'],
@@ -793,6 +796,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'grammar',
+          tier: 'standard' as QuestionDifficulty,
           promptHe: 'איך אומרים באנגלית "יש לי תיק כחול"?',
           stimulus: 'I ___ a blue bag.',
           options: ['have', 'am', 'is', 'this'],
@@ -802,6 +806,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'vocab',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'איזה צבע הוא "yellow"?',
           stimulus: 'The sun is yellow.',
           options: ['צהוב', 'כחול', 'ירוק', 'אדום'],
@@ -811,6 +816,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'grammar',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'איך אומרים "חתול שחור" באנגלית (שימו לב לסדר המילים!)?',
           stimulus: 'This is a ___ .',
           options: ['black cat', 'cat black', 'cat is black', 'red dog'],
@@ -820,6 +826,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'vocab',
+          tier: 'standard' as QuestionDifficulty,
           promptHe: 'איזה מספר הוא "seven"?',
           stimulus: 'I have seven books.',
           options: ['7', '6', '8', '5'],
@@ -829,6 +836,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'vocab',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'איזו חיה היא "dog"?',
           stimulus: 'This is a friendly dog.',
           options: ['כלב', 'חתול', 'ציפור', 'דג'],
@@ -837,8 +845,18 @@ export function generateExpandedTopicQuestion(
           exp: 'dog = כלב!',
         },
       ];
-      const filtered = subSkill ? bank.filter((b) => b.sub === subSkill) : bank;
-      const item = pick(filtered.length > 0 ? filtered : bank);
+      let pool = subSkill ? bank.filter((b) => b.sub === subSkill) : bank;
+      if (pool.length === 0) pool = bank;
+      if (!subSkill) {
+        const diffPool =
+          difficulty === 'basic'
+            ? pool.filter((b) => b.tier !== 'challenge')
+            : difficulty === 'challenge'
+              ? pool.filter((b) => b.tier !== 'basic')
+              : pool;
+        if (diffPool.length > 0) pool = diffPool;
+      }
+      const item = pickNonRepeating('eng-basics-3', pool, (b) => b.stimulus);
       return {
         id: qid('eb3'),
         topicId,
@@ -1340,6 +1358,7 @@ export function generateExpandedTopicQuestion(
       const items = [
         {
           sub: 'was-were',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'השלימו נכון ב-Past Progressive (פעולה ממושכת בעבר):',
           stimulus: 'I ___ studying when my friend called.',
           options: ['was', 'were', 'am', 'is'],
@@ -1349,6 +1368,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'was-were',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'השלימו את המשפט בעבר ממושך (They):',
           stimulus: 'They ___ walking in Jerusalem when it started to rain.',
           options: ['were', 'was', 'are', 'did'],
@@ -1358,6 +1378,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'while-when',
+          tier: 'standard' as QuestionDifficulty,
           promptHe: 'בחרו את צורת הפועל הנכונה אחרי while (פעולה ממושכת):',
           stimulus: 'While Dan was ___ his bike, he saw his teacher.',
           options: ['riding', 'rode', 'ride', 'rides'],
@@ -1367,6 +1388,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'while-when',
+          tier: 'standard' as QuestionDifficulty,
           promptHe: 'השלימו את הפעולה הקצרה שנקטעה באמצע (Past Simple):',
           stimulus: 'We were eating dinner when the phone ___.',
           options: ['rang', 'was ringing', 'ring', 'ringing'],
@@ -1376,8 +1398,9 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'was-were',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'השלימו את המשפט בעבר ממושך (She):',
-          stimulus: 'She ___ reading a history book at 8 o’clock last night.',
+          stimulus: "She ___ reading a history book at 8 o'clock last night.",
           options: ['was', 'were', 'is', 'did'],
           ans: 'was',
           audio: "She was reading a history book at 8 o'clock last night.",
@@ -1385,6 +1408,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'while-when',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'השלימו את הפעולה שהתרחשה במקביל (While):',
           stimulus: 'While Mom was baking challah, we ___ the table.',
           options: ['were setting', 'setted', 'are setting', 'was setting'],
@@ -1394,6 +1418,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'question-neg',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'השלימו את השאלה בעבר ממושך:',
           stimulus: 'What ___ you doing when the bell rang?',
           options: ['were', 'was', 'did', 'are'],
@@ -1403,16 +1428,27 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'question-neg',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'השלימו את המשפט בעבר ממושך בשלילה:',
           stimulus: 'Eliav ___ sleeping when his father came home.',
           options: ["wasn't", "weren't", "didn't", "isn't"],
           ans: "wasn't",
           audio: "Eliav wasn't sleeping when his father came home.",
-          exp: 'בשלילה בעבר ממושך ליחיד משתמשים ב-wasn’t + V-ing!',
+          exp: "בשלילה בעבר ממושך ליחיד משתמשים ב-wasn't + V-ing!",
         },
       ];
-      const filtered = subSkill ? items.filter((i) => i.sub === subSkill) : items;
-      const it = pick(filtered.length > 0 ? filtered : items);
+      let pool = subSkill ? items.filter((i) => i.sub === subSkill) : items;
+      if (pool.length === 0) pool = items;
+      if (!subSkill) {
+        const diffPool =
+          difficulty === 'basic'
+            ? pool.filter((i) => i.tier !== 'challenge')
+            : difficulty === 'challenge'
+              ? pool.filter((i) => i.tier !== 'basic')
+              : pool;
+        if (diffPool.length > 0) pool = diffPool;
+      }
+      const it = pickNonRepeating('eng-past-prog-7', pool, (i) => i.stimulus);
       return {
         id: qid('epp7'),
         topicId,
@@ -1437,6 +1473,7 @@ export function generateExpandedTopicQuestion(
       const items = [
         {
           sub: 'conditional',
+          tier: 'standard' as QuestionDifficulty,
           promptHe: 'השלימו את משפט התנאי הראשון (First Conditional — שימו לב לכלל של If!):',
           stimulus: 'If you ___ hard, you will succeed!',
           options: ['study', 'will study', 'studied', 'studying'],
@@ -1446,6 +1483,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'conditional',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'השלימו את התוצאה במשפט תנאי ראשון:',
           stimulus: 'If it rains tomorrow, we ___ stay at home.',
           options: ['will', 'are', 'were', 'did'],
@@ -1455,6 +1493,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'modals',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'בחרו את ה-Modal המתאים למתן עצה טובה ("כדאי לך"):',
           stimulus: 'You look tired. You ___ get some rest.',
           options: ['should', 'are', 'have', 'was'],
@@ -1464,6 +1503,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'modals',
+          tier: 'basic' as QuestionDifficulty,
           promptHe: 'בחרו את צורת הפועל הנכונה אחרי Modal (must):',
           stimulus: 'Students must ___ their homework before class.',
           options: ['finish', 'finishing', 'finished', 'to finish'],
@@ -1473,6 +1513,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'conditional',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'השלימו משפט תנאי ראשון עם גוף שלישי יחיד (He):',
           stimulus: 'If Dan ___ early, he will catch the bus.',
           options: ['leaves', 'will leave', 'left', 'leaving'],
@@ -1482,6 +1523,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'modals',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'בחרו את ה-Modal המתאים לאיסור ברור ("אסור"):',
           stimulus: 'You ___ talk during the exam.',
           options: ["mustn't", 'should', 'can', 'will'],
@@ -1491,6 +1533,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'conditional',
+          tier: 'standard' as QuestionDifficulty,
           promptHe: 'השלימו משפט תנאי ראשון (תוצאה):',
           stimulus: 'If we water the garden, the flowers ___ grow tall.',
           options: ['will', 'were', 'did', 'are'],
@@ -1500,6 +1543,7 @@ export function generateExpandedTopicQuestion(
         },
         {
           sub: 'modals',
+          tier: 'challenge' as QuestionDifficulty,
           promptHe: 'בחרו את צורת הפועל הנכונה אחרי Modal (should):',
           stimulus: 'We should ___ kind words to everyone.',
           options: ['use', 'using', 'used', 'to use'],
@@ -1508,8 +1552,18 @@ export function generateExpandedTopicQuestion(
           exp: 'אחרי should הפועל תמיד נשאר בצורת הבסיס הנקייה (V1): use!',
         },
       ];
-      const filtered = subSkill ? items.filter((i) => i.sub === subSkill) : items;
-      const it = pick(filtered.length > 0 ? filtered : items);
+      let pool = subSkill ? items.filter((i) => i.sub === subSkill) : items;
+      if (pool.length === 0) pool = items;
+      if (!subSkill) {
+        const diffPool =
+          difficulty === 'basic'
+            ? pool.filter((i) => i.tier !== 'challenge')
+            : difficulty === 'challenge'
+              ? pool.filter((i) => i.tier !== 'basic')
+              : pool;
+        if (diffPool.length > 0) pool = diffPool;
+      }
+      const it = pickNonRepeating('eng-modals-cond-7', pool, (i) => i.stimulus);
       return {
         id: qid('emc7'),
         topicId,

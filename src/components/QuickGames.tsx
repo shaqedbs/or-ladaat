@@ -11,7 +11,7 @@ import { HEBREW_LETTERS, HEBREW_WORD_BANK, TRACING_SPECIAL_WORDS } from '../data
 import { generateQuestionForTopic } from '../engine/diagnostic';
 import { generateAiEnglishSpeakingWords } from '../engine/gemini';
 import type { ChildProfile, Question, Subject } from '../types';
-import { getQuestionFingerprint } from '../utils/antiRepeat';
+import { getQuestionFingerprint, pickNonRepeating } from '../utils/antiRepeat';
 import { g, resolveGenderedHebrew } from '../utils/hebrew';
 import {
   compareSpokenEnglish,
@@ -138,6 +138,15 @@ export const QuickGames: React.FC<QuickGamesProps> = ({
   );
 };
 
+function fisherYates<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 /* =========================================================================
    HEBREW KINDERGARTEN: LETTER & WORD TRACING STUDIO + PICTURE-WORD MATCH
    ========================================================================= */
@@ -158,18 +167,22 @@ const HebrewKinderGames: React.FC<{
   const activeWord = TRACING_SPECIAL_WORDS[selectedWordIdx % TRACING_SPECIAL_WORDS.length];
   const activeLetter = HEBREW_LETTERS[selectedLetterIdx % HEBREW_LETTERS.length];
 
-  // Picture-Word Match state (pure lazy state initialization, unique emojis per round)
+  // Picture-Word Match state (pure lazy state initialization, unique emojis per round, unbiased non-repeating selection)
   const makeHebrewRound = () => {
-    const shuffled = [...HEBREW_WORD_BANK].sort(() => Math.random() - 0.5);
     const picked: typeof HEBREW_WORD_BANK = [];
     const usedEmojis = new Set<string>();
-    for (const item of shuffled) {
-      if (usedEmojis.has(item.emoji)) continue;
+    const usedPlains = new Set<string>();
+    while (picked.length < 5) {
+      const candidates = HEBREW_WORD_BANK.filter(
+        (item) => !usedPlains.has(item.plain) && !usedEmojis.has(item.emoji)
+      );
+      if (candidates.length === 0) break;
+      const item = pickNonRepeating('quick:hebrew-match', candidates, (w) => w.plain);
+      usedPlains.add(item.plain);
       usedEmojis.add(item.emoji);
       picked.push(item);
-      if (picked.length >= 5) break;
     }
-    const pics = [...picked].sort(() => Math.random() - 0.5);
+    const pics = fisherYates(picked);
     return { words: picked, pics };
   };
   const [hebrewRound, setHebrewRound] = useState(makeHebrewRound);
@@ -348,7 +361,14 @@ const HebrewKinderGames: React.FC<{
 
       {tab === 'match' && (
         <section className="card-panel">
-          <div className="kinder-gesture-guide" role="button" tabIndex={0} onClick={() => speakHebrew('לַחֲצִי עַל מִלָּה וְאַחַר כָּךְ לַחֲצִי עַל הַתְּמוּנָה שֶׁלָּהּ!')}>
+          <div
+            className="kinder-gesture-guide"
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              if (soundEnabled) speakHebrew('לַחֲצִי עַל מִלָּה וְאַחַר כָּךְ לַחֲצִי עַל הַתְּמוּנָה שֶׁלָּהּ!');
+            }}
+          >
             <div className="gesture-steps-icons">
               <span>👆 🔊</span>
               <span className="gesture-arrow">←</span>
@@ -466,9 +486,12 @@ const MultiplicationGame: React.FC<{
   useEffect(() => () => clearNextTimer(), []);
 
   const pickNextPair = (table: number | 'all'): [number, number] => {
-    const a = table === 'all' ? Math.floor(Math.random() * 8) + 2 : table;
-    const b = Math.floor(Math.random() * 8) + 2;
-    return [a, b];
+    const factors = [2, 3, 4, 5, 6, 7, 8, 9];
+    const candidates: [number, number][] =
+      table === 'all'
+        ? factors.flatMap((a) => factors.map((b): [number, number] => [a, b]))
+        : factors.map((b): [number, number] => [table, b]);
+    return pickNonRepeating(`quick:mul:${table}`, candidates, ([a, b]) => `${a}x${b}`);
   };
 
   const resetForPair = (nextPair: [number, number]) => {
@@ -650,20 +673,24 @@ const EnglishMiniGames: React.FC<{
   }, [child.grade]);
 
   const makeEnglishRound = (source: typeof ENGLISH_VOCAB_LIST) => {
-    const shuffled = [...source].sort(() => Math.random() - 0.5);
     const words: typeof ENGLISH_VOCAB_LIST = [];
     const seenEn = new Set<string>();
     const seenHe = new Set<string>();
-    for (const w of shuffled) {
-      const enKey = w.en.trim().toLowerCase();
-      const heKey = w.he.trim();
-      if (seenEn.has(enKey) || seenHe.has(heKey)) continue;
-      seenEn.add(enKey);
-      seenHe.add(heKey);
-      words.push(w);
-      if (words.length >= 6) break;
+    while (words.length < 6) {
+      const candidates = source.filter(
+        (w) => !seenEn.has(w.en.trim().toLowerCase()) && !seenHe.has(w.he.trim())
+      );
+      if (candidates.length === 0) break;
+      const picked = pickNonRepeating(
+        `quick:eng-match:${child.grade}`,
+        candidates,
+        (w) => w.en.trim().toLowerCase()
+      );
+      seenEn.add(picked.en.trim().toLowerCase());
+      seenHe.add(picked.he.trim());
+      words.push(picked);
     }
-    const he = [...words].sort(() => Math.random() - 0.5);
+    const he = fisherYates(words);
     return { words, he };
   };
   const [engRound, setEngRound] = useState(() => makeEnglishRound(pool));
@@ -981,7 +1008,7 @@ const EnglishMiniGames: React.FC<{
                     className={`match-card ${isPicked ? 'picked' : ''} ${isDone ? 'matched' : ''}`}
                     onClick={() => {
                       setPickedEn(w.en);
-                      speakEnglish(w.en, englishAccent, false);
+                      if (soundEnabled) speakEnglish(w.en, englishAccent, false);
                     }}
                   >
                     <Volume2 size={15} /> <span>{w.en}</span>
@@ -1080,14 +1107,20 @@ const EnglishMiniGames: React.FC<{
             <button
               type="button"
               className="btn btn-soft"
-              onClick={() => speakEnglish(currentSpeak.en, englishAccent, false)}
+              disabled={!soundEnabled}
+              onClick={() => {
+                if (soundEnabled) speakEnglish(currentSpeak.en, englishAccent, false);
+              }}
             >
               <Volume2 size={18} /> השמע
             </button>
             <button
               type="button"
               className="btn btn-soft"
-              onClick={() => speakEnglish(currentSpeak.en, englishAccent, true)}
+              disabled={!soundEnabled}
+              onClick={() => {
+                if (soundEnabled) speakEnglish(currentSpeak.en, englishAccent, true);
+              }}
             >
               🐢 לאט
             </button>
@@ -1095,7 +1128,10 @@ const EnglishMiniGames: React.FC<{
               <button
                 type="button"
                 className="btn btn-soft"
-                onClick={() => speakEnglish(currentSpeak.sentence, englishAccent, false)}
+                disabled={!soundEnabled}
+                onClick={() => {
+                  if (soundEnabled) speakEnglish(currentSpeak.sentence, englishAccent, false);
+                }}
               >
                 <Volume2 size={18} /> השמע במשפט
               </button>
@@ -1134,7 +1170,10 @@ const EnglishMiniGames: React.FC<{
                   <button
                     type="button"
                     className="btn btn-soft btn-sm"
-                    onClick={() => playTrackedAudioUrl(recordedUrl)}
+                    disabled={!soundEnabled}
+                    onClick={() => {
+                      if (soundEnabled) playTrackedAudioUrl(recordedUrl);
+                    }}
                   >
                     <Volume2 size={16} /> {g(child, 'שמע את ההקלטה שלי', 'שמעי את ההקלטה שלי')}
                   </button>
@@ -1183,7 +1222,14 @@ const GeometryLabGame: React.FC<{
       return ['geo-angles-4', 'geo-rect-area-4', 'geo-triangles-5', 'geo-quads-5', 'geo-units-5'];
     }
     if (child.grade >= 7) {
-      return ['geo-triangles-5', 'geo-quads-5', 'geo-units-5', 'geo-circle-6', 'geo-solids-6', 'geo-angles-7'];
+      return [
+        'geo-triangles-5',
+        'geo-quads-5',
+        'geo-units-5',
+        'geo-circle-6',
+        'geo-solids-6',
+        'geo-angles-parallel-7',
+      ];
     }
     return ['geo-triangles-5', 'geo-quads-5', 'geo-units-5', 'geo-circle-6', 'geo-solids-6'];
   }, [child.grade]);
@@ -1194,7 +1240,7 @@ const GeometryLabGame: React.FC<{
   const makeQuestion = (topicFilter: string, seen?: Set<string>): Question => {
     const tid =
       topicFilter === 'all'
-        ? topicPool[Math.floor(Math.random() * topicPool.length)]
+        ? pickNonRepeating(`quick:geo-topic:${child.grade}`, topicPool, (t) => t)
         : topicFilter;
     return generateQuestionForTopic(tid, child.grade, undefined, seen);
   };
@@ -1265,7 +1311,7 @@ const GeometryLabGame: React.FC<{
     'geo-units-5': '⚖️ יחידות מידה',
     'geo-circle-6': '⭕ מעגל ועיגול',
     'geo-solids-6': '📦 נפח תיבה וקובייה',
-    'geo-angles-7': '📐 זוויות קודקודיות וצמודות',
+    'geo-angles-parallel-7': '📐 זוויות קודקודיות וצמודות',
   };
 
   return (
@@ -1349,7 +1395,7 @@ const GeometryLabGame: React.FC<{
                 disabled={!typed.trim()}
                 onClick={() => submitAnswer(typed)}
               >
-                <Check size={17} /> בדוק תשובה
+                <Check size={17} /> {g(child, 'בדוק תשובה', 'בדקי תשובה')}
               </button>
             </div>
           )

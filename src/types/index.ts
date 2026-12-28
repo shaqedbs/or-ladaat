@@ -66,6 +66,8 @@ export interface Question {
   stimulusDir?: 'ltr' | 'rtl';
   /** Optional audio text for English TTS */
   audioText?: string;
+  /** Explicitly allow playing audioText during answering phase (e.g., phonics listening prompts) */
+  allowAudioAnswer?: boolean;
   /** Optional reading passage for reading comprehension */
   passage?: {
     title: string;

@@ -19,6 +19,7 @@ import {
   type ConceptEntry,
 } from '../data/conceptGlossary';
 import { getTopicsBySubject } from '../data/curriculum';
+import { areEnglishAnswersEquivalent, getSafeEnglishAudio } from '../data/englishBank';
 import { generateQuestionForTopic } from '../engine/diagnostic';
 import { getAlternativeExplanations, getLessonStoryIntro, sanitizeHintNoSpoiler } from '../engine/teacherExplainer';
 import type { ChildProfile, CurriculumTopic, GradeLevel, Question, Subject } from '../types';
@@ -276,18 +277,24 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     });
   }, [initialTopic, activeTopic, onClose]);
 
+  useEffect(() => {
+    return () => stopSpeaking();
+  }, []);
+
   const checkWarmupAnswer = (rawAns: string) => {
     if (!warmupQ) return;
     const stripNikud = (s: string) => s.replace(/[\u0591-\u05C7]/g, '');
     const norm = (s: string) =>
       stripNikud(s)
+        .replace(/[\u2018\u2019]/g, "'")
         .trim()
         .toLowerCase()
         .replace(/,/g, '')
         .replace(/[.!?״"°]+$/g, '')
         .replace(/\s+/g, ' ');
     const userN = norm(rawAns);
-    const accepted = [warmupQ.correctAnswer, ...(warmupQ.acceptedAnswers || [])].map(norm);
+    const acceptedRaw = [warmupQ.correctAnswer, ...(warmupQ.acceptedAnswers || [])];
+    const accepted = acceptedRaw.map(norm);
     let ok = accepted.includes(userN);
     if (!ok) {
       const userNum = Number(userN);
@@ -298,6 +305,9 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
         });
       }
     }
+    if (!ok && (warmupQ.subject === 'english' || /[A-Za-z]/.test(rawAns))) {
+      ok = acceptedRaw.some((acc) => areEnglishAnswersEquivalent(rawAns, acc));
+    }
     if (ok) {
       playSound('correct', soundEnabled);
       setWarmupStatus('correct');
@@ -306,6 +316,12 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
       setWarmupStatus('try-again');
     }
   };
+
+  const safeWarmupAudio = useMemo(() => {
+    if (!warmupQ) return null;
+    const phase = warmupStatus === 'correct' || warmupStatus === 'revealed' ? 'feedback' : 'answering';
+    return getSafeEnglishAudio(warmupQ, phase);
+  }, [warmupQ, warmupStatus]);
 
   const lessonIntroText = useMemo(
     () => (activeTopic ? getLessonStoryIntro(activeTopic, child) : ''),
@@ -430,7 +446,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                 <button
                   type="button"
                   className="btn btn-soft btn-xs"
-                  onClick={() => speakHebrew(catalogIntroText, false)}
+                  disabled={!soundEnabled}
+                  onClick={() => {
+                    if (soundEnabled) speakHebrew(catalogIntroText, false);
+                  }}
                   aria-label="הקרא הנחיה"
                 >
                   <Volume2 size={15} /> {g(child, 'שְׁמַע', 'שִׁמְעִי')}
@@ -511,9 +530,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                       <button
                         type="button"
                         className="kinder-opt-speak-pill lesson-cat-speak-btn"
+                        disabled={!soundEnabled}
                         onClick={(e) => {
                           e.stopPropagation();
-                          speakHebrew(`${topic.title}. ${topic.shortDesc}`, false);
+                          if (soundEnabled) speakHebrew(`${topic.title}. ${topic.shortDesc}`, false);
                         }}
                         title={g(child, 'שמע על הנושא', 'שמעי על הנושא')}
                         aria-label={`הקרא ${topic.title}`}
@@ -571,9 +591,12 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                     <button
                       type="button"
                       className="btn btn-soft btn-sm"
-                      onClick={() =>
-                        speakHebrew(`${activeTopic.summary.title}. ${lessonIntroText} טיפ זהב: ${activeTopic.summary.tip}`)
-                      }
+                      disabled={!soundEnabled}
+                      onClick={() => {
+                        if (soundEnabled) {
+                          speakHebrew(`${activeTopic.summary.title}. ${lessonIntroText} טיפ זהב: ${activeTopic.summary.tip}`);
+                        }
+                      }}
                     >
                       <Volume2 size={16} /> הקרא לי בקול
                     </button>
@@ -630,7 +653,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() => speakHebrew(`${rule.heading}. ${rule.body}`)}
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) speakHebrew(`${rule.heading}. ${rule.body}`);
+                            }}
                           >
                             <Volume2 size={14} /> הקרא
                           </button>
@@ -661,7 +687,12 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                                 <button
                                   type="button"
                                   className="audio-mini-btn"
-                                  onClick={() => speakEnglish(rule.example!.replace(/\|/g, '. '), englishAccent, false)}
+                                  disabled={!soundEnabled}
+                                  onClick={() => {
+                                    if (soundEnabled) {
+                                      speakEnglish(rule.example!.replace(/\|/g, '. '), englishAccent, false);
+                                    }
+                                  }}
                                   title="השמע דוגמה באנגלית"
                                 >
                                   <Volume2 size={16} />
@@ -788,14 +819,20 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() => speakEnglish(workedExample.audioText!, englishAccent, false)}
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) speakEnglish(workedExample.audioText!, englishAccent, false);
+                            }}
                           >
                             <Volume2 size={15} /> {g(child, 'האזן באנגלית', 'האזיני באנגלית')}
                           </button>
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() => speakEnglish(workedExample.audioText!, englishAccent, true)}
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) speakEnglish(workedExample.audioText!, englishAccent, true);
+                            }}
                           >
                             🐢 לאט וברור
                           </button>
@@ -805,12 +842,15 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                         <button
                           type="button"
                           className="btn btn-soft btn-xs"
-                          onClick={() =>
-                            speakHebrew(
-                              workedExample.audioHe || resolveGenderedHebrew(workedExample.promptHe, child),
-                              false
-                            )
-                          }
+                          disabled={!soundEnabled}
+                          onClick={() => {
+                            if (soundEnabled) {
+                              speakHebrew(
+                                workedExample.audioHe || resolveGenderedHebrew(workedExample.promptHe, child),
+                                false
+                              );
+                            }
+                          }}
                         >
                           <Volume2 size={15} /> הקרא בקול
                         </button>
@@ -853,7 +893,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                                 <button
                                   type="button"
                                   className="audio-mini-btn"
-                                  onClick={() => speakHebrew(resolvedStep, false)}
+                                  disabled={!soundEnabled}
+                                  onClick={() => {
+                                    if (soundEnabled) speakHebrew(resolvedStep, false);
+                                  }}
                                   aria-label={`הקרא שלב ${idx + 1}`}
                                   title="הקרא שלב זה"
                                 >
@@ -935,21 +978,30 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                       ))}
                     </div>
                   )}
-                  {(warmupQ.audioText || warmupQ.audioHe || isKindergarten) && (
+                  {(safeWarmupAudio || warmupQ.audioHe || isKindergarten) && (
                     <div className="audio-controls-row" style={{ margin: '8px 0' }}>
-                      {warmupQ.audioText && (
+                      {safeWarmupAudio && (
                         <>
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() => speakEnglish(warmupQ.audioText!, englishAccent, false)}
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) speakEnglish(safeWarmupAudio.text, englishAccent, false);
+                            }}
                           >
-                            <Volume2 size={15} /> {g(child, 'האזן באנגלית', 'האזיני באנגלית')}
+                            <Volume2 size={15} />{' '}
+                            {safeWarmupAudio.isBlanked
+                              ? g(child, 'האזן למשפט (עם מקום ריק)', 'האזיני למשפט (עם מקום ריק)')
+                              : g(child, 'האזן באנגלית', 'האזיני באנגלית')}
                           </button>
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() => speakEnglish(warmupQ.audioText!, englishAccent, true)}
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) speakEnglish(safeWarmupAudio.text, englishAccent, true);
+                            }}
                           >
                             🐢 לאט וברור
                           </button>
@@ -959,12 +1011,15 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                         <button
                           type="button"
                           className="btn btn-soft btn-xs"
-                          onClick={() =>
-                            speakHebrew(
-                              warmupQ.audioHe || resolveGenderedHebrew(warmupQ.promptHe, child),
-                              false
-                            )
-                          }
+                          disabled={!soundEnabled}
+                          onClick={() => {
+                            if (soundEnabled) {
+                              speakHebrew(
+                                warmupQ.audioHe || resolveGenderedHebrew(warmupQ.promptHe, child),
+                                false
+                              );
+                            }
+                          }}
                         >
                           <Volume2 size={15} /> הקרא בקול
                         </button>
@@ -1006,19 +1061,25 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                               'האזיני למשפט באנגלית, חזרי עליו בקול ברור ורגוע, ואז לחצי על כפתור האישור למטה!'
                             )}
                           </p>
-                          {warmupQ.audioText && (
+                          {safeWarmupAudio && (
                             <div className="chip-row">
                               <button
                                 type="button"
                                 className="btn btn-soft"
-                                onClick={() => speakEnglish(warmupQ.audioText!, englishAccent, false)}
+                                disabled={!soundEnabled}
+                                onClick={() => {
+                                  if (soundEnabled) speakEnglish(safeWarmupAudio.text, englishAccent, false);
+                                }}
                               >
                                 <Volume2 size={17} /> {g(child, 'השמע ושמע שוב', 'השמיעי ושמעי שוב')}
                               </button>
                               <button
                                 type="button"
                                 className="btn btn-soft"
-                                onClick={() => speakEnglish(warmupQ.audioText!, englishAccent, true)}
+                                disabled={!soundEnabled}
+                                onClick={() => {
+                                  if (soundEnabled) speakEnglish(safeWarmupAudio.text, englishAccent, true);
+                                }}
                               >
                                 🐢 השמעה איטית
                               </button>
@@ -1038,8 +1099,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                       ) : warmupQ.options && warmupQ.options.length > 0 ? (
                         <div className={`options-grid ${isKindergarten ? 'kinder-options' : ''}`}>
                           {warmupQ.options.map((opt) => {
+                            const displayOpt = resolveGenderedHebrew(opt, child);
+                            const isLtrOpt = /^[A-Za-z0-9\s.,?!'"’‘/-]+$/.test(displayOpt);
                             const emojiMatch = isKindergarten
-                              ? opt.match(/^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*(.*)$/u)
+                              ? displayOpt.match(/^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*(.*)$/u)
                               : null;
                             return (
                               <div key={opt} className={`option-btn-shell ${isKindergarten ? 'kinder-opt-shell' : ''}`}>
@@ -1054,21 +1117,22 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                                       {emojiMatch[2] && <span className="kinder-opt-word-sub">{emojiMatch[2]}</span>}
                                     </span>
                                   ) : warmupQ.subject === 'math' || warmupQ.subject === 'geometry' ? (
-                                    <BidiMathText text={opt} separateEquations={false} />
+                                    <BidiMathText text={displayOpt} separateEquations={false} />
                                   ) : (
-                                    <span dir={warmupQ.stimulusDir || 'auto'}>{opt}</span>
+                                    <bdi dir={isLtrOpt ? 'ltr' : 'auto'}>{displayOpt}</bdi>
                                   )}
                                 </button>
                                 {isKindergarten && (
                                   <button
                                     type="button"
                                     className="kinder-opt-speak-pill"
+                                    disabled={!soundEnabled}
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      speakHebrew(opt, false);
+                                      if (soundEnabled) speakHebrew(displayOpt, false);
                                     }}
                                     title={g(child, 'שמע אפשרות זו', 'שמעי אפשרות זו')}
-                                    aria-label={`הקרא ${opt}`}
+                                    aria-label={`הקרא ${displayOpt}`}
                                   >
                                     <Volume2 size={16} />
                                   </button>
@@ -1147,6 +1211,9 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           <input
                             type="text"
                             dir={warmupQ.subject === 'hebrew' ? 'rtl' : 'ltr'}
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                             className="big-answer-input"
                             placeholder={warmupQ.kind === 'numeric-input' ? 'הקלידו מספר...' : 'הקלידו תשובה...'}
                             value={warmupInput}
@@ -1185,9 +1252,12 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() =>
-                              speakHebrew(sanitizeHintNoSpoiler(warmupQ.hints[0], warmupQ.correctAnswer, child), false)
-                            }
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) {
+                                speakHebrew(sanitizeHintNoSpoiler(warmupQ.hints[0], warmupQ.correctAnswer, child), false);
+                              }
+                            }}
                             aria-label="הקרא רמז"
                           >
                             <Volume2 size={14} /> הקרא רמז
@@ -1208,7 +1278,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           : (
                             <>
                               💡 מעולה ששאלת! התשובה היא{' '}
-                              <BidiMathText text={warmupQ.correctAnswer} separateEquations={false} /> — הנה הדרך הפשוטה:
+                              <bdi dir="auto">
+                                <BidiMathText text={warmupQ.correctAnswer} separateEquations={false} />
+                              </bdi>{' '}
+                              — הנה הדרך הפשוטה:
                             </>
                           )}
                       </strong>
@@ -1225,7 +1298,10 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                                   <button
                                     type="button"
                                     className="audio-mini-btn"
-                                    onClick={() => speakHebrew(resolvedStep, false)}
+                                    disabled={!soundEnabled}
+                                    onClick={() => {
+                                      if (soundEnabled) speakHebrew(resolvedStep, false);
+                                    }}
                                     aria-label={`הקרא שלב ${idx + 1}`}
                                     title="הקרא שלב זה"
                                   >
@@ -1349,11 +1425,14 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() =>
-                              speakHebrew(
-                                `${conceptAnswer.entry!.term}: ${conceptAnswer.entry!.simpleExplain} לדוגמה: ${conceptAnswer.entry!.example}`
-                              )
-                            }
+                            disabled={!soundEnabled}
+                            onClick={() => {
+                              if (soundEnabled) {
+                                speakHebrew(
+                                  `${conceptAnswer.entry!.term}: ${conceptAnswer.entry!.simpleExplain} לדוגמה: ${conceptAnswer.entry!.example}`
+                                );
+                              }
+                            }}
                           >
                             <Volume2 size={14} /> הקרא
                           </button>
