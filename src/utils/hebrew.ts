@@ -86,16 +86,37 @@ export function gradeLabel(grade: GradeLevel | number): string {
 export function gradeEstimateDescription(
   estGrade: number,
   childGrade: GradeLevel,
-  subject?: Subject
+  subject?: Subject,
+  genderOrChild?: Gender | ChildProfile | 'boy' | 'girl'
 ): string {
   if (childGrade === 0) {
+    const isMale =
+      typeof genderOrChild === 'string'
+        ? genderOrChild === 'male' || genderOrChild === 'boy'
+        : genderOrChild?.gender === 'male';
     if (subject === 'math') {
-      if (estGrade >= 0.85) return 'מוכנה לחיבור, חיסור וחשבון של כיתה א׳!';
-      if (estGrade >= 0.45) return 'גן חובה מתקדמת — השוואת כמויות, חיבור וצורות!';
+      if (estGrade >= 0.85) {
+        return isMale
+          ? 'מוכן לחיבור, חיסור וחשבון של כיתה א׳!'
+          : 'מוכנה לחיבור, חיסור וחשבון של כיתה א׳!';
+      }
+      if (estGrade >= 0.45) {
+        return isMale
+          ? 'גן חובה מתקדם — השוואת כמויות, חיבור וצורות!'
+          : 'גן חובה מתקדמת — השוואת כמויות, חיבור וצורות!';
+      }
       return 'גן חובה — מתחילים בחגיגת מספרים, ספירה וצורות!';
     }
-    if (estGrade >= 0.85) return 'מוכנה לקריאת מילים ומשפטים (כיתה א׳)!';
-    if (estGrade >= 0.45) return 'גן חובה מתקדמת — ניקוד וחיבור הברות!';
+    if (estGrade >= 0.85) {
+      return isMale
+        ? 'מוכן לקריאת מילים ומשפטים (כיתה א׳)!'
+        : 'מוכנה לקריאת מילים ומשפטים (כיתה א׳)!';
+    }
+    if (estGrade >= 0.45) {
+      return isMale
+        ? 'גן חובה מתקדם — ניקוד וחיבור הברות!'
+        : 'גן חובה מתקדמת — ניקוד וחיבור הברות!';
+    }
     return 'גן חובה — מתחילים בחגיגת אותיות וצלילים!';
   }
   const rounded = Math.round(estGrade * 2) / 2;

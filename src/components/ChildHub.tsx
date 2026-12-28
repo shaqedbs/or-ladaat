@@ -39,6 +39,7 @@ import { generateAdaptiveAiQuestions } from '../engine/gemini';
 import type {
   ChildProfile,
   CurriculumTopic,
+  DiagnosticState,
   ExamPlan,
   GradeLevel,
   Question,
@@ -53,10 +54,11 @@ import {
   getChildSubjects,
   gradeEstimateDescription,
   gradeLabel,
+  resolveGenderedHebrew,
   subjectLabel,
   todayIso,
 } from '../utils/hebrew';
-import { playSound, speakHebrew } from '../utils/sound';
+import { playSound, speakHebrew, stopSpeaking } from '../utils/sound';
 import { ChildAvatar } from './Avatars';
 import { GuidedLessonModal } from './GuidedLessonModal';
 import { SmileyBadge } from './SmileyBadge';
@@ -155,16 +157,38 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   });
   const [riddleChoice, setRiddleChoice] = useState<number | null>(null);
 
-  const isKindergarten = child.grade === 0 || child.id === 'tehila';
+  const isKindergarten = child.grade === 0;
   const childSubjects = getChildSubjects(child);
   const effectiveSubject: Subject = childSubjects.includes(subject) ? subject : childSubjects[0];
-  const diag = child.diagnostics[effectiveSubject] || child.diagnostics.math;
+  const diag: DiagnosticState = child.diagnostics[effectiveSubject] ?? {
+    subject: effectiveSubject,
+    status: 'not-started',
+    currentEstGrade: child.grade,
+    strandEstimates: {},
+    answers: [],
+    recommendedTopicIds: [],
+    strengths: [],
+    areasToGrow: [],
+    updatedAt: 0,
+  };
   const diagTotal = getDiagnosticTotalForSubject(effectiveSubject, child.grade);
   const showReassessmentOffer =
     diag.status === 'completed' &&
     (diag.diagnosticVersion || 1) < DIAGNOSTIC_VERSION &&
     (child.reassessmentDismissedVer?.[effectiveSubject] || 0) < DIAGNOSTIC_VERSION;
   const rank = getChildRank(child);
+  const KINDER_RANK_TITLES: Record<number, [string, string]> = {
+    1: ['סַקְרָן מַתְחִיל', 'סַקְרָנִית מַתְחִילָה'],
+    2: ['חוֹקֵר צָעִיר', 'חוֹקֶרֶת צְעִירָה'],
+    3: ['מַתְמִיד חָרוּץ', 'מַתְמִידָה חֲרוּצָה'],
+    4: ['נַוָּט הַדַּעַת', 'נַוֶּטֶת הַדַּעַת'],
+    5: ['מְגַלֶּה עוֹלָמוֹת', 'מְגַלָּה עוֹלָמוֹת'],
+    6: ['אַלּוּף הַלְּמִידָה', 'אַלּוּפַת הַלְּמִידָה'],
+    7: ['מֵאִיר דֶּרֶךְ', 'מְאִירַת דֶּרֶךְ'],
+    8: ['רַב-אָמָּן אוֹר לָדַעַת', 'רַב-אָמָּנִית אוֹר לָדַעַת'],
+  };
+  const rankPair = KINDER_RANK_TITLES[rank.level];
+  const displayRankTitle = isKindergarten && rankPair ? g(child, rankPair[0], rankPair[1]) : rank.title;
   const today = todayIso();
   const todayDone = child.todayDateIso === today ? child.todayExercises : 0;
   const dailyGoal = Math.max(1, child.dailyGoalCount || 10);
@@ -173,7 +197,17 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const remainingForGame = Math.max(0, dailyGoal - todayDone);
 
   const unseenNote = (child.parentNotes || []).find((n) => !n.seen) || null;
-  const riddle = useMemo(() => getTodaysRiddle(isKindergarten, child.grade), [isKindergarten, child.grade]);
+  const rawRiddle = useMemo(() => getTodaysRiddle(isKindergarten, child.grade), [isKindergarten, child.grade]);
+  const riddle = useMemo(
+    () => ({
+      ...rawRiddle,
+      question: resolveGenderedHebrew(rawRiddle.question, child),
+      audioHe: rawRiddle.audioHe ? resolveGenderedHebrew(rawRiddle.audioHe, child) : undefined,
+      options: rawRiddle.options.map((opt) => resolveGenderedHebrew(opt, child)),
+      explanation: resolveGenderedHebrew(rawRiddle.explanation, child),
+    }),
+    [rawRiddle, child]
+  );
   const riddleAlreadyDone = child.dailyRiddleDoneDate === today;
   const challengeAlreadyDone = child.dailyChallengeDoneDate === today;
 
@@ -233,10 +267,19 @@ export const ChildHub: React.FC<ChildHubProps> = ({
       onSolveDailyRiddle(riddle.coins);
     } else {
       playSound('gentle-try', soundEnabled);
-      if (isKindergarten && soundEnabled) speakHebrew('כמעט! בואי ננסה תשובה אחרת!');
+      if (isKindergarten && soundEnabled) {
+        speakHebrew(g(child, 'כמעט! בוא ננסה תשובה אחרת!', 'כמעט! בואי ננסה תשובה אחרת!'));
+      }
       window.setTimeout(() => setRiddleChoice(null), 900);
     }
   };
+
+  // Stop any active TTS narration when leaving ChildHub
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
 
   // Cancel any in-flight AI call if the child switches subject or leaves screen
   useEffect(() => {
@@ -326,7 +369,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             onClick={onSwitchChild}
             title="חזרה לתפריט הראשי לבחירת ילד"
           >
-            <Home size={17} /> החלף ילד
+            <Home size={17} /> {isKindergarten ? 'הַחְלָפַת יֶלֶד' : 'החלפת ילד'}
           </button>
           <div className="hub-avatar-smiley-wrap">
             <ChildAvatar avatarId={child.avatarId} frameId={child.frameId} size={54} alt={child.name} />
@@ -338,11 +381,13 @@ export const ChildHub: React.FC<ChildHubProps> = ({
           </div>
           <div>
             <div className="hub-greeting">
-              {isKindergarten ? 'שָׁלוֹם תְּהִילָּה!' : `שלום ${child.name}!`}{' '}
-              <span className="rank-pill">{rank.title}</span>
+              {isKindergarten ? `שָׁלוֹם ${child.name}!` : `שלום ${child.name}!`}{' '}
+              <span className="rank-pill">{displayRankTitle}</span>
             </div>
             <div className="hub-subline">
-              {gradeLabel(child.grade)} · {syncStatus === 'synced' ? '☁️ שמור בענן' : '💾 שמור במכשיר'}
+              {isKindergarten
+                ? `גַּן חוֹבָה · ${syncStatus === 'synced' ? '☁️ שָׁמוּר בֶּעָנָן' : '💾 שָׁמוּר בַּמַּכְשִׁיר'}`
+                : `${gradeLabel(child.grade)} · ${syncStatus === 'synced' ? '☁️ שמור בענן' : '💾 שמור במכשיר'}`}
             </div>
           </div>
         </div>
@@ -369,7 +414,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             title={`בחירת קול קריינות אישי ל${child.name}`}
             aria-label="בחירת קול קריינות שלי"
           >
-            <Mic2 size={16} /> {isKindergarten ? 'קול' : 'הקול שלי'}
+            <Mic2 size={16} /> {isKindergarten ? 'קוֹל' : 'הקול שלי'}
           </button>
           <button
             type="button"
@@ -405,9 +450,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <button
                   type="button"
                   className="btn btn-soft btn-sm"
-                  onClick={() => speakHebrew(`הפתעה מ${unseenNote.fromLabel}! ${unseenNote.message}`)}
+                  disabled={!soundEnabled}
+                  title={soundEnabled ? 'הַשְׁמָעַת הַהוֹדָעָה' : 'הַצְּלִילִים מֻשְׁתָּקִים'}
+                  onClick={() => {
+                    if (soundEnabled) speakHebrew(`הפתעה מ${unseenNote.fromLabel}! ${unseenNote.message}`);
+                  }}
                 >
-                  <Volume2 size={16} /> שִׁמְעִי
+                  {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}{' '}
+                  {g(child, 'שְׁמַע', 'שִׁמְעִי')}
                 </button>
               )}
               <button
@@ -431,12 +481,22 @@ export const ChildHub: React.FC<ChildHubProps> = ({
             <div className="reassess-body">
               <h3>
                 {isKindergarten
-                  ? `🌟 ${child.name}, יֵשׁ מִשְׂחַק הֶכֵּרוּת חָדָשׁ וְעוֹד יוֹתֵר מְדוּיָּק!`
+                  ? `🌟 ${child.name}, יֵשׁ מִשְׂחַק הֶכֵּרוּת חָדָשׁ וְעוֹד יוֹתֵר מְדֻיָּק!`
                   : `🎯 ${child.name}, הכנו לך מבחן מיפוי חדש ומקיף יותר ב${subjectLabel(effectiveSubject)}!`}
               </h3>
               <p>
                 {isKindergarten
-                  ? `הַמִּשְׂחָק בּוֹדֵק עוֹד אוֹתִיּוֹת וּמִלִּים כְּדֵי לְהַתְאִים לָךְ דְּרָגָה מְדוּיֶּקֶת! כָּל הַמַּטְבְּעוֹת (${child.coins} 🪙) וְהַגָּן שֶׁלָּךְ נִשְׁמָרִים בְּ-100%!`
+                  ? effectiveSubject === 'math'
+                    ? g(
+                        child,
+                        `הַמִּשְׂחָק בּוֹדֵק עוֹד מִסְפָּרִים, סְפִירָה וְצוּרוֹת כְּדֵי לְהַתְאִים לְךָ דְּרָגָה מְדֻיֶּקֶת! כָּל הַמַּטְבְּעוֹת (${child.coins} 🪙) וְהַגָּן שֶׁלְּךָ נִשְׁמָרִים בְּ-100%!`,
+                        `הַמִּשְׂחָק בּוֹדֵק עוֹד מִסְפָּרִים, סְפִירָה וְצוּרוֹת כְּדֵי לְהַתְאִים לָךְ דְּרָגָה מְדֻיֶּקֶת! כָּל הַמַּטְבְּעוֹת (${child.coins} 🪙) וְהַגָּן שֶׁלָּךְ נִשְׁמָרִים בְּ-100%!`
+                      )
+                    : g(
+                        child,
+                        `הַמִּשְׂחָק בּוֹדֵק עוֹד אוֹתִיּוֹת וּמִלִּים כְּדֵי לְהַתְאִים לְךָ דְּרָגָה מְדֻיֶּקֶת! כָּל הַמַּטְבְּעוֹת (${child.coins} 🪙) וְהַגָּן שֶׁלְּךָ נִשְׁמָרִים בְּ-100%!`,
+                        `הַמִּשְׂחָק בּוֹדֵק עוֹד אוֹתִיּוֹת וּמִלִּים כְּדֵי לְהַתְאִים לָךְ דְּרָגָה מְדֻיֶּקֶת! כָּל הַמַּטְבְּעוֹת (${child.coins} 🪙) וְהַגָּן שֶׁלָּךְ נִשְׁמָרִים בְּ-100%!`
+                      )
                   : g(
                       child,
                       `המבחן החדש (${diagTotal} שאלות) בודק הרבה יותר נושאים כדי להתאים לך במדויק את הרמה. כל המטבעות (${child.coins} 🪙), הנקודות, הגיבורים והמפקדה שלך נשמרים ב-100%!`,
@@ -449,13 +509,23 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <button
                   type="button"
                   className="btn btn-soft btn-sm"
-                  onClick={() =>
+                  disabled={!soundEnabled}
+                  title={soundEnabled ? 'הַשְׁמָעַת הַהֶסְבֵּר' : 'הַצְּלִילִים מֻשְׁתָּקִים'}
+                  onClick={() => {
+                    if (!soundEnabled) return;
+                    const areaText =
+                      effectiveSubject === 'math' ? 'עוֹד מִסְפָּרִים וְצוּרוֹת' : 'עוֹד אוֹתִיּוֹת וּמִלִּים';
                     speakHebrew(
-                      `שלום תהילה! הכנו לך משחק היכרות חדש שבודק עוד אותיות ומספרים. כל המטבעות והגן שלך נשמרים! לחצי על הכפתור הירוק כדי להתחיל.`
-                    )
-                  }
+                      g(
+                        child,
+                        `שָׁלוֹם ${child.name}! הֵכַנּוּ לְךָ מִשְׂחַק הֶכֵּרוּת חָדָשׁ שֶׁבּוֹדֵק ${areaText}. כָּל הַמַּטְבְּעוֹת וְהַגָּן שֶׁלְּךָ נִשְׁמָרִים! לְחַץ עַל הַכַּפְתּוֹר הַיָּרֹק כְּדֵי לְהַתְחִיל.`,
+                        `שָׁלוֹם ${child.name}! הֵכַנּוּ לָךְ מִשְׂחַק הֶכֵּרוּת חָדָשׁ שֶׁבּוֹדֵק ${areaText}. כָּל הַמַּטְבְּעוֹת וְהַגָּן שֶׁלָּךְ נִשְׁמָרִים! לַחֲצִי עַל הַכַּפְתּוֹר הַיָּרֹק כְּדֵי לְהַתְחִיל.`
+                      )
+                    );
+                  }}
                 >
-                  <Volume2 size={16} /> שִׁמְעִי
+                  {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}{' '}
+                  {g(child, 'שְׁמַע', 'שִׁמְעִי')}
                 </button>
               )}
               <button
@@ -464,84 +534,120 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 onClick={() => onStartReassessment(effectiveSubject)}
               >
                 <Compass size={16} />{' '}
-                {g(child, 'כן, בוא נבדוק את הרמה המדויקת!', 'כן, בואי נבדוק את הרמה המדויקת!')}
+                {isKindergarten
+                  ? g(child, 'כֵּן, בּוֹא נִבְדֹּק!', 'כֵּן, בּוֹאִי נִבְדֹּק!')
+                  : g(child, 'כן, בוא נבדוק את הרמה המדויקת!', 'כן, בואי נבדוק את הרמה המדויקת!')}
               </button>
               <button
                 type="button"
                 className="btn btn-soft btn-sm"
                 onClick={() => onDismissReassessment(effectiveSubject)}
               >
-                אולי אחר כך
+                {isKindergarten ? 'אוּלַי אַחַר כָּךְ' : 'אולי אחר כך'}
               </button>
             </div>
           </section>
         )}
 
-        {/* KINDERGARTEN HUB FOR TEHILA — Zero-Reading Visual, Illustrated & Audio-First Playroom! */}
+        {/* KINDERGARTEN HUB — Zero-Reading Visual, Illustrated & Audio-First Playroom! */}
         {isKindergarten ? (
           <div className="kinder-playroom">
             {/* Giant Illustrated Subject Switcher + Talking Helper Mascot */}
             <div className="kinder-top-visual-bar">
-              <div className="kinder-subject-switch" role="tablist" aria-label="בחירת מקצוע לתהילה">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveSubject === 'hebrew'}
-                  className={`kinder-sub-btn ${effectiveSubject === 'hebrew' ? 'active' : ''}`}
-                  onClick={() => {
-                    if (soundEnabled) speakHebrew('אוֹתִיּוֹת וּמִלִּים בְּעִבְרִית!');
-                    onChangeSubject('hebrew');
-                  }}
-                >
-                  <span className="kinder-sub-graphic">📖 א ב ג</span>
-                  <small className="kinder-adult-caption">קְרִיאָה וּכְתִיבָה</small>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveSubject === 'math'}
-                  className={`kinder-sub-btn ${effectiveSubject === 'math' ? 'active' : ''}`}
-                  onClick={() => {
-                    if (soundEnabled) speakHebrew('מִסְפָּרִים וְצוּרוֹת! בּוֹאִי נִסְפֹּר וּנְשַׂחֵק!');
-                    onChangeSubject('math');
-                  }}
-                >
-                  <span className="kinder-sub-graphic">
-                    🔢 <span dir="ltr">1 2 3</span>
-                  </span>
-                  <small className="kinder-adult-caption">חֶשְׁבּוֹן לַגַּן</small>
-                </button>
-                {childSubjects.includes('english') && (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={effectiveSubject === 'english'}
-                    className={`kinder-sub-btn ${effectiveSubject === 'english' ? 'active' : ''}`}
-                    onClick={() => onChangeSubject('english')}
-                  >
-                    <span className="kinder-sub-graphic">
-                      🔤 <span dir="ltr">A B C</span>
-                    </span>
-                    <small className="kinder-adult-caption">אַנְגְּלִית</small>
-                  </button>
-                )}
+              <div className="kinder-subject-switch" role="tablist" aria-label={`בחירת מקצוע ל${child.name}`}>
+                {childSubjects.map((subId) => {
+                  const tabMeta: Record<
+                    Subject,
+                    { graphic: React.ReactNode; caption: string; speech: string }
+                  > = {
+                    hebrew: {
+                      graphic: <>📖 א ב ג</>,
+                      caption: 'קְרִיאָה וּכְתִיבָה',
+                      speech: 'אוֹתִיּוֹת וּמִלִּים בְּעִבְרִית!',
+                    },
+                    math: {
+                      graphic: (
+                        <>
+                          🔢 <span dir="ltr">1 2 3</span>
+                        </>
+                      ),
+                      caption: 'חֶשְׁבּוֹן לַגַּן',
+                      speech: g(
+                        child,
+                        'מִסְפָּרִים וְצוּרוֹת! בּוֹא נִסְפֹּר וּנְשַׂחֵק!',
+                        'מִסְפָּרִים וְצוּרוֹת! בּוֹאִי נִסְפֹּר וּנְשַׂחֵק!'
+                      ),
+                    },
+                    geometry: {
+                      graphic: <>📐 🔺 ⭕</>,
+                      caption: 'גֵּאוֹמֶטְרִיָּה וְצוּרוֹת',
+                      speech: g(
+                        child,
+                        'צוּרוֹת וְגֵאוֹמֶטְרִיָּה! בּוֹא נְגַלֶּה צוּרוֹת!',
+                        'צוּרוֹת וְגֵאוֹמֶטְרִיָּה! בּוֹאִי נְגַלֶּה צוּרוֹת!'
+                      ),
+                    },
+                    english: {
+                      graphic: (
+                        <>
+                          🔤 <span dir="ltr">A B C</span>
+                        </>
+                      ),
+                      caption: 'אַנְגְּלִית',
+                      speech: g(
+                        child,
+                        'אַנְגְּלִית בְּכֵיף! בּוֹא נִלְמַד מִלִּים חֲדָשׁוֹת!',
+                        'אַנְגְּלִית בְּכֵיף! בּוֹאִי נִלְמַד מִלִּים חֲדָשׁוֹת!'
+                      ),
+                    },
+                  };
+                  const meta = tabMeta[subId];
+                  return (
+                    <button
+                      key={subId}
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveSubject === subId}
+                      className={`kinder-sub-btn ${effectiveSubject === subId ? 'active' : ''}`}
+                      onClick={() => {
+                        if (soundEnabled) speakHebrew(meta.speech);
+                        onChangeSubject(subId);
+                      }}
+                    >
+                      <span className="kinder-sub-graphic">{meta.graphic}</span>
+                      <small className="kinder-adult-caption">{meta.caption}</small>
+                    </button>
+                  );
+                })}
               </div>
 
               <button
                 type="button"
                 className="kinder-mascot-guide-btn"
-                onClick={() =>
+                disabled={!soundEnabled}
+                title={soundEnabled ? 'הַשְׁמָעַת הֶסְבֵּר עַל הַמָּסָךְ' : 'הַצְּלִילִים מֻשְׁתָּקִים'}
+                onClick={() => {
+                  if (!soundEnabled) return;
                   speakHebrew(
                     effectiveSubject === 'math'
-                      ? 'שָׁלוֹם תְּהִילָּה! לַחֲצִי עַל הַכַּפְתּוֹר הַגָּדוֹל הַיָּרֹק כְּדֵי לִסְפֹּר תַּפּוּחִים וּלְגַלּוֹת צוּרוֹת, אוֹ לַחֲצִי עַל כָּל תְּמוּנָה שֶׁתִּרְצִי!'
-                      : 'שָׁלוֹם תְּהִילָּה! לַחֲצִי עַל הַכַּפְתּוֹר הַגָּדוֹל הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק! לְמַטָּה יֵשׁ לוּחַ צִיּוּר אוֹתִיּוֹת, מִשְׂחַק תְּמוּנוֹת, וְהַגָּן הַקָּסוּם עִם בּוּעוֹת!'
-                  )
-                }
+                      ? g(
+                          child,
+                          `שָׁלוֹם ${child.name}! לְחַץ עַל הַכַּפְתּוֹר הַגָּדוֹל הַיָּרֹק כְּדֵי לִסְפֹּר תַּפּוּחִים וּלְגַלּוֹת צוּרוֹת, אוֹ לְחַץ עַל כָּל תְּמוּנָה שֶׁתִּרְצֶה!`,
+                          `שָׁלוֹם ${child.name}! לַחֲצִי עַל הַכַּפְתּוֹר הַגָּדוֹל הַיָּרֹק כְּדֵי לִסְפֹּר תַּפּוּחִים וּלְגַלּוֹת צוּרוֹת, אוֹ לַחֲצִי עַל כָּל תְּמוּנָה שֶׁתִּרְצִי!`
+                        )
+                      : g(
+                          child,
+                          `שָׁלוֹם ${child.name}! לְחַץ עַל הַכַּפְתּוֹר הַגָּדוֹל הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק! לְמַטָּה יֵשׁ לוּחַ צִיּוּר אוֹתִיּוֹת, מִשְׂחַק תְּמוּנוֹת, וְהַגָּן הַקָּסוּם עִם בּוּעוֹת!`,
+                          `שָׁלוֹם ${child.name}! לַחֲצִי עַל הַכַּפְתּוֹר הַגָּדוֹל הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק! לְמַטָּה יֵשׁ לוּחַ צִיּוּר אוֹתִיּוֹת, מִשְׂחַק תְּמוּנוֹת, וְהַגָּן הַקָּסוּם עִם בּוּעוֹת!`
+                        )
+                  );
+                }}
                 aria-label="הסבירי לי בקול מה יש במסך"
               >
                 <span className="mascot-guide-emoji">{petEmoji}</span>
                 <span>
-                  <Volume2 size={18} /> הַסְבִּירִי לִי!
+                  {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}{' '}
+                  {soundEnabled ? 'הֶסְבֵּר בְּקוֹל!' : 'מֻשְׁתָּק'}
                 </span>
               </button>
             </div>
@@ -555,7 +661,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     className="kinder-giant-play-cta"
                     onClick={() => {
                       if (diag.status !== 'completed') {
-                        if (soundEnabled) speakHebrew('בּוֹאִי נַתְחִיל לְשַׂחֵק! אֵיזֶה כֵּיף!');
+                        if (soundEnabled) {
+                          speakHebrew(
+                            g(
+                              child,
+                              'בּוֹא נַתְחִיל לְשַׂחֵק! אֵיזֶה כֵּיף!',
+                              'בּוֹאִי נַתְחִיל לְשַׂחֵק! אֵיזֶה כֵּיף!'
+                            )
+                          );
+                        }
                         onStartDiagnostic();
                       } else {
                         if (soundEnabled) speakHebrew('יוֹצְאִים לְהַרְפַּתְקָה הַבָּאָה!');
@@ -571,12 +685,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                         {effectiveSubject === 'math' ? '🍎 🔷 ⭐' : '🌟 א ב 📖'}
                       </span>
                       <strong>
-                        {diag.status !== 'completed' ? 'שַׂחֲקִי עַכְשָׁו!' : 'הַמִּשְׂחָק הַבָּא שֶׁלִּי!'}
+                        {diag.status !== 'completed'
+                          ? g(child, 'שַׂחֵק עַכְשָׁו!', 'שַׂחֲקִי עַכְשָׁו!')
+                          : 'הַמִּשְׂחָק הַבָּא שֶׁלִּי!'}
                       </strong>
                       <small className="kinder-adult-hint">
                         {diag.status !== 'completed'
-                          ? '(להורים: משחק היכרות קצר עם קול ותמונות)'
-                          : '(להורים: המשך המסלול המותאם לתהילה)'}
+                          ? '(לְהוֹרִים: מִשְׂחַק הֶכֵּרוּת קָצָר עִם קוֹל וּתְמוּנוֹת)'
+                          : `(לְהוֹרִים: הֶמְשֵׁךְ הַמַּסְלוּל הַמֻּתְאָם לְ${child.name})`}
                       </small>
                     </span>
                     <span className="kinder-bouncing-hand" aria-hidden="true">
@@ -616,7 +732,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 role="button"
                 tabIndex={0}
                 onClick={() => {
-                  if (soundEnabled) speakHebrew('לוּחַ כְּתִיבָה וְאוֹתִיּוֹת! בּוֹאִי נְצַיֵּר אוֹתִיּוֹת בְּצִבְעֵי קֶשֶׁת!');
+                  if (soundEnabled) {
+                    speakHebrew(
+                      g(
+                        child,
+                        'לוּחַ כְּתִיבָה וְאוֹתִיּוֹת! בּוֹא נְצַיֵּר אוֹתִיּוֹת בְּצִבְעֵי קֶשֶׁת!',
+                        'לוּחַ כְּתִיבָה וְאוֹתִיּוֹת! בּוֹאִי נְצַיֵּר אוֹתִיּוֹת בְּצִבְעֵי קֶשֶׁת!'
+                      )
+                    );
+                  }
                   onOpenQuickGames('writing');
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && onOpenQuickGames('writing')}
@@ -624,20 +748,21 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <button
                   type="button"
                   className="kinder-corner-speak"
+                  disabled={!soundEnabled}
                   onClick={(e) => {
                     e.stopPropagation();
-                    speakHebrew('כָּאן מְצַיְּרִים וְכוֹתְבִים אוֹתִיּוֹת בְּצִבְעֵי קֶשֶׁת!');
+                    if (soundEnabled) speakHebrew('כָּאן מְצַיְּרִים וְכוֹתְבִים אוֹתִיּוֹת בְּצִבְעֵי קֶשֶׁת!');
                   }}
-                  aria-label="שמעי מה יש בלוח הכתיבה"
+                  aria-label="השמעת הסבר על לוח הכתיבה"
                 >
-                  <Volume2 size={18} />
+                  {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
                 </button>
                 <div className="kinder-pic-scene">
                   <span className="kinder-big-glyph">✍️</span>
                   <span className="kinder-mini-visual-badge">א ב ג</span>
                 </div>
                 <h3>צִיּוּר אוֹתִיּוֹת</h3>
-                <small className="kinder-adult-caption">כתיבת א׳–ת׳, תהילה, אבא ואמא</small>
+                <small className="kinder-adult-caption">כְּתִיבַת א׳–ת׳ וּמִלִּים אֲהוּבוֹת</small>
                 <span className="kinder-go-pill">
                   <PenTool size={15} /> ▶️
                 </span>
@@ -648,7 +773,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 role="button"
                 tabIndex={0}
                 onClick={() => {
-                  if (soundEnabled) speakHebrew('מִשְׂחַק תְּמוּנוֹת וּמִלִּים! בּוֹאִי נַתְאִים כָּל תְּמוּנָה לַמִּלָּה שֶׁלָּהּ!');
+                  if (soundEnabled) {
+                    speakHebrew(
+                      g(
+                        child,
+                        'מִשְׂחַק תְּמוּנוֹת וּמִלִּים! בּוֹא נַתְאִים כָּל תְּמוּנָה לַמִּלָּה שֶׁלָּהּ!',
+                        'מִשְׂחַק תְּמוּנוֹת וּמִלִּים! בּוֹאִי נַתְאִים כָּל תְּמוּנָה לַמִּלָּה שֶׁלָּהּ!'
+                      )
+                    );
+                  }
                   onOpenQuickGames('match');
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && onOpenQuickGames('match')}
@@ -656,20 +789,21 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <button
                   type="button"
                   className="kinder-corner-speak"
+                  disabled={!soundEnabled}
                   onClick={(e) => {
                     e.stopPropagation();
-                    speakHebrew('מִשְׂחַק הַתְאָמָה שֶׁל תְּמוּנוֹת וּמִלִּים שְׂמֵחוֹת!');
+                    if (soundEnabled) speakHebrew('מִשְׂחַק הַתְאָמָה שֶׁל תְּמוּנוֹת וּמִלִּים שְׂמֵחוֹת!');
                   }}
-                  aria-label="שמעי מה יש במשחק התמונות"
+                  aria-label="השמעת הסבר על משחק התמונות"
                 >
-                  <Volume2 size={18} />
+                  {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
                 </button>
                 <div className="kinder-pic-scene">
                   <span className="kinder-big-glyph">🐶</span>
                   <span className="kinder-mini-visual-badge">↔️ 🏠</span>
                 </div>
                 <h3>תְּמוּנוֹת וּמִלִּים</h3>
-                <small className="kinder-adult-caption">התאמת תמונות למילים עם קול</small>
+                <small className="kinder-adult-caption">הַתְאָמַת תְּמוּנוֹת לְמִלִּים עִם קוֹל</small>
                 <span className="kinder-go-pill">
                   <Gamepad2 size={15} /> ▶️
                 </span>
@@ -680,7 +814,15 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 role="button"
                 tabIndex={0}
                 onClick={() => {
-                  if (soundEnabled) speakHebrew('הַגָּן הַקָּסוּם שֶׁל תְּהִילָּה! בּוֹאִי נְפַצֵּץ בּוּעוֹת קֶסֶם וּנְשַׂחֵק עִם הַפַּרְפָּר!');
+                  if (soundEnabled) {
+                    speakHebrew(
+                      g(
+                        child,
+                        `הַגָּן הַקָּסוּם שֶׁל ${child.name}! בּוֹא נְפַצֵּץ בּוּעוֹת קֶסֶם וּנְשַׂחֵק עִם הַפַּרְפַּר!`,
+                        `הַגָּן הַקָּסוּם שֶׁל ${child.name}! בּוֹאִי נְפַצֵּץ בּוּעוֹת קֶסֶם וּנְשַׂחֵק עִם הַפַּרְפַּר!`
+                      )
+                    );
+                  }
                   onOpenWorldShop();
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && onOpenWorldShop()}
@@ -688,20 +830,21 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <button
                   type="button"
                   className="kinder-corner-speak"
+                  disabled={!soundEnabled}
                   onClick={(e) => {
                     e.stopPropagation();
-                    speakHebrew('הַגָּן הַקָּסוּם עִם הַפַּרְפָּר, בּוּעוֹת הַקֶּסֶם וְהַחֲנוּת!');
+                    if (soundEnabled) speakHebrew('הַגָּן הַקָּסוּם עִם הַפַּרְפַּר, בּוּעוֹת הַקֶּסֶם וְהַחֲנוּת!');
                   }}
-                  aria-label="שמעי מה יש בגן הקסום"
+                  aria-label="השמעת הסבר על הגן הקסום"
                 >
-                  <Volume2 size={18} />
+                  {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
                 </button>
                 <div className="kinder-pic-garden-thumb">
-                  <img src="./assets/world-kinder-meadow.jpg" alt="הגן הקסום של תהילה" />
+                  <img src="./assets/world-kinder-meadow.jpg" alt={`הגן הקסום של ${child.name}`} />
                   <span className="kinder-thumb-badge">{petEmoji} 🫧</span>
                 </div>
                 <h3>הַגָּן וְהַבּוּעוֹת</h3>
-                <small className="kinder-adult-caption">🪙 {child.coins} מטבעות · בועות ופרפר</small>
+                <small className="kinder-adult-caption">🪙 {child.coins} מַטְבְּעוֹת · בּוּעוֹת וּפַרְפַּר</small>
                 <span className="kinder-go-pill">
                   <Award size={15} /> ▶️
                 </span>
@@ -720,13 +863,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <button
                   type="button"
                   className="kinder-corner-speak"
+                  disabled={!soundEnabled}
                   onClick={(e) => {
                     e.stopPropagation();
-                    speakHebrew('מַתָּנַת הַיּוֹם! מִשְׂחָק קָצָר שֶׁנּוֹתֵן הֲמוֹן מַטְבְּעוֹת!');
+                    if (soundEnabled) speakHebrew('מַתָּנַת הַיּוֹם! מִשְׂחָק קָצָר שֶׁנּוֹתֵן הֲמוֹן מַטְבְּעוֹת!');
                   }}
-                  aria-label="שמעי מה יש בהפתעת היום"
+                  aria-label="השמעת הסבר על הפתעת היום"
                 >
-                  <Volume2 size={18} />
+                  {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
                 </button>
                 <div className="kinder-pic-scene">
                   <span className="kinder-big-glyph">🎁</span>
@@ -734,7 +878,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 </div>
                 <h3>הַפְתָּעַת הַיּוֹם</h3>
                 <small className="kinder-adult-caption">
-                  {challengeAlreadyDone ? 'שחקי עוד הפתעה!' : 'אתגר יומי במטבעות כפולים'}
+                  {challengeAlreadyDone
+                    ? g(child, 'שַׂחֵק עוֹד הַפְתָּעָה!', 'שַׂחֲקִי עוֹד הַפְתָּעָה!')
+                    : 'אֶתְגָּר יוֹמִי בְּמַטְבְּעוֹת כְּפוּלִים'}
                 </small>
                 <span className="kinder-go-pill">
                   <Zap size={15} /> ▶️
@@ -742,17 +888,24 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </div>
             </section>
 
-            {/* AUDIO-FIRST DAILY RIDDLE (With 🔊 Speaker on EVERY Answer Option so Tehila needs ZERO reading!) */}
+            {/* AUDIO-FIRST DAILY RIDDLE (With 🔊 Speaker on EVERY Answer Option!) */}
             <section className="card-panel daily-riddle-card kinder-riddle-card">
               <div className="riddle-head">
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() =>
-                    speakHebrew(`${riddle.audioHe || riddle.question} הָאֶפְשָׁרֻיּוֹת הֵן: ${riddle.options.join(', ')}`)
-                  }
+                  disabled={!soundEnabled}
+                  title={soundEnabled ? 'הַשְׁמָעַת הַחִידָה' : 'הַצְּלִילִים מֻשְׁתָּקִים'}
+                  onClick={() => {
+                    if (soundEnabled) {
+                      speakHebrew(
+                        `${riddle.audioHe || riddle.question} הָאֶפְשָׁרֻיּוֹת הֵן: ${riddle.options.join(', ')}`
+                      );
+                    }
+                  }}
                 >
-                  <Volume2 size={18} /> {riddle.emoji} שִׁמְעִי אֶת הַחִידָה! 🔊
+                  {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />} {riddle.emoji}{' '}
+                  {soundEnabled ? g(child, 'שְׁמַע אֶת הַחִידָה! 🔊', 'שִׁמְעִי אֶת הַחִידָה! 🔊') : 'מֻשְׁתָּק'}
                 </button>
                 <span className="riddle-cat-pill">
                   {riddle.emoji} חִידַת הַיּוֹם · +{riddle.coins} 🪙
@@ -760,7 +913,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               </div>
               <h3 className="kinder-riddle-text">{riddle.question}</h3>
               {riddleAlreadyDone ? (
-                <div className="done-chip">🌟 כָּל הַכָּבוֹד! פָּתַרְתְּ אֶת חִידַת הַיּוֹם (+{riddle.coins} 🪙)!</div>
+                <div className="done-chip">
+                  🌟 כָּל הַכָּבוֹד! {g(child, 'פָּתַרְתָּ', 'פָּתַרְתְּ')} אֶת חִידַת הַיּוֹם (+{riddle.coins} 🪙)!
+                </div>
               ) : (
                 <div className="riddle-options-row kinder-riddle-opts">
                   {riddle.options.map((opt, i) => (
@@ -777,11 +932,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       <button
                         type="button"
                         className="kinder-opt-speak-btn"
-                        onClick={() => speakHebrew(opt, false)}
-                        title="שמעי אפשרות זו"
+                        disabled={!soundEnabled}
+                        onClick={() => {
+                          if (soundEnabled) speakHebrew(opt, false);
+                        }}
+                        title={soundEnabled ? 'הַשְׁמָעַת הָאֶפְשָׁרוּת' : 'הַצְּלִילִים מֻשְׁתָּקִים'}
                         aria-label={`הקרא ${opt}`}
                       >
-                        <Volume2 size={16} />
+                        {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
                       </button>
                     </div>
                   ))}
@@ -796,13 +954,19 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   <h2>
                     {effectiveSubject === 'math'
                       ? '🔢 מִשְׂחֲקֵי מִסְפָּרִים וְצוּרוֹת'
-                      : '🗺️ הַשְּׁלָבִים שֶׁל תְּהִילָּה'}
+                      : `🗺️ הַשְּׁלָבִים שֶׁל ${child.name}`}
                   </h2>
-                  <p className="kinder-adult-caption">לַחֲצִי עַל 🔊 לִשְׁמֹעַ, וְעַל ▶️ כְּדֵי לְשַׂחֵק!</p>
+                  <p className="kinder-adult-caption">
+                    {g(
+                      child,
+                      'לְחַץ עַל 🔊 לִשְׁמֹעַ, וְעַל ▶️ כְּדֵי לְשַׂחֵק!',
+                      'לַחֲצִי עַל 🔊 לִשְׁמֹעַ, וְעַל ▶️ כְּדֵי לְשַׂחֵק!'
+                    )}
+                  </p>
                 </div>
                 {diag.status === 'completed' && (
                   <button type="button" className="btn btn-soft btn-sm" onClick={onStartDiagnostic}>
-                    🔄 משחק היכרות מחדש
+                    🔄 מִשְׂחַק הֶכֵּרוּת מֵחָדָשׁ
                   </button>
                 )}
               </div>
@@ -832,11 +996,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                         <button
                           type="button"
                           className="kinder-corner-speak inline"
-                          onClick={() => speakHebrew(`${topic.title}. ${topic.shortDesc}`)}
-                          title="שמעי מה עושים בשלב הזה"
+                          disabled={!soundEnabled}
+                          onClick={() => {
+                            if (soundEnabled) speakHebrew(`${topic.title}. ${topic.shortDesc}`);
+                          }}
+                          title={soundEnabled ? 'הַשְׁמָעַת הֶסְבֵּר עַל הַשָּׁלָב' : 'הַצְּלִילִים מֻשְׁתָּקִים'}
                           aria-label={`הקרא ${topic.title}`}
                         >
-                          <Volume2 size={20} />
+                          {soundEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
                         </button>
                       </div>
                       <div className="kinder-stage-emoji big">{topic.icon}</div>
@@ -859,11 +1026,19 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           type="button"
                           className="btn btn-primary btn-lg kinder-stage-play"
                           onClick={() => {
-                            if (soundEnabled) speakHebrew(`בּוֹאִי נְשַׂחֵק ${topic.title}!`);
+                            if (soundEnabled) {
+                              speakHebrew(
+                                g(
+                                  child,
+                                  `בּוֹא נְשַׂחֵק ${topic.title}!`,
+                                  `בּוֹאִי נְשַׂחֵק ${topic.title}!`
+                                )
+                              );
+                            }
                             onStartJourneyTopic(tid);
                           }}
                         >
-                          <Play size={22} fill="currentColor" /> שַׂחֲקִי!
+                          <Play size={22} fill="currentColor" /> {g(child, 'שַׂחֵק!', 'שַׂחֲקִי!')}
                         </button>
                       </div>
                     </div>
@@ -880,51 +1055,58 @@ export const ChildHub: React.FC<ChildHubProps> = ({
           <div className="subject-landing-stage">
             <section className="subject-chooser-hero">
               <div className="subject-chooser-head">
-                <h1>
-                  {g(
-                    child,
-                    `באיזה מקצוע נלמד היום, ${child.name}?`,
-                    `באיזה מקצוע נלמד היום, ${child.name}?`
-                  )}
-                </h1>
+                <h1>באיזה מקצוע נלמד היום, {child.name}?</h1>
                 <p className="muted-note">
                   {g(
                     child,
-                    'בחר מקצוע כדי להיכנס לשיעורים המונפשים, לאבחון ולתרגולים שלך (תוכנית משרד החינוך ג׳–ז׳)!',
-                    'בחרי מקצוע כדי להיכנס לשיעורים המונפשים, לאבחון ולתרגולים שלך (תוכנית משרד החינוך ג׳–ז׳)!'
+                    'בחר מקצוע כדי להיכנס לשיעורים המונפשים, לאבחון ולתרגולים שלך!',
+                    'בחרי מקצוע כדי להיכנס לשיעורים המונפשים, לאבחון ולתרגולים שלך!'
                   )}
                 </p>
               </div>
 
               <div className="subject-chooser-grid">
-                {(
-                  [
-                    {
-                      id: 'math' as Subject,
+                {childSubjects.map((subId) => {
+                  const SUBJECT_CARDS: Record<
+                    Subject,
+                    { id: Subject; title: string; subtitle: string; emoji: string; cls: string }
+                  > = {
+                    hebrew: {
+                      id: 'hebrew',
+                      title: 'קריאה וכתיבה',
+                      subtitle: 'אותיות, ניקוד, קריאת מילים, הבנת משפטים וכתיבה',
+                      emoji: '📖',
+                      cls: 'subj-card-hebrew',
+                    },
+                    math: {
+                      id: 'math',
                       title: 'חשבון',
-                      subtitle: 'מספרים, שברים, עשרוניים, אחוזים, בעיות ואלגברה (ג׳–ז׳)',
+                      subtitle:
+                        child.grade <= 1
+                          ? 'ספירה, חיבור, חיסור, השוואת כמויות וצורות (גן–ב׳)'
+                          : 'מספרים, שברים, עשרוניים, אחוזים, בעיות ואלגברה (ג׳–ז׳)',
                       emoji: '🔢',
                       cls: 'subj-card-math',
                     },
-                    {
-                      id: 'geometry' as Subject,
+                    geometry: {
+                      id: 'geometry',
                       title: 'גאומטריה',
                       subtitle: 'זוויות, מצולעים, שטחים, היקפים, מעגל וגופים (ג׳–ז׳)',
                       emoji: '📐',
                       cls: 'subj-card-geo',
                     },
-                    {
-                      id: 'english' as Subject,
+                    english: {
+                      id: 'english',
                       title: 'אנגלית (English)',
                       subtitle: 'אוצר מילים, זמנים, הבנת הנקרא, הקראה ודיבור (ג׳–ז׳)',
                       emoji: '🔤',
                       cls: 'subj-card-eng',
                     },
-                  ]
-                ).map((sub) => {
+                  };
+                  const sub = SUBJECT_CARDS[subId];
                   const subDiag = child.diagnostics[sub.id];
                   const subTopics = getTopicsBySubject(sub.id).filter((t) =>
-                    sub.id === 'math' ? t.grade >= 2 : true
+                    sub.id === 'math' && child.grade > 1 ? t.grade >= 2 : true
                   );
                   const totalStars = subTopics.reduce((acc, t) => acc + (child.mastery[t.id]?.stars || 0), 0);
                   const hasSaved =
@@ -943,7 +1125,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       <div className="subject-big-top">
                         <span className="subject-big-emoji">{sub.emoji}</span>
                         {hasSaved ? (
-                          <span className="subject-saved-pill">▶️ המשך שמור</span>
+                          <span className="subject-saved-pill">
+                            ▶️ {g(child, 'המשך שמור', 'המשיכי מהמקום השמור')}
+                          </span>
                         ) : (
                           <span className="subject-stars-pill">⭐ {totalStars}</span>
                         )}
@@ -953,7 +1137,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       <div className="subject-big-foot">
                         <span className="subject-status-chip">
                           {subDiag?.status === 'completed'
-                            ? `🎯 ${gradeEstimateDescription(subDiag.currentEstGrade, child.grade, sub.id)}`
+                            ? `🎯 ${gradeEstimateDescription(subDiag.currentEstGrade, child.grade, sub.id, child)}`
                             : '🧭 אבחון היכרות + שיעורים'}
                         </span>
                         <span className="subject-enter-arrow">כניסה ←</span>
@@ -978,7 +1162,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <div className="chip-row">
                   {child.savedPractice && (
                     <button type="button" className="btn btn-primary btn-sm" onClick={onResumeSavedPractice}>
-                      <Play size={15} /> המשך תרגול שמור
+                      <Play size={15} /> {g(child, 'המשך תרגול שמור', 'המשיכי תרגול שמור')}
                     </button>
                   )}
                   {child.savedLesson && savedLessonTopic && (
@@ -994,7 +1178,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                         })
                       }
                     >
-                      <GraduationCap size={15} /> המשך שיעור שמור
+                      <GraduationCap size={15} /> {g(child, 'המשך שיעור שמור', 'המשיכי שיעור שמור')}
                     </button>
                   )}
                 </div>
@@ -1049,12 +1233,12 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     ? g(
                         child,
                         '🎉 כל הכבוד! השלמת את היעד היומי שלך — משחק הבונוס של 60 שניות פתוח עכשיו לשחק, לצבור שיאים ולשדרג ציוד וגיבורים!',
-                        '🎉 כל הכבוד! השלמת את היעד היומי שלך — משחק הבונוס של 60 שניות פתוח עכשיו לשחק, לצבור שיאים ולשדרג ציוד וגיבורים!'
+                        '🎉 כל הכבוד! השלמת את היעד היומי שלך — משחק הבונוס של 60 שניות פתוח עכשיו לשחק, לצבור שיאים ולשדרג ציוד וגיבורות!'
                       )
                     : g(
                         child,
                         `🎯 היעד היומי שלך: ${todayDone} מתוך ${dailyGoal} תרגילים (${goalPct}%). השלם עוד ${remainingForGame} תרגילים כדי לפתוח את משחק הבונוס של 60 שניות — או היכנס לחנות הגיבורים והשדרוגים!`,
-                        `🎯 היעד היומי שלך: ${todayDone} מתוך ${dailyGoal} תרגילים (${goalPct}%). השלימי עוד ${remainingForGame} תרגילים כדי לפתוח את משחק הבונוס של 60 שניות — או היכנסי לחנות הגיבורים והשדרוגים!`
+                        `🎯 היעד היומי שלך: ${todayDone} מתוך ${dailyGoal} תרגילים (${goalPct}%). השלימי עוד ${remainingForGame} תרגילים כדי לפתוח את משחק הבונוס של 60 שניות — או היכנסי לחנות הגיבורות והשדרוגים!`
                       )}
                 </p>
                 <div className="world-landing-goal-bar">
@@ -1069,20 +1253,18 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               <div className="world-landing-cta">
                 <button type="button" className="btn btn-light btn-lg world-enter-big-btn" onClick={onOpenWorldShop}>
                   <Gamepad2 size={22} />
-                  <span>
-                    {g(child, 'כניסה לעולם והחנות שלי ←', 'כניסה לעולם והחנות שלי ←')}
-                  </span>
+                  <span>כניסה לעולם והחנות שלי ←</span>
                 </button>
               </div>
             </section>
           </div>
         ) : (
           /* ================================================================ */
-          /* STAGE 2: INSIDE CHOSEN SUBJECT — BIG TOP BANNER FOR OTHER 2      */
+          /* STAGE 2: INSIDE CHOSEN SUBJECT — BIG TOP BANNER FOR OTHER        */
           /*          SUBJECTS + ALL LEARNING, DIAGNOSTIC & PRACTICE TOOLS!   */
           /* ================================================================ */
           <>
-            {/* BIG PROMINENT TOP BANNER FOR SWITCHING TO THE OTHER TWO SUBJECTS */}
+            {/* BIG PROMINENT TOP BANNER FOR SWITCHING TO OTHER SUBJECTS */}
             <section className="other-subjects-banner" aria-label="מעבר מהיר למקצועות אחרים">
               <div className="active-subject-strip">
                 <button
@@ -1094,7 +1276,13 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 </button>
                 <div className="active-subject-title">
                   <span>
-                    {effectiveSubject === 'math' ? '🔢' : effectiveSubject === 'geometry' ? '📐' : '🔤'}
+                    {effectiveSubject === 'hebrew'
+                      ? '📖'
+                      : effectiveSubject === 'math'
+                        ? '🔢'
+                        : effectiveSubject === 'geometry'
+                          ? '📐'
+                          : '🔤'}
                   </span>
                   <strong>{subjectLabel(effectiveSubject)}</strong>
                 </div>
@@ -1103,7 +1291,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               <div className="other-subjects-switch-group">
                 <span className="other-subjects-label">מעבר מהיר למקצוע אחר:</span>
                 <div className="other-subjects-btns">
-                  {(['math', 'geometry', 'english'] as Subject[])
+                  {childSubjects
                     .filter((s) => s !== effectiveSubject)
                     .map((otherSub) => (
                       <button
@@ -1116,7 +1304,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           setGradeFilter('all');
                         }}
                       >
-                        {otherSub === 'math' ? (
+                        {otherSub === 'hebrew' ? (
+                          <BookOpen size={18} />
+                        ) : otherSub === 'math' ? (
                           <Calculator size={18} />
                         ) : otherSub === 'geometry' ? (
                           <Shapes size={18} />
@@ -1124,11 +1314,13 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           <Languages size={18} />
                         )}
                         <span>
-                          {otherSub === 'math'
-                            ? 'חשבון'
-                            : otherSub === 'geometry'
-                              ? 'גאומטריה'
-                              : 'אנגלית (English)'}
+                          {otherSub === 'hebrew'
+                            ? 'קריאה וכתיבה'
+                            : otherSub === 'math'
+                              ? 'חשבון'
+                              : otherSub === 'geometry'
+                                ? 'גאומטריה'
+                                : 'אנגלית (English)'}
                         </span>
                       </button>
                     ))}
@@ -1155,7 +1347,9 @@ export const ChildHub: React.FC<ChildHubProps> = ({
               (child.savedLesson && child.savedLesson.subject === effectiveSubject && savedLessonTopic)) && (
               <section className="card-panel resume-saved-banner">
                 <div className="resume-saved-info">
-                  <strong>💾 המשך מאיפה שעצרת ב{subjectLabel(effectiveSubject)}!</strong>
+                  <strong>
+                    💾 {g(child, 'המשך', 'המשיכי')} מאיפה שעצרת ב{subjectLabel(effectiveSubject)}!
+                  </strong>
                   <span>
                     {child.savedPractice && child.savedPractice.subject === effectiveSubject
                       ? `${child.savedPractice.title} (שאלה ${child.savedPractice.stepIndex + 1} מתוך ${child.savedPractice.questions.length})`
@@ -1165,7 +1359,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <div className="chip-row">
                   {child.savedPractice && child.savedPractice.subject === effectiveSubject && (
                     <button type="button" className="btn btn-primary btn-sm" onClick={onResumeSavedPractice}>
-                      <Play size={15} /> המשך תרגול
+                      <Play size={15} /> {g(child, 'המשך תרגול', 'המשיכי תרגול')}
                     </button>
                   )}
                   {child.savedLesson && child.savedLesson.subject === effectiveSubject && savedLessonTopic && (
@@ -1181,7 +1375,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                         })
                       }
                     >
-                      <GraduationCap size={15} /> המשך שיעור
+                      <GraduationCap size={15} /> {g(child, 'המשך שיעור', 'המשיכי שיעור')}
                     </button>
                   )}
                 </div>
@@ -1230,7 +1424,8 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     <Sparkles size={18} /> המסלול האישי שלך ב{subjectLabel(effectiveSubject)} מותאם!
                   </div>
                   <div className="diag-summary-detail">
-                    רמה מאובחנת: <strong>{gradeEstimateDescription(diag.currentEstGrade, child.grade, effectiveSubject)}</strong>
+                    רמה מאובחנת:{' '}
+                    <strong>{gradeEstimateDescription(diag.currentEstGrade, child.grade, effectiveSubject, child)}</strong>
                     {(diag.strengths || []).length > 0 && (
                       <span> · חוזקות: {(diag.strengths || []).slice(0, 2).join(', ')}</span>
                     )}
@@ -1285,7 +1480,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   <span className="ai-ready-dot">🟢 מחובר ומוכן!</span>
                 ) : (
                   <button type="button" className="btn btn-soft btn-xs" onClick={onOpenParent}>
-                    ⚙️ חבר באזור הורים
+                    ⚙️ חיבור באזור הורים
                   </button>
                 )}
               </div>
@@ -1303,7 +1498,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       'ה-AI מכיר את הרמה שלך ואת הנושאים לחיזוק — אפשר לבקש נושא או תחביב שאוהבים, או ללחוץ מיד כדי ליצור 5 שאלות מותאמות אישית!',
                       'ה-AI מכיר את הרמה שלך ואת הנושאים לחיזוק — אפשר לבקש נושא או תחביב שאוהבות, או ללחוץ מיד כדי ליצור 5 שאלות מותאמות אישית!'
                     )
-                  : 'כשמחברים מפתח Gemini AI חינמי באזור ההורים (לשונית ✨ בינה מלאכותית), אפשר ליצור כאן אינסוף שאלות חדשות ומותאמות במדויק לילד!'}
+                  : 'כשמחברים מפתח Gemini AI חינמי באזור ההורים (לשונית ✨ בינה מלאכותית), אפשר ליצור כאן אינסוף שאלות חדשות ומותאמות במדויק!'}
               </p>
 
               {geminiApiKey?.trim() && (
@@ -1321,11 +1516,13 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       autoComplete="off"
                       className="text-input"
                       placeholder={
-                        effectiveSubject === 'english'
-                          ? 'אופציונלי: למשל ״אוצר מילים על טבע וטיולים״ או ״Past Simple״...'
-                          : effectiveSubject === 'geometry'
-                            ? 'אופציונלי: למשל ״זוויות במשולש״ או ״שטח והיקף של גינה״...'
-                            : 'אופציונלי: למשל ״שברים עם פיצה״, ״אחוזים בחנות״ או ״בעיות מילוליות״...'
+                        effectiveSubject === 'hebrew'
+                          ? 'אופציונלי: למשל ״קריאת מילים עם ניקוד״ או ״הבנת משפטים קצרים״...'
+                          : effectiveSubject === 'english'
+                            ? 'אופציונלי: למשל ״אוצר מילים על טבע וטיולים״ או ״Past Simple״...'
+                            : effectiveSubject === 'geometry'
+                              ? 'אופציונלי: למשל ״זוויות במשולש״ או ״שטח והיקף של גינה״...'
+                              : 'אופציונלי: למשל ״שברים עם פיצה״, ״אחוזים בחנות״ או ״בעיות מילוליות״...'
                       }
                       value={aiPrompt}
                       onChange={(e) => {
@@ -1345,8 +1542,12 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                       {aiBusy
                         ? `יוצר שאלות... (${aiElapsedSec || 1} שנ׳)`
                         : aiPrompt.trim()
-                          ? '✨ צור לפי הבקשה!'
-                          : '✨ צור 5 שאלות מותאמות לרמה שלי!'}
+                          ? g(child, '✨ צור לפי הבקשה!', '✨ צרי לפי הבקשה!')
+                          : g(
+                              child,
+                              '✨ צור 5 שאלות מותאמות לרמה שלי!',
+                              '✨ צרי 5 שאלות מותאמות לרמה שלי!'
+                            )}
                     </button>
                   </form>
 
@@ -1375,25 +1576,32 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           className="btn btn-primary btn-xs"
                           onClick={() => void handleGenerateAiPractice()}
                         >
-                          <RefreshCw size={14} /> נסה שוב עם AI
+                          <RefreshCw size={14} /> {g(child, 'נסה שוב עם AI', 'נסי שוב עם AI')}
                         </button>
                         <button
                           type="button"
                           className="btn btn-soft btn-xs"
                           onClick={handleFallbackInstantPractice}
                         >
-                          <Zap size={14} /> התחל מיד תרגול מותאם (מנוע מובנה)
+                          <Zap size={14} />{' '}
+                          {g(
+                            child,
+                            'התחל מיד תרגול מותאם (מנוע מובנה)',
+                            'התחילי מיד תרגול מותאם (מנוע מובנה)'
+                          )}
                         </button>
                       </div>
                     </div>
                   )}
 
                   <div className="ai-quick-ideas">
-                    {(effectiveSubject === 'english'
-                      ? ['מילים שימושיות ליום-יום', 'השלמת משפטים בזמנים', 'הבנת הנקרא קצרה ומעניינת']
-                      : effectiveSubject === 'geometry'
-                        ? ['חידות זוויות ומצולעים', 'שטח והיקף מהחיים', 'אתגר צורות ונפח']
-                        : ['חיזוק הנושאים שהכי קשה לי בהם', 'בעיות מילוליות מהחיים', 'שברים ואחוזים בכיף']
+                    {(effectiveSubject === 'hebrew'
+                      ? ['קריאת מילים בניקוד', 'חרוזים וצלילים', 'הבנת משפטים קצרים']
+                      : effectiveSubject === 'english'
+                        ? ['מילים שימושיות ליום-יום', 'השלמת משפטים בזמנים', 'הבנת הנקרא קצרה ומעניינת']
+                        : effectiveSubject === 'geometry'
+                          ? ['חידות זוויות ומצולעים', 'שטח והיקף מהחיים', 'אתגר צורות ונפח']
+                          : ['חיזוק הנושאים שהכי קשה לי בהם', 'בעיות מילוליות מהחיים', 'שברים ואחוזים בכיף']
                     ).map((idea) => (
                       <button
                         key={idea}
@@ -1429,11 +1637,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 <div className="mode-body">
                   <h3>🎓 מצב למידה חדשה — {g(child, 'למד חומר חדש!', 'למדי חומר חדש!')}</h3>
                   <p>
-                    {g(
-                      child,
-                      'פספסת שיעור בכיתה, עוד לא למדתם או רוצה להתקדם לחומר הבא? שיעור אינטראקטיבי שלב אחר שלב + תרגול מיד אחרי!',
-                      'פספסת שיעור בכיתה, עוד לא למדתם או רוצה להתקדם לחומר הבא? שיעור אינטראקטיבי שלב אחר שלב + תרגול מיד אחרי!'
-                    )}
+                    פספסת שיעור בכיתה, עוד לא למדתם או רוצה להתקדם לחומר הבא? שיעור אינטראקטיבי שלב אחר שלב + תרגול מיד אחרי!
                   </p>
                 </div>
                 <span className="pill-accent">חדש ✨</span>
@@ -1468,18 +1672,22 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                 </div>
                 <div className="mode-body">
                   <h3>
-                    {effectiveSubject === 'math'
-                      ? 'משחקוני חיזוק — לוח הכפל'
-                      : effectiveSubject === 'geometry'
-                        ? 'מעבדת גאומטריה מהירה 📐'
-                        : 'כרטיסיות מילים וסטודיו דיבור 🎙️'}
+                    {effectiveSubject === 'hebrew'
+                      ? 'לוח כתיבה והתאמת מילים ✍️'
+                      : effectiveSubject === 'math'
+                        ? 'משחקוני חיזוק — לוח הכפל'
+                        : effectiveSubject === 'geometry'
+                          ? 'מעבדת גאומטריה מהירה 📐'
+                          : 'כרטיסיות מילים וסטודיו דיבור 🎙️'}
                   </h3>
                   <p>
-                    {effectiveSubject === 'math'
-                      ? 'תרגול מהנה וממוקד של לוח הכפל בלי לחץ זמן + מעקב התקדמות'
-                      : effectiveSubject === 'geometry'
-                        ? 'זיהוי זוויות, מצולעים, שטחים והיקפים במשחק מהיר עם רצף מטבעות!'
-                        : 'התאמת מילים עם הקראה איטית ותרגול הגייה במיקרופון'}
+                    {effectiveSubject === 'hebrew'
+                      ? 'כתיבת אותיות ומילים בצבעי קשת ומשחק התאמת תמונות עם קול!'
+                      : effectiveSubject === 'math'
+                        ? 'תרגול מהנה וממוקד של לוח הכפל בלי לחץ זמן + מעקב התקדמות'
+                        : effectiveSubject === 'geometry'
+                          ? 'זיהוי זוויות, מצולעים, שטחים והיקפים במשחק מהיר עם רצף מטבעות!'
+                          : 'התאמת מילים עם הקראה איטית ותרגול הגייה במיקרופון'}
                   </p>
                 </div>
               </button>
@@ -1543,7 +1751,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   </h2>
                   <p>
                     {allJourneyMastered
-                      ? '🏆 כל הכבוד! סיימת את כל שלבי המסלול — נפתחו לך אתגרי אלופים והעשרה לכיתה הבאה!'
+                      ? g(
+                          child,
+                          '🏆 כל הכבוד! סיימת את כל שלבי המסלול — נפתחו לך אתגרי אלופים והעשרה לכיתה הבאה!',
+                          '🏆 כל הכבוד! סיימת את כל שלבי המסלול — נפתחו לך אתגרי אלופות והעשרה לכיתה הבאה!'
+                        )
                       : 'אפשר ללחוץ "🎓 שיעור והסבר" בכל נושא לפני התרגול, או לקפוץ ישר לשלב הבא!'}
                   </p>
                 </div>

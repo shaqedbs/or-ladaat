@@ -2636,8 +2636,9 @@ p {
 .tracing-stage {
   position: relative;
   width: 100%;
+  max-width: 643px;
+  margin-inline: auto;
   aspect-ratio: 560 / 270;
-  max-height: 310px;
   border-radius: var(--radius-xl);
   border: 3px dashed var(--border-soft);
   background: #fffdf8;
@@ -2666,6 +2667,34 @@ p {
   -webkit-text-stroke: 2.5px rgba(20, 91, 130, 0.32);
   pointer-events: none;
   line-height: 1;
+}
+
+.tracing-start-dot-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: traceDotPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes traceDotPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.85;
+  }
+}
+
+.tracing-offtrack-hint {
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: #fff7ed;
+  border: 1.5px solid #fdba74;
+  color: #9a3412;
+  font-size: 0.95rem;
+  text-align: center;
 }
 
 .tracing-canvas {
