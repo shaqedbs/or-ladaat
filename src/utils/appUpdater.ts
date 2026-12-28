@@ -21,8 +21,10 @@ export interface UpdateCheckResult {
   releaseNotes: string[];
   androidApkUrl: string;
   androidApkSizeBytes?: number;
+  androidApkSha256?: string;
   windowsExeUrl: string;
   windowsExeSizeBytes?: number;
+  windowsExeSha256?: string;
   releasePageUrl: string;
   googleDriveFolderUrl: string;
   googleDriveApkUrl: string;
@@ -51,7 +53,7 @@ interface OrLaDaatUpdaterPluginInterface {
     canInstallPackages: boolean;
     hasDownloadedApk: boolean;
   }>;
-  downloadAndInstallApk: (opts: { url: string; fileName?: string }) => Promise<{
+  downloadAndInstallApk: (opts: { url: string; fileName?: string; expectedSha256?: string }) => Promise<{
     ok: boolean;
     status?: string;
     apkReady?: boolean;
@@ -77,6 +79,7 @@ interface DesktopUpdaterBridge {
     url: string;
     fileName?: string;
     autoLaunch?: boolean;
+    expectedSha256?: string;
   }) => Promise<{ ok: boolean; status?: string; savedPath?: string; error?: string }>;
   openExternalUrl?: (url: string) => Promise<{ ok: boolean }>;
   onUpdateProgress?: (cb: (data: UpdateProgress) => void) => () => void;
@@ -95,6 +98,78 @@ export const UPDATE_LINKS = {
   googleDriveApkViewUrl: 'https://drive.google.com/file/d/1OEhy9CulsQBHKkre2QhBwT8PBkbNxdE9/view',
   googleDriveExeViewUrl: 'https://drive.google.com/file/d/1kTibHtikw1bwkszVIEr_0k5dyliQ3VFe/view',
 } as const;
+
+const APPROVED_GITHUB_ASSET_HOSTS = new Set([
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+]);
+
+const APPROVED_DRIVE_FILE_IDS = new Set([
+  '1OEhy9CulsQBHKkre2QhBwT8PBkbNxdE9',
+  '1kTibHtikw1bwkszVIEr_0k5dyliQ3VFe',
+]);
+
+const APPROVED_DRIVE_FOLDER_PATH = '/drive/folders/1emT6SDD6XheN5uovvMV5V0iVSnYJSFOJ';
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+/**
+ * Validates that an update/release URL uses HTTPS and points strictly to an approved
+ * shaqedbs/or-ladaat GitHub path, GitHub release asset CDN, or approved Google Drive target.
+ */
+export function isSafeUpdateUrl(url: string): boolean {
+  try {
+    const clean = String(url || '').trim();
+    if (!clean) return false;
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname || '';
+
+    if (host === 'github.com') {
+      return pathname === '/shaqedbs/or-ladaat' || pathname.startsWith('/shaqedbs/or-ladaat/');
+    }
+    if (APPROVED_GITHUB_ASSET_HOSTS.has(host)) {
+      return true;
+    }
+    if (host === 'shaqedbs.github.io') {
+      return pathname === '/or-ladaat' || pathname.startsWith('/or-ladaat/');
+    }
+    if (host === 'drive.google.com') {
+      if (pathname === APPROVED_DRIVE_FOLDER_PATH) return true;
+      if (pathname === '/uc') {
+        const id = parsed.searchParams.get('id') || '';
+        return APPROVED_DRIVE_FILE_IDS.has(id);
+      }
+      for (const fileId of APPROVED_DRIVE_FILE_IDS) {
+        if (pathname === `/file/d/${fileId}` || pathname.startsWith(`/file/d/${fileId}/`)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (host === 'drive.usercontent.google.com') {
+      return pathname.startsWith('/download') || pathname.startsWith('/u/');
+    }
+    if (/^doc-[a-z0-9-]+-docs\.googleusercontent\.com$/.test(host)) {
+      return pathname.startsWith('/docs/securesc/');
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeUpdateUrl(candidate: string | undefined, fallback: string): string {
+  const clean = String(candidate || '').trim();
+  return clean && isSafeUpdateUrl(clean) ? clean : fallback;
+}
+
+function sanitizeSha256(candidate: unknown): string | undefined {
+  if (typeof candidate !== 'string') return undefined;
+  const clean = candidate.trim().toLowerCase();
+  return SHA256_HEX_RE.test(clean) ? clean : undefined;
+}
 
 function getNativeAndroidUpdater(): OrLaDaatUpdaterPluginInterface | null {
   if (typeof window === 'undefined') return null;
@@ -218,6 +293,12 @@ interface PagesManifestPayload {
   googleDriveFolderUrl?: string;
   googleDriveApkUrl?: string;
   googleDriveExeUrl?: string;
+  androidApkSha256?: string;
+  windowsExeSha256?: string;
+  sha256?: {
+    androidApk?: string;
+    windowsExe?: string;
+  };
 }
 
 interface ParsedReleaseCandidate {
@@ -228,8 +309,10 @@ interface ParsedReleaseCandidate {
   releaseNotes: string[];
   androidApkUrl: string;
   androidApkSizeBytes?: number;
+  androidApkSha256?: string;
   windowsExeUrl: string;
   windowsExeSizeBytes?: number;
+  windowsExeSha256?: string;
   releasePageUrl: string;
   googleDriveFolderUrl: string;
   googleDriveApkUrl: string;
@@ -267,76 +350,71 @@ export async function checkForAppUpdate(currentVersion: string): Promise<UpdateC
     };
   }
 
-  const candidates: ParsedReleaseCandidate[] = [];
-
-  try {
-    const gh = await fetchJsonWithTimeout<GitHubReleasePayload>(
+  const [ghSettled, manifestSettled] = await Promise.allSettled([
+    fetchJsonWithTimeout<GitHubReleasePayload>(
       UPDATE_LINKS.githubLatestApi,
       { Accept: 'application/vnd.github+json' },
       8500
-    );
-    if (gh?.tag_name) {
-      const ver = cleanVersion(gh.tag_name || '');
-      if (ver) {
-        const assets = Array.isArray(gh.assets) ? gh.assets : [];
-        const apkAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
-        const exeAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
-        candidates.push({
-          version: ver,
-          source: 'github',
-          publishedAt: gh.published_at,
-          releaseTitle: gh.name || `גרסה ${ver}`,
-          releaseNotes: parseReleaseNotes(gh.body || ''),
-          androidApkUrl:
-            apkAsset?.browser_download_url ||
-            `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Android.apk`,
-          androidApkSizeBytes: apkAsset?.size,
-          windowsExeUrl:
-            exeAsset?.browser_download_url ||
-            `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Setup-Windows-x64.exe`,
-          windowsExeSizeBytes: exeAsset?.size,
-          releasePageUrl: gh.html_url || UPDATE_LINKS.githubReleasesPage,
-          googleDriveFolderUrl: UPDATE_LINKS.googleDriveFolderUrl,
-          googleDriveApkUrl: UPDATE_LINKS.googleDriveApkUrl,
-          googleDriveExeUrl: UPDATE_LINKS.googleDriveExeUrl,
-        });
-      }
+    ),
+    fetchJsonWithTimeout<PagesManifestPayload>(
+      `${UPDATE_LINKS.pagesManifestUrl}?t=${now}`,
+      { Accept: 'application/json' },
+      7000
+    ),
+  ]);
+
+  const candidates: ParsedReleaseCandidate[] = [];
+
+  if (ghSettled.status === 'fulfilled' && ghSettled.value?.tag_name) {
+    const gh = ghSettled.value;
+    const ver = cleanVersion(gh.tag_name || '');
+    if (ver) {
+      const assets = Array.isArray(gh.assets) ? gh.assets : [];
+      const apkAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.apk'));
+      const exeAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+      const defaultApkUrl = `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Android.apk`;
+      const defaultExeUrl = `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Setup-Windows-x64.exe`;
+      candidates.push({
+        version: ver,
+        source: 'github',
+        publishedAt: gh.published_at,
+        releaseTitle: gh.name || `גרסה ${ver}`,
+        releaseNotes: parseReleaseNotes(gh.body || ''),
+        androidApkUrl: sanitizeUpdateUrl(apkAsset?.browser_download_url, defaultApkUrl),
+        androidApkSizeBytes: apkAsset?.size,
+        windowsExeUrl: sanitizeUpdateUrl(exeAsset?.browser_download_url, defaultExeUrl),
+        windowsExeSizeBytes: exeAsset?.size,
+        releasePageUrl: sanitizeUpdateUrl(gh.html_url, UPDATE_LINKS.githubReleasesPage),
+        googleDriveFolderUrl: UPDATE_LINKS.googleDriveFolderUrl,
+        googleDriveApkUrl: UPDATE_LINKS.googleDriveApkUrl,
+        googleDriveExeUrl: UPDATE_LINKS.googleDriveExeUrl,
+      });
     }
-  } catch {
-    // Fallback to fast rate-limit-free GitHub Pages version.json manifest below
   }
 
-  if (candidates.length === 0) {
-    try {
-      const m = await fetchJsonWithTimeout<PagesManifestPayload>(
-        `${UPDATE_LINKS.pagesManifestUrl}?t=${now}`,
-        { Accept: 'application/json' },
-        7000
-      );
-      if (m?.version) {
-        const ver = cleanVersion(m.version || '');
-        if (ver) {
-          candidates.push({
-            version: ver,
-            source: 'pages-manifest',
-            publishedAt: m.publishedAt,
-            releaseTitle: m.releaseTitle || `גרסה ${ver}`,
-            releaseNotes: Array.isArray(m.releaseNotesHe) ? m.releaseNotesHe : [],
-            androidApkUrl:
-              m.androidApkUrl ||
-              `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Android.apk`,
-            windowsExeUrl:
-              m.windowsExeUrl ||
-              `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Setup-Windows-x64.exe`,
-            releasePageUrl: m.releasePageUrl || UPDATE_LINKS.githubReleasesPage,
-            googleDriveFolderUrl: m.googleDriveFolderUrl || UPDATE_LINKS.googleDriveFolderUrl,
-            googleDriveApkUrl: m.googleDriveApkUrl || UPDATE_LINKS.googleDriveApkUrl,
-            googleDriveExeUrl: m.googleDriveExeUrl || UPDATE_LINKS.googleDriveExeUrl,
-          });
-        }
-      }
-    } catch {
-      // handled below
+  let manifestCandidate: ParsedReleaseCandidate | null = null;
+  if (manifestSettled.status === 'fulfilled' && manifestSettled.value?.version) {
+    const m = manifestSettled.value;
+    const ver = cleanVersion(m.version || '');
+    if (ver) {
+      const defaultApkUrl = `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Android.apk`;
+      const defaultExeUrl = `https://github.com/${UPDATE_LINKS.githubRepo}/releases/download/v${ver}/OrLaDaat-Setup-Windows-x64.exe`;
+      manifestCandidate = {
+        version: ver,
+        source: 'pages-manifest',
+        publishedAt: m.publishedAt,
+        releaseTitle: m.releaseTitle || `גרסה ${ver}`,
+        releaseNotes: Array.isArray(m.releaseNotesHe) ? m.releaseNotesHe : [],
+        androidApkUrl: sanitizeUpdateUrl(m.androidApkUrl, defaultApkUrl),
+        androidApkSha256: sanitizeSha256(m.sha256?.androidApk ?? m.androidApkSha256),
+        windowsExeUrl: sanitizeUpdateUrl(m.windowsExeUrl, defaultExeUrl),
+        windowsExeSha256: sanitizeSha256(m.sha256?.windowsExe ?? m.windowsExeSha256),
+        releasePageUrl: sanitizeUpdateUrl(m.releasePageUrl, UPDATE_LINKS.githubReleasesPage),
+        googleDriveFolderUrl: sanitizeUpdateUrl(m.googleDriveFolderUrl, UPDATE_LINKS.googleDriveFolderUrl),
+        googleDriveApkUrl: sanitizeUpdateUrl(m.googleDriveApkUrl, UPDATE_LINKS.googleDriveApkUrl),
+        googleDriveExeUrl: sanitizeUpdateUrl(m.googleDriveExeUrl, UPDATE_LINKS.googleDriveExeUrl),
+      };
+      candidates.push(manifestCandidate);
     }
   }
 
@@ -362,6 +440,10 @@ export async function checkForAppUpdate(currentVersion: string): Promise<UpdateC
   });
 
   const best = candidates[0];
+  // If GitHub API won on a matching version, carry over optional SHA-256 digests from version.json
+  const matchingManifest =
+    manifestCandidate && compareSemver(manifestCandidate.version, best.version) === 0 ? manifestCandidate : null;
+
   return {
     ok: true,
     hasUpdate: compareSemver(best.version, cleanCurrent) > 0,
@@ -373,8 +455,10 @@ export async function checkForAppUpdate(currentVersion: string): Promise<UpdateC
     releaseNotes: best.releaseNotes,
     androidApkUrl: best.androidApkUrl,
     androidApkSizeBytes: best.androidApkSizeBytes,
+    androidApkSha256: best.androidApkSha256 ?? matchingManifest?.androidApkSha256,
     windowsExeUrl: best.windowsExeUrl,
     windowsExeSizeBytes: best.windowsExeSizeBytes,
+    windowsExeSha256: best.windowsExeSha256 ?? matchingManifest?.windowsExeSha256,
     releasePageUrl: best.releasePageUrl,
     googleDriveFolderUrl: best.googleDriveFolderUrl,
     googleDriveApkUrl: best.googleDriveApkUrl,
@@ -385,7 +469,7 @@ export async function checkForAppUpdate(currentVersion: string): Promise<UpdateC
 
 export async function openUpdateUrl(url: string): Promise<void> {
   const clean = String(url || '').trim();
-  if (!clean) return;
+  if (!clean || !isSafeUpdateUrl(clean)) return;
   const androidPlugin = getNativeAndroidUpdater();
   if (androidPlugin) {
     try {
@@ -409,13 +493,17 @@ export async function openUpdateUrl(url: string): Promise<void> {
 
 export async function refreshWebPwaApp(): Promise<UpdateDownloadResult> {
   try {
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.update().catch(() => {})));
-    }
     if ('caches' in window) {
       const keys = await caches.keys();
       await Promise.all(keys.filter((k) => k.startsWith('or-ladaat-')).map((k) => caches.delete(k)));
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
     }
   } catch {
     // ignore
@@ -477,7 +565,11 @@ export async function downloadAndInstallUpdate(
   // 1) Native Android in-app APK downloader & Package Installer launcher
   if (runningPlatform === 'android' && targetPlatform === 'android') {
     const androidPlugin = getNativeAndroidUpdater();
-    const apkUrl = source === 'github' ? info.androidApkUrl : info.googleDriveApkUrl;
+    const rawApkUrl = source === 'github' ? info.androidApkUrl : info.googleDriveApkUrl;
+    const apkUrl = sanitizeUpdateUrl(
+      rawApkUrl,
+      source === 'github' ? UPDATE_LINKS.githubReleasesPage : UPDATE_LINKS.googleDriveApkUrl
+    );
     if (androidPlugin) {
       let listenerHandle: { remove: () => Promise<void> } | null = null;
       try {
@@ -494,6 +586,7 @@ export async function downloadAndInstallUpdate(
         const res = await androidPlugin.downloadAndInstallApk({
           url: apkUrl,
           fileName: 'OrLaDaat-Android.apk',
+          expectedSha256: info.androidApkSha256,
         });
         if (res.ok && res.status === 'installer_launched') {
           return {
@@ -548,13 +641,17 @@ export async function downloadAndInstallUpdate(
   const desktop = getDesktopUpdater();
   if (runningPlatform === 'windows' && desktop?.downloadAndRunUpdate) {
     const isExeTarget = targetPlatform === 'windows';
-    const fileUrl = isExeTarget
+    const rawFileUrl = isExeTarget
       ? source === 'github'
         ? info.windowsExeUrl
         : UPDATE_LINKS.googleDriveExeViewUrl
       : source === 'github'
         ? info.androidApkUrl
         : info.googleDriveApkUrl;
+    const fileUrl = sanitizeUpdateUrl(
+      rawFileUrl,
+      isExeTarget ? UPDATE_LINKS.githubReleasesPage : UPDATE_LINKS.googleDriveApkUrl
+    );
 
     // Large 95MB .exe on Google Drive always shows Drive's virus-scan confirm screen -> open browser directly
     if (source === 'drive' && isExeTarget) {
@@ -572,6 +669,7 @@ export async function downloadAndInstallUpdate(
         url: fileUrl,
         fileName: isExeTarget ? 'OrLaDaat-Setup-Windows-x64.exe' : 'OrLaDaat-Android.apk',
         autoLaunch: isExeTarget,
+        expectedSha256: isExeTarget ? info.windowsExeSha256 : info.androidApkSha256,
       });
       if (res.ok && res.status === 'installer_launched') {
         return {

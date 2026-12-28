@@ -17,21 +17,30 @@ android {
         }
     }
     signingConfigs {
-        debug {
-            def ksPath = System.getenv("ORLADAAT_KEYSTORE_PATH") ?: "${System.getProperty('user.home')}/.android/debug.keystore"
-            storeFile file(ksPath)
-            storePassword "android"
-            keyAlias "androiddebugkey"
-            keyPassword "android"
+        release {
+            def ksPath = System.getenv("ORLADAAT_KEYSTORE_PATH")
+            def ksPassword = System.getenv("ORLADAAT_KEYSTORE_PASSWORD")
+            def ksAlias = System.getenv("ORLADAAT_KEY_ALIAS")
+            def ksKeyPassword = System.getenv("ORLADAAT_KEY_PASSWORD")
+            if (ksPath && ksPassword && ksAlias && ksKeyPassword) {
+                storeFile file(ksPath)
+                storePassword ksPassword
+                keyAlias ksAlias
+                keyPassword ksKeyPassword
+            }
         }
     }
     buildTypes {
         debug {
-            signingConfig signingConfigs.debug
+            debuggable true
         }
         release {
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

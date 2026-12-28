@@ -16,6 +16,13 @@ createRoot(document.getElementById('root')!).render(
 
 // Register PWA service worker (skip inside Electron file:// protocol)
 if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let hasReloadedForSw = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || hasReloadedForSw) return;
+    hasReloadedForSw = true;
+    window.location.reload();
+  });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });

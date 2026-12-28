@@ -1,7 +1,11 @@
 Unicode true
 !include "MUI2.nsh"
 
-Name "אור לדעת — אליאב והודיה"
+!ifndef APP_VERSION
+  !define APP_VERSION "3.2.2"
+!endif
+
+Name "אור לדעת — אליאב, הודיה ותהילה"
 OutFile "../release/OrLaDaat-Setup-Windows-x64.exe"
 InstallDir "$LOCALAPPDATA\OrLaDaat"
 RequestExecutionLevel user
@@ -38,10 +42,10 @@ Section "Install"
 
   ; Register uninstaller in Windows Installed Apps
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrLaDaat" "DisplayName" "אור לדעת — מסע הלמידה של אליאב והודיה"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrLaDaat" "DisplayName" "אור לדעת — מסע הלמידה של אליאב, הודיה ותהילה"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrLaDaat" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrLaDaat" "DisplayIcon" "$INSTDIR\icon.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrLaDaat" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrLaDaat" "DisplayVersion" "${APP_VERSION}"
 SectionEnd
 
 Section "Uninstall"

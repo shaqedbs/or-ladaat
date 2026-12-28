@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-ladaat-v16';
+const CACHE_NAME = 'or-ladaat-v3.2.2-r4';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -36,7 +36,10 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(asset))))
+      .catch(() => {})
   );
   self.skipWaiting();
 });
@@ -54,7 +57,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Never cache cloud sync, external AI API, update checks, or Whisper speech model CDN requests
+  // Never cache cloud sync, external AI/TTS APIs, update checks, or Whisper speech model CDN requests
   if (
     url.pathname.endsWith('/version.json') ||
     url.pathname === '/version.json' ||
@@ -65,25 +68,33 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('firebasedatabase.app') ||
     url.hostname.includes('supabase.co') ||
     url.hostname.includes('generativelanguage.googleapis.com') ||
+    url.hostname.includes('texttospeech.googleapis.com') ||
+    url.hostname.includes('api.openai.com') ||
     url.hostname.includes('huggingface.co') ||
+    url.hostname.includes('hf.co') ||
     url.hostname.includes('cdn.jsdelivr.net') ||
     url.hostname.includes('translate.google.com')
   ) {
     return;
   }
 
-  // Network-first for HTML navigation so updates (like new profiles/features) apply immediately!
+  // Network-first for HTML navigation so updates (like new profiles/features) apply immediately,
+  // with resilient offline fallback to ./index.html even when query parameters are present.
   if (req.mode === 'navigate' || req.destination === 'document') {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res && res.status === 200) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() =>
+          caches
+            .match(req, { ignoreSearch: true })
+            .then((hit) => hit || caches.match('./index.html') || caches.match('./'))
+        )
     );
     return;
   }

@@ -13,5 +13,9 @@
   "releasePageUrl": "https://github.com/shaqedbs/or-ladaat/releases/latest",
   "googleDriveFolderUrl": "https://drive.google.com/drive/folders/1emT6SDD6XheN5uovvMV5V0iVSnYJSFOJ",
   "googleDriveApkUrl": "https://drive.google.com/uc?export=download&id=1OEhy9CulsQBHKkre2QhBwT8PBkbNxdE9",
-  "googleDriveExeUrl": "https://drive.google.com/uc?export=download&id=1kTibHtikw1bwkszVIEr_0k5dyliQ3VFe"
+  "googleDriveExeUrl": "https://drive.google.com/uc?export=download&id=1kTibHtikw1bwkszVIEr_0k5dyliQ3VFe",
+  "sha256": {
+    "androidApk": "",
+    "windowsExe": ""
+  }
 }

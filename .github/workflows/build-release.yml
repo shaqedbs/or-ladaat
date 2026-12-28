@@ -37,22 +37,34 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - name: Restore permanent Android signing keystore (matches Google Drive APK for seamless in-place updates!)
+      - name: Restore permanent Android signing keystore (matches existing APK for seamless in-place updates!)
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ORLADAAT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORLADAAT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORLADAAT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           KS_FILE="$RUNNER_TEMP/or-ladaat-permanent.keystore"
           if [ -z "$ANDROID_KEYSTORE_B64" ]; then
             echo "ERROR: ANDROID_KEYSTORE_B64 secret is missing!"
             exit 1
           fi
+          if [ -z "$ORLADAAT_KEYSTORE_PASSWORD" ] || [ -z "$ORLADAAT_KEY_ALIAS" ] || [ -z "$ORLADAAT_KEY_PASSWORD" ]; then
+            echo "ERROR: One or more signing secrets (ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing!"
+            exit 1
+          fi
           printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$KS_FILE"
-          keytool -list -keystore "$KS_FILE" -storepass android | grep -i "A9:33:E3:FD"
+          keytool -list -keystore "$KS_FILE" -storepass:env ORLADAAT_KEYSTORE_PASSWORD | grep -i "A9:33:E3:FD"
           echo "ORLADAAT_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
           echo "Restored and verified permanent Android keystore ($KS_FILE)."
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk OrLaDaat-Android.apk
-      - name: Verify APK is signed with permanent unified certificate
+      - name: Build signed release APK (debuggable=false)
+        env:
+          ORLADAAT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ORLADAAT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ORLADAAT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: cd android && chmod +x gradlew && ./gradlew assembleRelease
+      - run: cp android/app/build/outputs/apk/release/app-release.apk OrLaDaat-Android.apk
+      - name: Verify release APK is signed with permanent unified certificate
         run: |
           APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs OrLaDaat-Android.apk | tee /tmp/apk-cert.txt
@@ -66,29 +78,81 @@ jobs:
     needs: [build-windows-exe, build-android-apk]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Create or update GitHub Release v3.2.2
+      - name: Read version from package.json and compute SHA-256 checksums
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          if [ -z "$APP_VERSION" ]; then
+            echo "ERROR: Could not read version from package.json"
+            exit 1
+          fi
+          TAG="v${APP_VERSION}"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+          APK_FILE=$(ls -1 artifacts/or-ladaat-android-apk/*.apk | head -n 1)
+          EXE_FILE=$(ls -1 artifacts/or-ladaat-windows-exe/*.exe | head -n 1)
+          APK_SHA=$(sha256sum "$APK_FILE" | awk '{print $1}')
+          EXE_SHA=$(sha256sum "$EXE_FILE" | awk '{print $1}')
+          echo "APK_SHA256=${APK_SHA}" >> "$GITHUB_ENV"
+          echo "EXE_SHA256=${EXE_SHA}" >> "$GITHUB_ENV"
+
+          {
+            printf '%s  %s\n' "$APK_SHA" "$(basename "$APK_FILE")"
+            printf '%s  %s\n' "$EXE_SHA" "$(basename "$EXE_FILE")"
+          } > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          printf '%s\n' \
-            'גרסה 3.2.2 של **אור לדעת** — בדיקת איכות יסודית ו-50+ תיקונים בכל רחבי האפליקציה!' \
-            '' \
-            '- 🛡️ **יציבות, ענן ואנדרואיד**: סנכרון ענן מוגן מתנגשויות כולל שמירת מחיקות מבחנים ודיווחים, תיקון נעילת מיקרופון/קול באנדרואיד, תיקון ניגודיות בערכת הכוכבים ויציאה חלקה מכפתור חזור!' \
-            '- 🧮 **דיוק מתמטי, שברים, שרטוטים ותכנים**: הצגת שברים צמודים למילים (`ב-3/4`), מספרים שליליים ושורשים (`√49`), שדרוג מד-הזווית והסרגל בטיוטה, הסרת רמזים שגילו תשובות ותיקוני תוכן בחשבון, גאומטריה, אנגלית ועברית!' \
-            '- 🎮 **עולם, משחק 3D, שיעורים ומבחנים**: שדרוגי התחנות משפיעים בפועל במשחק ה-60 שניות בלי איפוס בזמן סנכרון, אימוני מילים מותאמים למבחן, שיעורים מונחים עם אודיו וקטעי קריאה, ויישור 1:1 בלוח הכתיבה של תהילה!' \
-            '- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (`SHA-256: a933e3fd...`, `versionCode 16`)** — מתעדכן חלק על גבי `v3.2.1` ישירות מתוך האפליקציה!' \
-            > release-notes.md
-          if gh release view v3.2.2 -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload v3.2.2 -R "${{ github.repository }}" artifacts/or-ladaat-windows-exe/*.exe artifacts/or-ladaat-android-apk/*.apk --clobber
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.APP_VERSION;
+            const apkSha = process.env.APK_SHA256;
+            const exeSha = process.env.EXE_SHA256;
+            let manifest = {};
+            try { manifest = JSON.parse(fs.readFileSync("public/version.json", "utf8")); } catch {}
+            const title = (manifest.version === ver && manifest.releaseTitle)
+              ? manifest.releaseTitle
+              : `אור לדעת v${ver}`;
+            const notes = (manifest.version === ver && Array.isArray(manifest.releaseNotesHe) && manifest.releaseNotesHe.length > 0)
+              ? manifest.releaseNotesHe.map((n) => `- ${n}`)
+              : [`- גרסה ${ver} של אור לדעת — שחרור אנדרואיד (Release) ו-Windows.`];
+            const lines = [
+              `גרסה ${ver} של **אור לדעת**`,
+              "",
+              ...notes,
+              "",
+              `- 🔐 **חתום במפתח האנדרואיד האחיד והקבוע (\`SHA-256: a933e3fd...\`, \`assembleRelease\`)** — מתעדכן חלק ישירות מתוך האפליקציה!`,
+              "",
+              "### אימות קבצים (SHA-256)",
+              `- \`OrLaDaat-Android.apk\`: \`${apkSha}\``,
+              `- \`OrLaDaat-Setup-Windows-x64.exe\`: \`${exeSha}\``,
+            ];
+            fs.writeFileSync("release-title.txt", title, "utf8");
+            fs.writeFileSync("release-notes.md", lines.join("\n") + "\n", "utf8");
+          '
+          RELEASE_TITLE=$(cat release-title.txt)
+          if gh release view "$RELEASE_TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" -R "${{ github.repository }}" \
+              artifacts/or-ladaat-windows-exe/*.exe \
+              artifacts/or-ladaat-android-apk/*.apk \
+              SHA256SUMS.txt \
+              --clobber
           else
-            gh release create v3.2.2 \
+            gh release create "$RELEASE_TAG" \
               -R "${{ github.repository }}" \
               --target main \
               artifacts/or-ladaat-windows-exe/*.exe \
               artifacts/or-ladaat-android-apk/*.apk \
-              --title "אור לדעת v3.2.2 — בדיקה מקיפה ו-50+ תיקוני איכות ויציבות בכל האפליקציה!" \
+              SHA256SUMS.txt \
+              --title "$RELEASE_TITLE" \
               --notes-file release-notes.md
           fi
