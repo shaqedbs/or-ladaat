@@ -13,6 +13,7 @@ import {
   Target,
   Trash2,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { getTopicById, getTopicsBySubject } from '../data/curriculum';
 import {
@@ -27,7 +28,7 @@ import { analyzeExamSyllabusWithAI } from '../engine/gemini';
 import type { ChildProfile, CurriculumTopic, ExamPlan, Question, Subject } from '../types';
 import { daysUntil, formatHebrewDate, g, gradeLabel, resolveGenderedHebrew, subjectLabel } from '../utils/hebrew';
 import { formatHebrewCalendarDate, getDefaultSchoolYearStartYear, getNextValidExamDateIso } from '../utils/hebrewCalendar';
-import { speakEnglish, stopSpeaking } from '../utils/sound';
+import { isSoundEnabled, speakEnglish, stopSpeaking, subscribeSoundEnabled } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
 import { HebrewDateInput } from './HebrewDateInput';
 import { StopSpeechButton } from './StopSpeechControl';
@@ -45,6 +46,7 @@ interface ExamPrepViewProps {
   exams: ExamPlan[];
   schoolYearStartYear?: number;
   englishAccent: 'en-US' | 'en-GB';
+  soundEnabled?: boolean;
   geminiApiKey: string;
   onSaveExam: (exam: ExamPlan) => void;
   onDeleteExam: (examId: string) => void;
@@ -62,6 +64,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   exams,
   schoolYearStartYear = getDefaultSchoolYearStartYear(),
   englishAccent,
+  soundEnabled,
   geminiApiKey,
   onSaveExam,
   onDeleteExam,
@@ -72,6 +75,10 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
   onBack,
   onSwitchChild,
 }) => {
+  const [globalSoundEnabled, setGlobalSoundEnabled] = useState<boolean>(() => isSoundEnabled());
+  useEffect(() => subscribeSoundEnabled(setGlobalSoundEnabled), []);
+  const effectiveSoundEnabled = soundEnabled ?? globalSoundEnabled;
+
   const myExams = exams
     .filter((e) => e.childId === child.id && e.subject === subject)
     .sort((a, b) => a.examDateIso.localeCompare(b.examDateIso));
@@ -262,6 +269,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                   type="button"
                   className={`exam-tab-pill ${activeExam?.id === ex.id ? 'active' : ''}`}
                   onClick={() => {
+                    stopSpeaking();
                     setSelectedExamId(ex.id);
                     setShowFlashcards(false);
                     setExpandedReviewId(null);
@@ -592,6 +600,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                       type="button"
                       className="btn btn-soft btn-sm"
                       onClick={() => {
+                        stopSpeaking();
                         setFlashIdx(0);
                         setShowFlashcards((v) => !v);
                       }}
@@ -613,14 +622,24 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => speakEnglish(activeCustomWords[flashIdx % activeCustomWords.length].en, englishAccent, false)}
+                        disabled={!effectiveSoundEnabled}
+                        title={effectiveSoundEnabled ? 'השמע מילה באנגלית' : 'השמע מושתק'}
+                        onClick={() => {
+                          if (!effectiveSoundEnabled) return;
+                          speakEnglish(activeCustomWords[flashIdx % activeCustomWords.length].en, englishAccent, false);
+                        }}
                       >
-                        <Volume2 size={16} /> השמע
+                        {effectiveSoundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />} השמע
                       </button>
                       <button
                         type="button"
                         className="btn btn-soft btn-sm"
-                        onClick={() => speakEnglish(activeCustomWords[flashIdx % activeCustomWords.length].en, englishAccent, true)}
+                        disabled={!effectiveSoundEnabled}
+                        title={effectiveSoundEnabled ? 'השמעה איטית מאוד' : 'השמע מושתק'}
+                        onClick={() => {
+                          if (!effectiveSoundEnabled) return;
+                          speakEnglish(activeCustomWords[flashIdx % activeCustomWords.length].en, englishAccent, true);
+                        }}
                       >
                         🐢 לאט מאוד
                       </button>
@@ -628,7 +647,10 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() => setFlashIdx((i) => (i + 1) % activeCustomWords.length)}
+                        onClick={() => {
+                          stopSpeaking();
+                          setFlashIdx((i) => (i + 1) % activeCustomWords.length);
+                        }}
                       >
                         מילה הבאה ← ({(flashIdx % activeCustomWords.length) + 1}/{activeCustomWords.length})
                       </button>
@@ -641,10 +663,14 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
                         key={w.en}
                         type="button"
                         className="vocab-preview-chip clickable"
-                        onClick={() => speakEnglish(w.en, englishAccent, true)}
-                        title="שמיעה איטית"
+                        disabled={!effectiveSoundEnabled}
+                        onClick={() => {
+                          if (!effectiveSoundEnabled) return;
+                          speakEnglish(w.en, englishAccent, true);
+                        }}
+                        title={effectiveSoundEnabled ? 'שמיעה איטית' : 'השמע מושתק'}
                       >
-                        🔊 <strong dir="ltr">{w.en}</strong>
+                        {effectiveSoundEnabled ? '🔊' : '🔇'} <strong dir="ltr">{w.en}</strong>
                         {w.he ? ` — ${w.he}` : ''}
                       </button>
                     ))}
@@ -896,6 +922,7 @@ export const ExamPrepView: React.FC<ExamPrepViewProps> = ({
         <SummaryModal
           topic={summaryTopic}
           englishAccent={englishAccent}
+          soundEnabled={effectiveSoundEnabled}
           onClose={() => setSummaryTopic(null)}
         />
       )}

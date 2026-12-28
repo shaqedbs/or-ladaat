@@ -1,14 +1,15 @@
-import React, { useEffect } from 'react';
-import { BookOpen, Lightbulb, Volume2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, Lightbulb, Volume2, VolumeX, X } from 'lucide-react';
 import type { CurriculumTopic } from '../types';
 import { registerBackHandler } from '../utils/backNavigation';
-import { speakEnglish, stopSpeaking } from '../utils/sound';
+import { isSoundEnabled, speakEnglish, stopSpeaking, subscribeSoundEnabled } from '../utils/sound';
 import { BidiMathText } from './BidiMathText';
 import { StopSpeechButton } from './StopSpeechControl';
 
 interface SummaryModalProps {
   topic: CurriculumTopic;
   englishAccent: 'en-US' | 'en-GB';
+  soundEnabled?: boolean;
   onClose: () => void;
   onStartPractice?: () => void;
 }
@@ -18,9 +19,16 @@ const hasHebrew = (text: string): boolean => /[\u0590-\u05FF]/.test(text);
 export const SummaryModal: React.FC<SummaryModalProps> = ({
   topic,
   englishAccent,
+  soundEnabled,
   onClose,
   onStartPractice,
 }) => {
+  const [globalSoundEnabled, setGlobalSoundEnabled] = useState<boolean>(() => isSoundEnabled());
+  useEffect(() => subscribeSoundEnabled(setGlobalSoundEnabled), []);
+  const effectiveSoundEnabled = soundEnabled ?? globalSoundEnabled;
+
+  useEffect(() => () => stopSpeaking(), []);
+
   const handleClose = () => {
     stopSpeaking();
     onClose();
@@ -121,11 +129,15 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
                       <button
                         type="button"
                         className="audio-mini-btn"
-                        onClick={() => speakEnglish(rule.example!.replace(/\|/g, '. '), englishAccent, false)}
-                        title="השמעת דוגמה"
-                        aria-label="השמעת דוגמה"
+                        disabled={!effectiveSoundEnabled}
+                        onClick={() => {
+                          if (!effectiveSoundEnabled) return;
+                          speakEnglish(rule.example!.replace(/\|/g, '. '), englishAccent, false);
+                        }}
+                        title={effectiveSoundEnabled ? 'השמעת דוגמה' : 'השמע מושתק'}
+                        aria-label={effectiveSoundEnabled ? 'השמעת דוגמה' : 'השמע מושתק'}
                       >
-                        <Volume2 size={16} />
+                        {effectiveSoundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
                       </button>
                     )}
                   </div>

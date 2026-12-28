@@ -226,6 +226,107 @@ const HEBREW_WORD_NIQQUD: Record<string, string> = {
   קול: 'קוֹל',
   זכר: 'זָכָר',
   נקבה: 'נְקֵבָה',
+
+  // Explicitly verified unambiguous prefixed forms (replaces blind prefix stripping!)
+  בשבר: 'בְּשֶׁבֶר',
+  השברים: 'הַשְּׁבָרִים',
+  במונה: 'בַּמּוֹנֶה',
+  במכנה: 'בַּמְּכַנֶּה',
+  התרגיל: 'הַתַּרְגִּיל',
+  בתרגיל: 'בַּתַּרְגִּיל',
+  המבחן: 'הַמִּבְחָן',
+  במבחן: 'בַּמִּבְחָן',
+  למבחן: 'לַמִּבְחָן',
+  השיעור: 'הַשִּׁיעוּר',
+  בשיעור: 'בַּשִּׁיעוּר',
+  הכיתה: 'הַכִּיתָּה',
+  בכיתה: 'בַּכִּיתָּה',
+  השאלה: 'הַשְּׁאֵלָה',
+  בשאלה: 'בַּשְּׁאֵלָה',
+  התשובה: 'הַתְּשׁוּבָה',
+  בתשובה: 'בַּתְּשׁוּבָה',
+  השטח: 'הַשֶּׁטַח',
+  בשטח: 'בַּשֶּׁטַח',
+  ההיקף: 'הַהֶיקֵף',
+  בהיקף: 'בַּהֶיקֵף',
+  הנפח: 'הַנֶּפַח',
+  בנפח: 'בַּנֶּפַח',
+  הזווית: 'הַזָּוִית',
+  בזווית: 'בַּזָּוִית',
+  הזוויות: 'הַזָּוִיּוֹת',
+  המשולש: 'הַמְּשׁוּלָּשׁ',
+  במשולש: 'בַּמְּשׁוּלָּשׁ',
+  המלבן: 'הַמַּלְבֵּן',
+  במלבן: 'בַּמַּלְבֵּן',
+  הריבוע: 'הָרִיבּוּעַ',
+  בריבוע: 'בָּרִיבּוּעַ',
+  המעגל: 'הַמַּעְגָּל',
+  במעגל: 'בַּמַּעְגָּל',
+  העיגול: 'הָעִיגּוּל',
+  הרדיוס: 'הָרַדְיוּס',
+  הקוטר: 'הַקּוֹטֶר',
+  הצלע: 'הַצֶּלַע',
+  הצלעות: 'הַצְּלָעוֹת',
+  הבסיס: 'הַבָּסִיס',
+  הגובה: 'הַגּוֹבַהּ',
+  התיבה: 'הַתֵּיבָה',
+  בתיבה: 'בַּתֵּיבָה',
+  הקובייה: 'הַקּוּבִּיָּה',
+  המנסרה: 'הַמִּנְסָרָה',
+  הגליל: 'הַגָּלִיל',
+  הסכום: 'הַסְּכוּם',
+  ההפרש: 'הַהֶפְרֵשׁ',
+  המכפלה: 'הַמַּכְפֵּלָה',
+  המנה: 'הַמָּנָה',
+  השארית: 'הַשְּׁאֵרִית',
+  הסוגריים: 'הַסּוֹגְרַיִם',
+  בסוגריים: 'בַּסּוֹגְרַיִם',
+  המשוואה: 'הַמַּשְׁוָאָה',
+  במשוואה: 'בַּמַּשְׁוָאָה',
+  הציר: 'הַצִּיר',
+  היחס: 'הַיַּחַס',
+  האחוז: 'הָאָחוּז',
+  באחוז: 'בָּאָחוּז',
+  השורש: 'הַשּׁוֹרֶשׁ',
+  הכפל: 'הַכֶּפֶל',
+  בכפל: 'בַּכֶּפֶל',
+  החיבור: 'הַחִיבּוּר',
+  בחיבור: 'בַּחִיבּוּר',
+  החיסור: 'הַחִיסּוּר',
+  בחיסור: 'בַּחִיסּוּר',
+  החילוק: 'הַחִילוּק',
+  בחילוק: 'בַּחִילוּק',
+  הרמז: 'הָרֶמֶז',
+  ההסבר: 'הַהֶסְבֵּר',
+  הסיכום: 'הַסִּיכּוּם',
+  הספר: 'הַסֵּפֶר',
+  בספר: 'בַּסֵּפֶר',
+  הפרח: 'הַפֶּרַח',
+  השבת: 'הַשַּׁבָּת',
+  בשבת: 'בַּשַּׁבָּת',
+  הדג: 'הַדָּג',
+  בגן: 'בַּגַּן',
+  הנר: 'הַנֵּר',
+  הלב: 'הַלֵּב',
+  העץ: 'הָעֵץ',
+  המלך: 'הַמֶּלֶךְ',
+  הכלב: 'הַכֶּלֶב',
+  הארץ: 'הָאָרֶץ',
+  בארץ: 'בָּאָרֶץ',
+  המים: 'הַמַּיִם',
+  במים: 'בַּמַּיִם',
+  השמש: 'הַשֶּׁמֶשׁ',
+  בשמש: 'בַּשֶּׁמֶשׁ',
+  הירח: 'הַיָּרֵחַ',
+  הכוכב: 'הַכּוֹכָב',
+  הענן: 'הֶעָנָן',
+  החבר: 'הֶחָבֵר',
+  החברה: 'הַחֲבֵרָה',
+  המטבע: 'הַמַּטְבֵּעַ',
+  המטבעות: 'הַמַּטְבְּעוֹת',
+  החנות: 'הַחֲנוּת',
+  המשחק: 'הַמִּשְׂחָק',
+  הקול: 'הַקּוֹל',
 };
 
 const PHRASE_REPLACEMENTS: [RegExp, string][] = [
@@ -241,11 +342,21 @@ const PHRASE_REPLACEMENTS: [RegExp, string][] = [
   [/מ["״]ל/g, 'מִילִילִיטֶר'],
   [/ש["״]ח/g, 'שְׁקָלִים'],
   [/תרי["״]ג/g, 'תַּרְיַ״ג'],
+  [/כיתה\s+א[׳']/g, 'כִּיתָּה אָלֶף'],
+  [/כיתה\s+ב[׳']/g, 'כִּיתָּה בֵּת'],
   [/כיתה\s+ג[׳']/g, 'כִּיתָּה גִּימֶל'],
   [/כיתה\s+ד[׳']/g, 'כִּיתָּה דָּלֶת'],
   [/כיתה\s+ה[׳']/g, 'כִּיתָּה הֵא'],
   [/כיתה\s+ו[׳']/g, 'כִּיתָּה וָו'],
   [/כיתה\s+ז[׳']/g, 'כִּיתָּה זַיִן'],
+  [/כיתות\s+ד[׳']\s+וה[׳']/g, 'כִּיתּוֹת דָּלֶת וְהֵא'],
+  [/(?:הָאוֹת|האות)\s+ה[׳']/g, 'הָאוֹת הֵיי'],
+  [/(?:אוֹת|אות)\s+ה[׳']/g, 'אוֹת הֵיי'],
+  [/יום\s+ה[׳']/g, 'יוֹם חֲמִישִׁי'],
+  [/(^|\s)ל[ְַָ]?ה[׳'](?=\s|[.,!?:;״"]|$)/g, '$1לַהַשֵּׁם'],
+  [/(^|\s)ב[ְַָ]?ה[׳'](?=\s|[.,!?:;״"]|$)/g, '$1בַּהַשֵּׁם'],
+  [/(^|\s)מ[ִֵ]?ה[׳'](?=\s|[.,!?:;״"]|$)/g, '$1מֵהַשֵּׁם'],
+  [/(^|\s)ש[ֶ]?ה[׳'](?=\s|[.,!?:;״"]|$)/g, '$1שֶׁהַשֵּׁם'],
   [/האות\s+בית\b/g, 'הָאוֹת בֵּת'],
   [/האות\s+דלת\b/g, 'הָאוֹת דָּאלֶת'],
   [/האות\s+הא\b/g, 'הָאוֹת הֵיי'],
@@ -276,7 +387,7 @@ function verbalizeMathForHebrew(text: string): string {
     const key = `${num}/${den}`;
     return COMMON_FRACTIONS_HE[key] || `${num} חֶלְקֵי ${den}`;
   });
-  // Math operators & symbols
+  // Math operators & symbols (including Unicode minus \u2212)
   s = s
     .replace(/(\d+)\s*°/g, '$1 מַעֲלוֹת')
     .replace(/(\d+(?:\.\d+)?)\s*%/g, '$1 אָחוּז')
@@ -288,6 +399,7 @@ function verbalizeMathForHebrew(text: string): string {
     .replace(/\s*÷\s*/g, ' חֶלְקֵי ')
     .replace(/\s*\+\s*/g, ' וְעוֹד ')
     .replace(/\s*=\s*/g, ' שָׁוֶה ')
+    .replace(/(\d)\s*\u2212\s*(\d)/g, '$1 פָּחוֹת $2')
     .replace(/(\d)\s+-\s+(\d)/g, '$1 פָּחוֹת $2')
     .replace(/(\d)-(\d)(?=\s*(?:=|שָׁוֶה))/g, '$1 פָּחוֹת $2');
   return s;
@@ -295,13 +407,17 @@ function verbalizeMathForHebrew(text: string): string {
 
 /**
  * Prepares any Hebrew text (vocalized or unvocalized) for high-accuracy TTS playback:
- * 1. Strips emojis & UI arrows
- * 2. Preserves already-vocalized words (e.g. Kindergarten nikud!)
- * 3. Verbalizes fractions, math operators, and school abbreviations
- * 4. Adds precision niqqud to 180+ ambiguous unvocalized Hebrew words!
+ * 1. Strips emojis, decorative symbols & UI arrows
+ * 2. Preserves already-vocalized words (e.g. Kindergarten nikud!) without corrupting tails
+ * 3. Verbalizes fractions, math operators (including Unicode minus), and school abbreviations
+ * 4. Adds precision niqqud ONLY via verified whitelist (no blind prefix stripping!)
  */
 export function prepareAccurateHebrewForTTS(raw: string): string {
-  let clean = raw.replace(/\p{Extended_Pictographic}/gu, '').replace(/\uFE0F/g, '').trim();
+  let clean = raw
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[\uFE0E\uFE0F\u200D]/g, '')
+    .replace(/[✓✔✕✖★☆✦✧]/g, '')
+    .trim();
   if (!clean) return '';
 
   // Single Hebrew letter readout (e.g. Kindergarten tracing)
@@ -318,45 +434,50 @@ export function prepareAccurateHebrewForTTS(raw: string): string {
   }
 
   // Standalone Hebrew letter with geresh like א׳ -> אָלֶף
-  clean = clean.replace(/(^|\s)([א-ת])[׳'](?=\s|[.,!?]|$)/g, (_m, sp: string, ch: string) => {
+  // In sentence context (when not after כיתה/אות/פרק/יום), ה׳ is spoken as הַשֵּׁם!
+  clean = clean.replace(/(^|\s)([א-ת])[׳'](?=\s|[.,!?:;״"]|$)/g, (_m, sp: string, ch: string, offset: number, full: string) => {
+    if (ch === 'ה') {
+      const hasOtherWords = full.trim().split(/\s+/).length > 1;
+      const before = full.slice(0, offset);
+      const isLetterOrGradeContext = /(?:כיתה|כִּיתָּה|כיתות|כִּיתּוֹת|האות|הָאוֹת|אות|אוֹת|פרק|פרקי\s+אבות|יום)\s*$/.test(
+        before
+      );
+      if (hasOtherWords && !isLetterOrGradeContext) {
+        return `${sp}הַשֵּׁם`;
+      }
+    }
     return `${sp}${SINGLE_LETTER_SPOKEN[ch] || ch}`;
   });
 
   clean = verbalizeMathForHebrew(clean);
 
-  // Token-level dictionary niqqud enrichment ONLY on tokens without existing niqqud!
-  clean = clean.replace(/[\u05D0-\u05EA]+/g, (word, offset: number, full: string) => {
-    // Check if the character right after this match is already a Hebrew niqqud mark
-    const nextChar = full.charCodeAt(offset + word.length);
-    if (nextChar >= 0x0591 && nextChar <= 0x05c7) {
-      return word;
+  // Token-level dictionary niqqud enrichment ONLY on fully unvocalized tokens!
+  // Captures letters together with any attached niqqud marks so partially/fully vocalized words
+  // (including unvocalized tails preceded by niqqud) are NEVER modified.
+  clean = clean.replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u05D0-\u05EA]+/g, (token, offset: number, full: string) => {
+    if (/[\u0591-\u05C7]/.test(token)) {
+      return token;
     }
-    if (HEBREW_WORD_NIQQUD[word]) {
-      return HEBREW_WORD_NIQQUD[word];
+    const prevChar = offset > 0 ? full.charCodeAt(offset - 1) : 0;
+    const nextChar = offset + token.length < full.length ? full.charCodeAt(offset + token.length) : 0;
+    if (
+      (prevChar >= 0x0591 && prevChar <= 0x05c7 && prevChar !== 0x05be) ||
+      (nextChar >= 0x0591 && nextChar <= 0x05c7 && nextChar !== 0x05be)
+    ) {
+      return token;
     }
-    // Check common single-letter prefixes (ה, ב, ל, מ, ו, כ, ש)
-    if (word.length >= 3 && 'הבלמוכש'.includes(word[0])) {
-      const stem = word.slice(1);
-      if (HEBREW_WORD_NIQQUD[stem]) {
-        const prefixMap: Record<string, string> = {
-          ה: 'הַ',
-          ב: 'בְּ',
-          ל: 'לְ',
-          מ: 'מִ',
-          ו: 'וְ',
-          כ: 'כְּ',
-          ש: 'שֶׁ',
-        };
-        return `${prefixMap[word[0]]}${HEBREW_WORD_NIQQUD[stem]}`;
-      }
+    if (HEBREW_WORD_NIQQUD[token]) {
+      return HEBREW_WORD_NIQQUD[token];
     }
-    return word;
+    return token;
   });
 
   return clean
-    .replace(/[→←↓↑•·|]/g, ', ')
+    .replace(/[→←↓↑↔⇒⇐➔➜➤•·|]/g, ', ')
+    .replace(/(?<!\d)\s*\/\s*(?!\d)/g, ', ')
     .replace(/\s*—\s*/g, ', ')
     .replace(/["״]/g, '')
+    .replace(/,\s*,+/g, ', ')
     .replace(/\s+/g, ' ')
     .trim();
 }

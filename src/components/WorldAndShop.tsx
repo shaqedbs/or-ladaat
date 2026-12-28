@@ -16,6 +16,7 @@ import {
   Smile,
   Trophy,
   Volume2,
+  VolumeX,
   Wand2,
 } from 'lucide-react';
 import {
@@ -106,6 +107,12 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
   const dragPreviewRef = useRef<{ kind: 'item' | 'smiley'; id: string; x: number; y: number } | null>(null);
 
   useEffect(() => () => stopSpeaking(), []);
+
+  useEffect(() => {
+    if (!soundEnabled) {
+      stopSpeaking();
+    }
+  }, [soundEnabled]);
 
   // Girls' collectible Smileys & Stickers state
   const childSmileys = useMemo(() => (isGirl ? getSmileysForChild(child.id) : []), [isGirl, child.id]);
@@ -884,15 +891,18 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
             <button
               type="button"
               className="btn btn-soft btn-sm"
-              onClick={() =>
+              disabled={!soundEnabled}
+              title={soundEnabled ? 'הקרא הסבר' : 'השמע מושתק'}
+              onClick={() => {
+                if (!soundEnabled) return;
                 speakHebrew(
                   isGameUnlocked
                     ? 'איזה יופי תהילה! השלמת את המשימות של היום! עכשיו משחק הבועות הקסום פתוח עבורך לדקה שלמה!'
                     : `ברוכה הבאה לגן הקסום של תהילה! נשאר עוד ${remainingToUnlock} תרגילים קצרים ונפתח לך את משחק הבועות הקסום!`
-                )
-              }
+                );
+              }}
             >
-              <Volume2 size={16} /> שִׁמְעִי
+              {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />} שִׁמְעִי
             </button>
           )}
           <span className="stat-chip coin-chip big">🪙 {child.coins} מטבעות</span>
@@ -1372,10 +1382,15 @@ export const WorldAndShop: React.FC<WorldAndShopProps> = ({
                           <button
                             type="button"
                             className="icon-pill"
-                            onClick={() => speakHebrew(`${st.name}. ${st.desc}`)}
-                            aria-label={`הקרא ${st.name}`}
+                            disabled={!soundEnabled}
+                            title={soundEnabled ? `הקרא ${st.name}` : 'השמע מושתק'}
+                            onClick={() => {
+                              if (!soundEnabled) return;
+                              speakHebrew(`${st.name}. ${st.desc}`);
+                            }}
+                            aria-label={soundEnabled ? `הקרא ${st.name}` : 'השמע מושתק'}
                           >
-                            <Volume2 size={16} />
+                            {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
                           </button>
                         )}
                       </div>

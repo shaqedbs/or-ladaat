@@ -43,7 +43,14 @@ import {
 import { UpdateModal } from './components/UpdateModal';
 import { checkForAppUpdate, type UpdateCheckResult } from './utils/appUpdater';
 import { getChildSubjects, subjectLabel, todayIso } from './utils/hebrew';
-import { configureSpeechSettings, getDefaultVoiceForChild, playSound, speakHebrew, stopSpeaking } from './utils/sound';
+import {
+  configureSpeechSettings,
+  getDefaultVoiceForChild,
+  playSound,
+  setSoundEnabled,
+  speakHebrew,
+  stopSpeaking,
+} from './utils/sound';
 import { loadLocalState, mergeAppStates, saveLocalState, syncWithCloud } from './utils/storage';
 
 const APP_VERSION = '3.2.2';
@@ -408,8 +415,19 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [activeChildId, state.profiles]);
 
-  // Apply configurable English & Hebrew speech rates, PER-CHILD narrator voice profile & optional external TTS globally
+  // Sync global mute state with sound engine immediately on mount and every change
+  useEffect(() => {
+    setSoundEnabled(state.settings.soundEnabled);
+  }, [state.settings.soundEnabled]);
+
+  // Stop any active TTS narration immediately when navigating between screens
+  useEffect(() => {
+    stopSpeaking();
+  }, [screen]);
+
+  // Apply configurable English & Hebrew speech rates, PER-CHILD narrator voice profile, grade & optional external TTS globally
   const activeChildVoice = activeChildId ? state.profiles[activeChildId]?.voiceProfile : undefined;
+  const activeChildGrade = activeChildId ? state.profiles[activeChildId]?.grade : undefined;
   useEffect(() => {
     const effectiveVoice =
       activeChildVoice ||
@@ -420,11 +438,13 @@ export const App: React.FC = () => {
       englishVoiceName: state.settings.englishVoiceName ?? '',
       hebrewVoiceName: state.settings.hebrewVoiceName ?? '',
       voiceProfile: effectiveVoice,
+      childGrade: activeChildGrade,
       externalTtsProvider: state.settings.externalTtsProvider ?? 'builtin',
       externalTtsApiKey: state.settings.externalTtsApiKey ?? '',
     });
   }, [
     activeChildId,
+    activeChildGrade,
     activeChildVoice,
     screen.name,
     state.settings.englishSpeechRate,
@@ -448,7 +468,7 @@ export const App: React.FC = () => {
     }
     tehilaGreetedSessionRef.current = true;
     const t = window.setTimeout(() => {
-      speakHebrew('שָׁלוֹם תְּהִילָּה! לַחֲצִי עַל הַכַּפְתּוֹר הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק, אוֹ בַּחֲרִי תְּמוּנָה!', false);
+      speakHebrew('שָׁלוֹם תְּהִילָּה! לַחֲצִי עַל הַכַּפְתּוֹר הַיָּרֹק עִם הַכּוֹכָב כְּדֵי לְשַׂחֵק, אוֹ בִּחֲרִי תְּמוּנָה!', false);
     }, 320);
     return () => window.clearTimeout(t);
   }, [activeChildId, screen.name, state.settings.soundEnabled]);
@@ -634,6 +654,11 @@ export const App: React.FC = () => {
   );
 
   const toggleSound = () => {
+    const nextEnabled = !stateRef.current.settings.soundEnabled;
+    setSoundEnabled(nextEnabled);
+    if (!nextEnabled) {
+      stopSpeaking();
+    }
     updateState((prev) => ({
       ...prev,
       settings: {
@@ -1067,6 +1092,7 @@ export const App: React.FC = () => {
         exams={allExams}
         schoolYearStartYear={state.settings.schoolYearStartYear}
         englishAccent={state.settings.englishAccent}
+        soundEnabled={state.settings.soundEnabled}
         geminiApiKey={state.settings.geminiApiKey}
         onSaveExam={(exam: ExamPlan) =>
           updateState((prev) => ({

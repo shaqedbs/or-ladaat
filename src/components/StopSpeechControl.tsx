@@ -1,11 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Square } from 'lucide-react';
-import { isCurrentlySpeaking, stopSpeaking, subscribeSpeaking } from '../utils/sound';
+import {
+  isCurrentlySpeaking,
+  isSoundEnabled,
+  stopSpeaking,
+  subscribeSoundEnabled,
+  subscribeSpeaking,
+} from '../utils/sound';
 
 function useIsSpeaking(): boolean {
   const [speaking, setSpeaking] = useState<boolean>(() => isCurrentlySpeaking());
   useEffect(() => subscribeSpeaking(setSpeaking), []);
   return speaking;
+}
+
+function useSoundEnabled(): boolean {
+  const [enabled, setEnabled] = useState<boolean>(() => isSoundEnabled());
+  useEffect(() => subscribeSoundEnabled(setEnabled), []);
+  return enabled;
 }
 
 interface StopSpeechButtonProps {
@@ -20,7 +32,8 @@ export const StopSpeechButton: React.FC<StopSpeechButtonProps> = ({
   alwaysShow = true,
 }) => {
   const speaking = useIsSpeaking();
-  if (!alwaysShow && !speaking) return null;
+  const soundEnabled = useSoundEnabled();
+  if (!speaking && (!soundEnabled || !alwaysShow)) return null;
 
   const sizeClass = size === 'xs' ? 'btn-xs' : size === 'md' ? '' : 'btn-sm';
 

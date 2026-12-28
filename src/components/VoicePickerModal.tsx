@@ -9,6 +9,7 @@ import {
   openDeviceTtsSettings,
   previewVoiceProfile,
   stopSpeaking,
+  subscribeVoicesChanged,
   VOICE_PROFILES,
   type TtsDiagnosticStatus,
 } from '../utils/sound';
@@ -34,8 +35,17 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
   const [diag, setDiag] = useState<TtsDiagnosticStatus | null>(null);
   const [previewingId, setPreviewingId] = useState<VoiceProfileId | null>(null);
 
+  useEffect(() => () => stopSpeaking(), []);
+
   useEffect(() => {
-    void getTtsDiagnostics().then(setDiag);
+    let mounted = true;
+    const refreshDiag = () => {
+      void getTtsDiagnostics().then((status) => {
+        if (mounted) setDiag(status);
+      });
+    };
+    refreshDiag();
+    const unsubVoices = subscribeVoicesChanged(refreshDiag);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         stopSpeaking();
@@ -49,6 +59,8 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
       return true;
     });
     return () => {
+      mounted = false;
+      unsubVoices();
       window.removeEventListener('keydown', onKey);
       unreg();
     };
@@ -67,6 +79,10 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
     const sampleEn = `Hello ${child.id === 'eliav' ? 'Eliav' : child.id === 'hodaya' ? 'Hodaya' : 'Tehila'}! Let us learn English together!`;
     previewVoiceProfile(id, lang, lang === 'he' ? sampleHe : sampleEn, englishAccent);
   };
+
+  const missingLocalHebrewVoice =
+    diag !== null &&
+    ((typeof diag.hebrewVoiceCount === 'number' && diag.hebrewVoiceCount === 0) || !diag.hebrewSupported);
 
   const singleLocalHebrewVoice =
     diag && typeof diag.hebrewVoiceCount === 'number' && diag.hebrewVoiceCount > 0 && diag.hebrewVoiceCount <= 1;
@@ -89,7 +105,7 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
               </div>
               <h2>
                 {isKinder
-                  ? 'בַּחֲרִי אֶת הַקּוֹל שֶׁהֲכִי כֵּיף לָךְ לִשְׁמֹעַ!'
+                  ? 'בִּחֲרִי אֶת הַקּוֹל שֶׁהֲכִי כֵּיף לָךְ לִשְׁמֹעַ!'
                   : g(child, 'בחר את קול הקריינות האישי שלך', 'בחרי את קול הקריינות האישי שלך')}
               </h2>
             </div>
@@ -109,16 +125,23 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
         </p>
 
         {diag && (
-          <div className="voice-diag-strip">
+          <div
+            className={missingLocalHebrewVoice ? 'inline-warn' : 'voice-diag-strip'}
+            role={missingLocalHebrewVoice ? 'alert' : undefined}
+          >
             <Mic2 size={15} />
             <span>
-              {typeof diag.hebrewFemaleCount === 'number' && typeof diag.hebrewMaleCount === 'number'
-                ? diag.hebrewFemaleCount > 0 && diag.hebrewMaleCount > 0
-                  ? `✓ במכשיר זמינים ${diag.hebrewFemaleCount} קולות נקבה ו-${diag.hebrewMaleCount} קולות זכר בעברית!`
-                  : singleLocalHebrewVoice
-                    ? 'במכשיר מותקן כרגע קול עברי אחד — האפליקציה משנה גובה וקצב לכל דמות. להפרדה טבעית עוד יותר, ניתן להוריד קולות עברית נוספים בהגדרות המכשיר.'
-                    : `מנוע קול פעיל: ${diag.engineLabel}`
-                : `מנוע קול פעיל: ${diag.engineLabel}`}
+              {missingLocalHebrewVoice
+                ? diag.canOpenDeviceSettings
+                  ? '⚠️ לא נמצאה חבילת קול עברי מותקנת במכשיר — לחצו על "הורדת קולות במכשיר" כדי להתקין קול עברי (Google TTS) להקראה ברורה גם ללא אינטרנט.'
+                  : '⚠️ לא נמצאה חבילת קול עברי מותקנת במערכת — ב-Windows פתחו: הגדרות ← זמן ושפה ← דיבור (או שפה ואזור) ← הוסיפו חבילת קול בעברית והפעילו מחדש. בינתיים האפליקציה מפעילה גיבוי הקראה מקוון כשיש אינטרנט.'
+                : typeof diag.hebrewFemaleCount === 'number' && typeof diag.hebrewMaleCount === 'number'
+                  ? diag.hebrewFemaleCount > 0 && diag.hebrewMaleCount > 0
+                    ? `✓ במכשיר זמינים ${diag.hebrewFemaleCount} קולות נקבה ו-${diag.hebrewMaleCount} קולות זכר בעברית!`
+                    : singleLocalHebrewVoice
+                      ? 'במכשיר מותקן כרגע קול עברי אחד — האפליקציה משנה גובה וקצב לכל דמות. להפרדה טבעית עוד יותר, ניתן להוריד קולות עברית נוספים בהגדרות המכשיר.'
+                      : `מנוע קול פעיל: ${diag.engineLabel}`
+                  : `מנוע קול פעיל: ${diag.engineLabel}`}
             </span>
             {diag.canOpenDeviceSettings && (
               <button

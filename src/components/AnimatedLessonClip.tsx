@@ -199,6 +199,8 @@ export const AnimatedLessonClip: React.FC<AnimatedLessonClipProps> = ({ topic, s
 
   const activeNarration = soundEnabled && isNarrating;
 
+  useEffect(() => () => stopSpeaking(), [topic.id]);
+
   useEffect(() => {
     return subscribeSpeaking((speaking) => {
       if (!speaking) setIsNarrating(false);
