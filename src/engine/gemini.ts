@@ -1,6 +1,8 @@
 import { getTopicById, getTopicsBySubject } from '../data/curriculum';
 import type { ChildProfile, GradeLevel, Question, Subject } from '../types';
 import { gradeLabel, subjectLabel } from '../utils/hebrew';
+import { sha256Hex } from '../utils/storage';
+import { sanitizeHintNoSpoiler } from './teacherExplainer';
 
 /**
  * Ordered fastest-first for Google AI Studio Free Tier (Dec 2026):
@@ -21,12 +23,21 @@ type GeminiSpeedProfile = 'ping' | 'questions' | 'explain';
 interface CachedModelEntry {
   keyFingerprint: string;
   model: string;
-  useHeaderAuth: boolean;
   savedAt: number;
 }
 
-const FAST_CACHE_STORAGE_KEY = 'or_ladaat_gemini_fast_model_v1';
+const LEGACY_FAST_CACHE_STORAGE_KEY = 'or_ladaat_gemini_fast_model_v1';
+const FAST_CACHE_STORAGE_KEY = 'or_ladaat_gemini_fast_model_v2';
 const FAST_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+const MAX_SYLLABUS_CHARS = 4000;
+const MAX_CUSTOM_REQUEST_CHARS = 600;
+const MAX_TOPIC_TITLE_CHARS = 200;
+const MAX_CATEGORY_CHARS = 200;
+const MAX_EXPLAIN_FIELD_CHARS = 1000;
+const MAX_RATE_LIMIT_ATTEMPTS = 2;
+const DEFAULT_429_BACKOFF_MS = 1200;
+const MAX_429_BACKOFF_MS = 3500;
 
 let memoryModelCache: CachedModelEntry | null = null;
 
@@ -46,15 +57,66 @@ export interface AiSpeakingItem {
   minGrade: number;
 }
 
-function keyFingerprint(cleanKey: string): string {
-  return `${cleanKey.slice(0, 10)}:${cleanKey.slice(-4)}:${cleanKey.length}`;
+/** Safe string coercer for untrusted AI JSON fields (never calls .trim() on non-strings, never returns '[object Object]'). */
+export function asCleanString(val: unknown): string {
+  if (typeof val === 'string') return val.trim();
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  return '';
+}
+
+/** Fisher-Yates shuffle returning a new array so the correct answer is never pinned to index 0. */
+function shuffleArray<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/** Redacts any API key material (raw, URL-encoded, or known Google key shapes) from error messages and logs. */
+export function redactApiKey(text: string, key: string): string {
+  let out = typeof text === 'string' ? text : String(text ?? '');
+  const cleanKey = (key || '').trim();
+  if (cleanKey.length >= 6) {
+    out = out.split(cleanKey).join('[REDACTED_API_KEY]');
+    const encoded = encodeURIComponent(cleanKey);
+    if (encoded !== cleanKey) {
+      out = out.split(encoded).join('[REDACTED_API_KEY]');
+    }
+  }
+  out = out
+    .replace(/AIza[0-9A-Za-z_-]{16,}/g, '[REDACTED_API_KEY]')
+    .replace(/AQ\.[0-9A-Za-z_-]{16,}/g, '[REDACTED_API_KEY]')
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED_API_KEY]');
+  return out;
+}
+
+/** Irreversible 16-hex-char fingerprint of an API key (contains zero raw characters from the key). */
+export function keyFingerprint(cleanKey: string): string {
+  return sha256Hex(`or-ladaat-gemini-fp-v1:${cleanKey.trim()}`).slice(0, 16);
+}
+
+function purgeLegacyKeyCache(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_FAST_CACHE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function loadCachedModel(fp: string): CachedModelEntry | null {
-  if (memoryModelCache && memoryModelCache.keyFingerprint === fp && Date.now() - memoryModelCache.savedAt < FAST_CACHE_TTL_MS) {
+  if (
+    memoryModelCache &&
+    memoryModelCache.keyFingerprint === fp &&
+    Date.now() - memoryModelCache.savedAt < FAST_CACHE_TTL_MS
+  ) {
     return memoryModelCache;
   }
   try {
+    if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(FAST_CACHE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedModelEntry;
@@ -74,11 +136,14 @@ function loadCachedModel(fp: string): CachedModelEntry | null {
   return null;
 }
 
-function saveCachedModel(fp: string, model: string, useHeaderAuth: boolean): void {
-  const entry: CachedModelEntry = { keyFingerprint: fp, model, useHeaderAuth, savedAt: Date.now() };
+function saveCachedModel(fp: string, model: string): void {
+  const entry: CachedModelEntry = { keyFingerprint: fp, model, savedAt: Date.now() };
   memoryModelCache = entry;
+  purgeLegacyKeyCache();
   try {
-    localStorage.setItem(FAST_CACHE_STORAGE_KEY, JSON.stringify(entry));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FAST_CACHE_STORAGE_KEY, JSON.stringify(entry));
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -86,8 +151,11 @@ function saveCachedModel(fp: string, model: string, useHeaderAuth: boolean): voi
 
 export function clearGeminiModelCache(): void {
   memoryModelCache = null;
+  purgeLegacyKeyCache();
   try {
-    localStorage.removeItem(FAST_CACHE_STORAGE_KEY);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(FAST_CACHE_STORAGE_KEY);
+    }
   } catch {
     // ignore
   }
@@ -187,7 +255,7 @@ async function fetchWithTimeout(
   }
   const controller = new AbortController();
   let timedOut = false;
-  const timer = window.setTimeout(() => {
+  const timer = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
@@ -203,32 +271,59 @@ async function fetchWithTimeout(
     if (timedOut) return { timedOut: true };
     throw err;
   } finally {
-    window.clearTimeout(timer);
+    globalThis.clearTimeout(timer);
     externalSignal?.removeEventListener('abort', onExternalAbort);
   }
+}
+
+function parseRetryAfterMs(headerVal: string | null): number {
+  if (!headerVal) return DEFAULT_429_BACKOFF_MS;
+  const trimmed = headerVal.trim();
+  const secs = Number(trimmed);
+  if (Number.isFinite(secs) && secs >= 0) {
+    return Math.max(500, Math.min(MAX_429_BACKOFF_MS, Math.round(secs * 1000)));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    return Math.max(500, Math.min(MAX_429_BACKOFF_MS, delta));
+  }
+  return DEFAULT_429_BACKOFF_MS;
+}
+
+async function sleepWithAbort(ms: number, externalSignal?: AbortSignal): Promise<boolean> {
+  if (externalSignal?.aborted) return false;
+  return new Promise<boolean>((resolve) => {
+    const onAbort = () => {
+      globalThis.clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = globalThis.setTimeout(() => {
+      externalSignal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    externalSignal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function postGeminiModel(
   cleanKey: string,
   model: string,
   body: Record<string, unknown>,
-  useHeaderAuth: boolean,
   timeoutMs: number,
   externalSignal?: AbortSignal
 ) {
-  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent`;
-  const url = useHeaderAuth ? baseUrl : `${baseUrl}?key=${encodeURIComponent(cleanKey)}`;
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (useHeaderAuth) {
-    headers['x-goog-api-key'] = cleanKey;
-  }
   return fetchWithTimeout(
     url,
     {
       method: 'POST',
-      headers,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': cleanKey,
+      },
       body: JSON.stringify(body),
     },
     timeoutMs,
@@ -243,25 +338,17 @@ async function discoverAccountGeminiModels(
   externalSignal?: AbortSignal
 ): Promise<string[]> {
   try {
-    const startWithHeader = cleanKey.startsWith('AQ.');
-    const fetchModels = (useHeader: boolean) =>
-      fetchWithTimeout(
-        useHeader
-          ? 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100'
-          : `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(cleanKey)}`,
-        useHeader ? { method: 'GET', headers: { 'x-goog-api-key': cleanKey } } : { method: 'GET' },
-        7000,
-        externalSignal
-      );
-
-    const first = await fetchModels(startWithHeader);
+    const first = await fetchWithTimeout(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      {
+        method: 'GET',
+        headers: { 'x-goog-api-key': cleanKey },
+      },
+      7000,
+      externalSignal
+    );
     if (!('res' in first)) return [];
-    let res = first.res;
-    if (res.status === 401 || res.status === 403) {
-      const retry = await fetchModels(!startWithHeader);
-      if (!('res' in retry)) return [];
-      res = retry.res;
-    }
+    const res = first.res;
     if (!res.ok) return [];
     const data = (await res.json()) as {
       models?: { name?: string; supportedGenerationMethods?: string[] }[];
@@ -270,8 +357,12 @@ async function discoverAccountGeminiModels(
       /(tts|image|imagen|veo|embed|live|transcribe|robotics|aqa|audio|computer-use|deep-research|vision|bisect|learnlm)/i;
 
     const candidates = (data.models || [])
-      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter(
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => asCleanString(m.name).replace(/^models\//, ''))
       .filter((id) => id && !exclude.has(id) && !blockedRe.test(id) && /^(gemini|gemma)-/i.test(id));
 
     // Prefer Flash-Lite & fast Flash models first so latency stays 1-3 seconds!
@@ -330,8 +421,6 @@ async function callGeminiWithMeta(
   const cleanKey = apiKey.trim();
   const fp = keyFingerprint(cleanKey);
   const cached = loadCachedModel(fp);
-  // Google AI Studio AQ. auth keys expect x-goog-api-key header (?key= triggers a wasted 401 round-trip!)
-  let preferHeaderAuth = cached?.useHeaderAuth ?? cleanKey.startsWith('AQ.');
 
   const initialQueue: string[] = [];
   if (cached?.model) {
@@ -346,6 +435,7 @@ async function callGeminiWithMeta(
 
   const tried = new Set<string>();
   let discoveredOnce = false;
+  let rateLimitHits = 0;
   let lastError = 'לא הצלחנו להתחבר לשרתי Gemini כרגע.';
   let idx = 0;
 
@@ -366,13 +456,12 @@ async function callGeminiWithMeta(
       return body;
     };
 
-    const runAttempt = async (withThinking: boolean, useHeader: boolean, allowJsonMime = expectJson) => {
+    const runAttempt = async (withThinking: boolean, allowJsonMime = expectJson) => {
       try {
         return await postGeminiModel(
           cleanKey,
           model,
           buildBody(withThinking, allowJsonMime),
-          useHeader,
           perRequestTimeoutMs,
           externalSignal
         );
@@ -381,19 +470,10 @@ async function callGeminiWithMeta(
       }
     };
 
-    let usedHeader = preferHeaderAuth;
-    let attempt = await runAttempt(true, usedHeader);
+    const attempt = await runAttempt(true);
 
-    // If header preflight or query request hit a transient network/CORS rejection, try alternate auth once
     if (!attempt) {
-      const altHeader = !usedHeader;
-      const altNet = await runAttempt(true, altHeader);
-      if (altNet) {
-        attempt = altNet;
-        usedHeader = altHeader;
-      } else {
-        throw new Error('אין חיבור אינטרנט כרגע או שהגישה ל-generativelanguage.googleapis.com חסומה ברשת.');
-      }
+      throw new Error('אין חיבור אינטרנט כרגע או שהגישה ל-generativelanguage.googleapis.com חסומה ברשת.');
     }
 
     if ('userCancelled' in attempt) {
@@ -406,30 +486,19 @@ async function callGeminiWithMeta(
 
     let res = attempt.res;
 
-    // Retry once with alternate auth method (?key= vs x-goog-api-key header) on 401/403
-    if (res.status === 401 || res.status === 403) {
-      const altHeader = !usedHeader;
-      const altAttempt = await runAttempt(true, altHeader);
-      if (altAttempt && 'userCancelled' in altAttempt) throw new Error('הבקשה בוטלה.');
-      if (altAttempt && 'res' in altAttempt && (altAttempt.res.ok || altAttempt.res.status !== res.status)) {
-        res = altAttempt.res;
-        usedHeader = altHeader;
-      }
-    }
-
     // Self-heal HTTP 400 if a specific model rejects thinkingConfig or responseMimeType parameters
     if (res.status === 400) {
       let detail400 = '';
       try {
         const clone = res.clone();
         const errJson = (await clone.json()) as { error?: { message?: string } };
-        detail400 = errJson.error?.message || '';
+        detail400 = redactApiKey(asCleanString(errJson.error?.message), cleanKey);
       } catch {
         // ignore
       }
       if (/thinking|generationConfig|responseMimeType|INVALID_ARGUMENT/i.test(detail400)) {
         const dropJsonMime = /responseMimeType|json|mime|generationConfig/i.test(detail400);
-        const cleanAttempt = await runAttempt(false, usedHeader, !dropJsonMime && expectJson);
+        const cleanAttempt = await runAttempt(false, !dropJsonMime && expectJson);
         if (cleanAttempt && 'userCancelled' in cleanAttempt) throw new Error('הבקשה בוטלה.');
         if (cleanAttempt && 'res' in cleanAttempt) {
           res = cleanAttempt.res;
@@ -443,8 +512,7 @@ async function callGeminiWithMeta(
       };
       const text = extractAnswerText(data);
       if (text) {
-        preferHeaderAuth = usedHeader;
-        saveCachedModel(fp, model, usedHeader);
+        saveCachedModel(fp, model);
         return { text, modelUsed: model };
       }
       lastError = 'התקבלה תשובה ריקה מהמודל — עובר למודל הבא...';
@@ -454,7 +522,7 @@ async function callGeminiWithMeta(
     let detail = '';
     try {
       const errJson = (await res.json()) as { error?: { message?: string; status?: string } };
-      detail = errJson.error?.message || '';
+      detail = redactApiKey(asCleanString(errJson.error?.message), cleanKey);
     } catch {
       // ignore
     }
@@ -476,10 +544,18 @@ async function callGeminiWithMeta(
         continue;
       }
       if ((res.status === 401 || res.status === 403) && tried.size < 2 && !/PERMISSION_DENIED/i.test(detail)) {
-        lastError = `שגיאת הרשאה (${res.status}): ${detail || 'בדקו שמפתח ה-Gemini תקין ופעיל.'}`;
+        lastError = redactApiKey(
+          `שגיאת הרשאה (${res.status}): ${detail || 'בדקו שמפתח ה-Gemini תקין ופעיל.'}`,
+          cleanKey
+        );
         continue;
       }
-      throw new Error(`שגיאת הרשאה (${res.status}): ${detail || 'בדקו שמפתח ה-Gemini תקין ופעיל.'}`);
+      throw new Error(
+        redactApiKey(
+          `שגיאת הרשאה (${res.status}): ${detail || 'בדקו שמפתח ה-Gemini תקין ופעיל.'}`,
+          cleanKey
+        )
+      );
     }
 
     if (res.status === 404) {
@@ -493,7 +569,17 @@ async function callGeminiWithMeta(
     }
 
     if (res.status === 429) {
-      lastError = 'חרגתם ממכסת הבקשות החינמית לדקה ב-Gemini — המתינו כדקה ונסו שוב.';
+      rateLimitHits += 1;
+      const quotaMsg = 'חרגתם ממכסת הבקשות החינמית לדקה ב-Gemini — המתינו כדקה ונסו שוב.';
+      if (rateLimitHits >= MAX_RATE_LIMIT_ATTEMPTS) {
+        throw new Error(quotaMsg);
+      }
+      lastError = quotaMsg;
+      const retryDelayMs = parseRetryAfterMs(res.headers?.get('Retry-After') ?? null);
+      const slept = await sleepWithAbort(retryDelayMs, externalSignal);
+      if (!slept) {
+        throw new Error('הבקשה בוטלה.');
+      }
       continue;
     }
 
@@ -507,10 +593,10 @@ async function callGeminiWithMeta(
       continue;
     }
 
-    lastError = `שגיאת שרת Gemini (${res.status})${detail ? `: ${detail}` : ''}`;
+    lastError = redactApiKey(`שגיאת שרת Gemini (${res.status})${detail ? `: ${detail}` : ''}`, cleanKey);
   }
 
-  throw new Error(lastError);
+  throw new Error(redactApiKey(lastError, cleanKey));
 }
 
 async function callGemini(
@@ -522,6 +608,63 @@ async function callGemini(
 ): Promise<string> {
   const { text } = await callGeminiWithMeta(apiKey, prompt, expectJson, speedProfile, externalSignal);
   return text;
+}
+
+function normalizeAiQuestionOptions(
+  rawOptions: unknown,
+  rawCorrect: unknown
+): { options: string[]; correctAnswer: string } {
+  if (!Array.isArray(rawOptions)) {
+    return { options: [], correctAnswer: '' };
+  }
+  const cleanOpts = Array.from(new Set(rawOptions.map((o) => asCleanString(o)).filter(Boolean)));
+  if (cleanOpts.length < 2) {
+    return { options: [], correctAnswer: '' };
+  }
+
+  let correct = asCleanString(rawCorrect);
+  if (!cleanOpts.includes(correct)) {
+    const asIdx = correct !== '' ? Number(correct) : NaN;
+    if (Number.isInteger(asIdx) && asIdx >= 0 && asIdx < cleanOpts.length) {
+      correct = cleanOpts[asIdx];
+    } else {
+      const fuzzy = correct
+        ? cleanOpts.find((o) => o.toLowerCase() === correct.toLowerCase())
+        : undefined;
+      if (fuzzy) {
+        correct = fuzzy;
+      } else if (correct) {
+        if (cleanOpts.length < 4) {
+          cleanOpts.push(correct);
+        } else {
+          cleanOpts[cleanOpts.length - 1] = correct;
+        }
+      } else {
+        correct = cleanOpts[0] || '';
+      }
+    }
+  }
+
+  if (!correct || !cleanOpts.includes(correct) || cleanOpts.length < 2) {
+    return { options: [], correctAnswer: '' };
+  }
+
+  return {
+    options: shuffleArray(cleanOpts),
+    correctAnswer: correct,
+  };
+}
+
+function sanitizeAiHints(
+  rawHints: unknown,
+  correctAnswer: string,
+  childForGender: ChildProfile,
+  fallbacks: [string, string]
+): [string, string] {
+  const list = Array.isArray(rawHints) ? rawHints.map((h) => asCleanString(h)).filter(Boolean) : [];
+  const h1 = sanitizeHintNoSpoiler(list[0] || fallbacks[0], correctAnswer, childForGender);
+  const h2 = sanitizeHintNoSpoiler(list[1] || fallbacks[1], correctAnswer, childForGender);
+  return [h1, h2];
 }
 
 /** Live ultra-fast connection diagnostic for Parent Zone (~1-2s on Flash-Lite!). */
@@ -546,12 +689,15 @@ export async function testGeminiConnection(
       ok: true,
       modelUsed,
       latencyMs: Date.now() - started,
-      replyHe: text.trim().slice(0, 160),
+      replyHe: asCleanString(text).slice(0, 160),
     };
   } catch (err) {
     return {
       ok: false,
-      errorHe: err instanceof Error ? err.message : 'שגיאה בבדיקת החיבור ל-Gemini AI.',
+      errorHe: redactApiKey(
+        err instanceof Error ? err.message : 'שגיאה בבדיקת החיבור ל-Gemini AI.',
+        apiKey
+      ),
     };
   }
 }
@@ -570,6 +716,8 @@ export async function analyzeExamSyllabusWithAI(params: {
     title: t.title,
   }));
 
+  const safeSyllabus = asCleanString(params.syllabusText).slice(0, MAX_SYLLABUS_CHARS);
+
   const genderLine =
     params.gender === 'male'
       ? `התלמיד ב${gradeLabel(params.grade)} מתכונן למבחן ב${subjectLabel(params.subject)}. פנה אליו בלשון זכר בלבד (אסור לוכסנים!).`
@@ -581,7 +729,7 @@ export async function analyzeExamSyllabusWithAI(params: {
 ${genderLine}
 חומר המבחן:
 """
-${params.syllabusText}
+${safeSyllabus}
 """
 
 נושאים מובנים:
@@ -606,42 +754,54 @@ ${JSON.stringify(catalog)}
 
   const raw = await callGemini(params.apiKey, prompt, true, 'questions', params.signal);
   const parsed = parseAiJson<{
-    matchedTopicIds?: string[];
-    studyTipHe?: string;
-    customQuestions?: {
-      promptHe?: string;
-      question?: string;
-      stimulus?: string;
-      options: unknown[];
-      correctAnswer: unknown;
-      hints?: string[];
-      explanationSteps?: string[];
-    }[];
+    matchedTopicIds?: unknown;
+    studyTipHe?: unknown;
+    customQuestions?: unknown;
   }>(raw);
 
   const validIds = new Set(catalog.map((c) => c.id));
-  const matchedTopicIds = (parsed.matchedTopicIds || []).filter((id) => validIds.has(id));
+  const matchedTopicIds = Array.isArray(parsed?.matchedTopicIds)
+    ? Array.from(
+        new Set(
+          parsed.matchedTopicIds
+            .map((id) => asCleanString(id))
+            .filter((id) => Boolean(id) && validIds.has(id))
+        )
+      )
+    : [];
 
-  const customQuestions: Question[] = (parsed.customQuestions || [])
-    .filter((q) => q && (q.promptHe || q.question) && Array.isArray(q.options) && q.options.length >= 2)
-    .map((q, idx) => {
-      const cleanOpts = Array.from(new Set(q.options.map((o) => String(o).trim()).filter(Boolean)));
-      let correct = String(q.correctAnswer ?? '').trim();
-      if (!cleanOpts.includes(correct)) {
-        const asIdx = Number(correct);
-        if (Number.isInteger(asIdx) && asIdx >= 0 && asIdx < cleanOpts.length) {
-          correct = cleanOpts[asIdx];
-        } else {
-          const fuzzy = cleanOpts.find((o) => o.toLowerCase() === correct.toLowerCase());
-          if (fuzzy) {
-            correct = fuzzy;
-          } else if (correct) {
-            cleanOpts[0] = correct;
-          } else {
-            correct = cleanOpts[0] || '';
-          }
-        }
-      }
+  const childForHints = {
+    gender: params.gender === 'female' ? 'female' : 'male',
+    grade: params.grade,
+    name: '',
+  } as ChildProfile;
+
+  const rawCustomList = Array.isArray(parsed?.customQuestions) ? parsed.customQuestions : [];
+
+  const customQuestions: Question[] = rawCustomList
+    .map((item, idx): Question | null => {
+      if (!item || typeof item !== 'object') return null;
+      const q = item as Record<string, unknown>;
+      const promptText = asCleanString(q.promptHe) || asCleanString(q.question);
+      if (!promptText) return null;
+
+      const { options, correctAnswer } = normalizeAiQuestionOptions(q.options, q.correctAnswer);
+      if (!correctAnswer || options.length < 2) return null;
+
+      const stim = asCleanString(q.stimulus) || undefined;
+      const hints = sanitizeAiHints(q.hints, correctAnswer, childForHints, [
+        params.gender === 'female'
+          ? 'קראי את השאלה לאט ובזהירות.'
+          : 'קרא את השאלה לאט ובזהירות.',
+        params.gender === 'female'
+          ? 'נסי לפסול תשובות שאינן הגיוניות.'
+          : 'נסה לפסול תשובות שאינן הגיוניות.',
+      ]);
+
+      const rawSteps = Array.isArray(q.explanationSteps)
+        ? q.explanationSteps.map((s) => asCleanString(s)).filter(Boolean)
+        : [];
+
       return {
         id: `ai_exam_${Date.now()}_${idx}`,
         topicId: matchedTopicIds[0] || catalog[0]?.id || 'math-add-sub-2',
@@ -649,27 +809,25 @@ ${JSON.stringify(catalog)}
         grade: params.grade,
         strand: 'exam',
         kind: 'multiple-choice' as const,
-        promptHe: String(q.promptHe || q.question || '').trim(),
-        stimulus: q.stimulus?.trim() || undefined,
-        stimulusDir: 'ltr' as const,
-        audioText: params.subject === 'english' ? q.stimulus || correct : undefined,
-        options: cleanOpts,
-        correctAnswer: correct,
-        hints: (Array.isArray(q.hints) && q.hints.length >= 2
-          ? [String(q.hints[0]), String(q.hints[1])]
-          : ['קראו את השאלה לאט ובזהירות.', 'נסו לפסול תשובות שאינן הגיוניות.']) as [string, string],
-        explanationSteps:
-          Array.isArray(q.explanationSteps) && q.explanationSteps.length
-            ? q.explanationSteps.map((s) => String(s))
-            : [`התשובה הנכונה היא ${correct}.`],
+        promptHe: promptText,
+        stimulus: stim,
+        stimulusDir: (params.subject === 'hebrew' ? 'rtl' : 'ltr') as 'ltr' | 'rtl',
+        audioText: params.subject === 'english' ? stim || correctAnswer : undefined,
+        options,
+        correctAnswer,
+        hints,
+        explanationSteps: rawSteps.length > 0 ? rawSteps : [`התשובה הנכונה היא ${correctAnswer}.`],
         isAiGenerated: true,
       };
-    });
+    })
+    .filter((q): q is Question => Boolean(q && q.correctAnswer && q.options && q.options.length >= 2));
 
   return {
     matchedTopicIds,
     customQuestions,
-    studyTipHe: parsed.studyTipHe || 'תרגול קצר ורגוע בכל יום יביא להצלחה גדולה ובטוחה במבחן!',
+    studyTipHe:
+      asCleanString(parsed?.studyTipHe) ||
+      'תרגול קצר ורגוע בכל יום יביא להצלחה גדולה ובטוחה במבחן!',
   };
 }
 
@@ -698,9 +856,9 @@ export async function generateAdaptiveAiQuestions(params: {
       return m && m.attempts > 0 && m.score < 78;
     })
     .slice(0, 4)
-    .map((t) => `${t.title} (${child.mastery[t.id]?.score || 0}%)`);
+    .map((t) => `${t.title.slice(0, MAX_TOPIC_TITLE_CHARS)} (${child.mastery[t.id]?.score || 0}%)`);
 
-  const diagAreas = (diag?.areasToGrow || []).slice(0, 3);
+  const diagAreas = (diag?.areasToGrow || []).slice(0, 3).map((a) => asCleanString(a).slice(0, MAX_TOPIC_TITLE_CHARS));
   const diagLevel = diag?.status === 'completed' ? diag.currentEstGrade : child.grade;
   const genderRule =
     child.gender === 'male'
@@ -716,10 +874,13 @@ export async function generateAdaptiveAiQuestions(params: {
           ? 'בקריאה וכתיבה לגן חובה: שאלות שמחות וקצרות עם ניקוד מלא!'
           : 'בחשבון: תרגילים ובעיות מילוליות מהחיים (טיולים בארץ, חברים, אפייה לשבת, ספורט) עם חישוב בדוק ב-100%!';
 
-  const focusContext = params.customRequest?.trim()
-    ? `בקשה מיוחדת לתרגול: "${params.customRequest.trim()}"`
-    : chosenTopic
-      ? `נושא ממוקד: ${chosenTopic.title}`
+  const safeCustomRequest = asCleanString(params.customRequest).slice(0, MAX_CUSTOM_REQUEST_CHARS);
+  const safeTopicTitle = chosenTopic ? asCleanString(chosenTopic.title).slice(0, MAX_TOPIC_TITLE_CHARS) : '';
+
+  const focusContext = safeCustomRequest
+    ? `בקשה מיוחדת לתרגול: "${safeCustomRequest}"`
+    : safeTopicTitle
+      ? `נושא ממוקד: ${safeTopicTitle}`
       : weakTopics.length > 0 || diagAreas.length > 0
         ? `נושאים לחיזוק אצל ${child.name}: ${[...weakTopics, ...diagAreas].join(', ')}`
         : `נושאי הליבה של ${gradeLabel(child.grade)} ב${subjectLabel(params.subject)}`;
@@ -759,30 +920,18 @@ ${focusContext}
     params.signal
   );
 
-  type RawAiQuestion = {
-    promptHe?: string;
-    prompt?: string;
-    question?: string;
-    stimulus?: string;
-    options?: unknown[];
-    correctAnswer?: unknown;
-    answer?: unknown;
-    hints?: unknown[];
-    explanationSteps?: unknown[];
-  };
-
   const parsedRaw = parseAiJson<
-    | RawAiQuestion[]
+    | unknown[]
     | {
-        titleHe?: string;
-        focusNoteHe?: string;
-        questions?: RawAiQuestion[];
+        titleHe?: unknown;
+        focusNoteHe?: unknown;
+        questions?: unknown;
       }
   >(raw);
 
-  const rawList: RawAiQuestion[] = Array.isArray(parsedRaw)
+  const rawList: unknown[] = Array.isArray(parsedRaw)
     ? parsedRaw
-    : Array.isArray(parsedRaw?.questions)
+    : parsedRaw && typeof parsedRaw === 'object' && Array.isArray(parsedRaw.questions)
       ? parsedRaw.questions
       : [];
 
@@ -793,28 +942,33 @@ ${focusContext}
     subjectTopics[0]?.id ||
     'math-add-sub-2';
 
+  const fallbackHints: [string, string] = [
+    child.gender === 'male' ? 'קרא שוב את הנתונים בשאלה לאט.' : 'קראי שוב את הנתונים בשאלה לאט.',
+    child.gender === 'male'
+      ? 'נסה לפסול קודם שתי תשובות שאינן מתאימות.'
+      : 'נסי לפסול קודם שתי תשובות שאינן מתאימות.',
+  ];
+
   const questions: Question[] = rawList
-    .filter((q) => q && (q.promptHe || q.question || q.prompt) && Array.isArray(q.options) && q.options.length >= 2)
-    .map((q, idx) => {
-      const cleanOpts = Array.from(new Set((q.options || []).map((o) => String(o).trim()).filter(Boolean)));
-      let correct = String(q.correctAnswer ?? q.answer ?? '').trim();
-      if (!cleanOpts.includes(correct)) {
-        const asIdx = Number(correct);
-        if (Number.isInteger(asIdx) && asIdx >= 0 && asIdx < cleanOpts.length) {
-          correct = cleanOpts[asIdx];
-        } else {
-          const fuzzy = cleanOpts.find((o) => o.toLowerCase() === correct.toLowerCase());
-          if (fuzzy) {
-            correct = fuzzy;
-          } else if (correct) {
-            cleanOpts[0] = correct;
-          } else {
-            correct = cleanOpts[0] || '';
-          }
-        }
-      }
-      const stim = q.stimulus?.trim() || undefined;
-      const promptText = String(q.promptHe || q.question || q.prompt || '').trim();
+    .map((item, idx): Question | null => {
+      if (!item || typeof item !== 'object') return null;
+      const q = item as Record<string, unknown>;
+      const promptText =
+        asCleanString(q.promptHe) || asCleanString(q.question) || asCleanString(q.prompt);
+      if (!promptText) return null;
+
+      const { options, correctAnswer } = normalizeAiQuestionOptions(
+        q.options,
+        q.correctAnswer !== undefined ? q.correctAnswer : q.answer
+      );
+      if (!correctAnswer || options.length < 2) return null;
+
+      const stim = asCleanString(q.stimulus) || undefined;
+      const hints = sanitizeAiHints(q.hints, correctAnswer, child, fallbackHints);
+      const rawSteps = Array.isArray(q.explanationSteps)
+        ? q.explanationSteps.map((s) => asCleanString(s)).filter(Boolean)
+        : [];
+
       return {
         id: `ai_adapt_${Date.now()}_${idx}`,
         topicId: fallbackTopicId,
@@ -826,34 +980,27 @@ ${focusContext}
         audioHe: params.subject === 'hebrew' || child.grade === 0 ? promptText : undefined,
         stimulus: stim,
         stimulusDir: (params.subject === 'hebrew' ? 'rtl' : 'ltr') as 'ltr' | 'rtl',
-        audioText: params.subject === 'english' ? stim || correct : undefined,
-        options: cleanOpts,
-        correctAnswer: correct,
-        hints: (Array.isArray(q.hints) && q.hints.length >= 2
-          ? [String(q.hints[0]), String(q.hints[1])]
-          : [
-              child.gender === 'male' ? 'קרא שוב את הנתונים בשאלה לאט.' : 'קראי שוב את הנתונים בשאלה לאט.',
-              child.gender === 'male'
-                ? 'נסה לפסול קודם שתי תשובות שאינן מתאימות.'
-                : 'נסי לפסול קודם שתי תשובות שאינן מתאימות.',
-            ]) as [string, string],
-        explanationSteps:
-          Array.isArray(q.explanationSteps) && q.explanationSteps.length > 0
-            ? q.explanationSteps.map((s) => String(s))
-            : [`התשובה הנכונה היא ${correct}.`],
+        audioText: params.subject === 'english' ? stim || correctAnswer : undefined,
+        options,
+        correctAnswer,
+        hints,
+        explanationSteps: rawSteps.length > 0 ? rawSteps : [`התשובה הנכונה היא ${correctAnswer}.`],
         isAiGenerated: true,
       };
     })
-    .filter((q) => q.correctAnswer && q.options && q.options.length >= 2);
+    .filter((q): q is Question => Boolean(q && q.correctAnswer && q.options && q.options.length >= 2));
 
   if (questions.length === 0) {
     throw new Error('ה-AI לא החזיר שאלות תקינות הפעם — לחצו שוב או נסו ניסוח קצר יותר.');
   }
 
-  const metaObj = Array.isArray(parsedRaw) ? undefined : parsedRaw;
+  const metaObj =
+    parsedRaw && typeof parsedRaw === 'object' && !Array.isArray(parsedRaw) ? parsedRaw : undefined;
   return {
-    titleHe: metaObj?.titleHe?.trim() || `✨ תרגול AI אישי ב${subjectLabel(params.subject)}`,
-    focusNoteHe: metaObj?.focusNoteHe?.trim() || `הותאם במיוחד ל${child.name} (${gradeLabel(child.grade)})`,
+    titleHe: asCleanString(metaObj?.titleHe) || `✨ תרגול AI אישי ב${subjectLabel(params.subject)}`,
+    focusNoteHe:
+      asCleanString(metaObj?.focusNoteHe) ||
+      `הותאם במיוחד ל${child.name} (${gradeLabel(child.grade)})`,
     questions,
     modelUsed,
   };
@@ -871,8 +1018,14 @@ export async function generateAiEnglishSpeakingWords(params: {
   signal?: AbortSignal;
 }): Promise<AiSpeakingItem[]> {
   const count = Math.max(4, Math.min(10, params.count || 6));
-  const categoryText = params.categoryLabel || params.categoryHe || 'מילים שימושיות ליום-יום';
-  const allExclude = params.existingWords || params.excludeWords || [];
+  const categoryText = (
+    asCleanString(params.categoryLabel) ||
+    asCleanString(params.categoryHe) ||
+    'מילים שימושיות ליום-יום'
+  ).slice(0, MAX_CATEGORY_CHARS);
+  const allExclude = (params.existingWords || params.excludeWords || [])
+    .map((w) => asCleanString(w))
+    .filter(Boolean);
   const excluded = allExclude.slice(-60).join(', ');
   const prompt = `You are a friendly Israeli elementary school English teacher (MoE curriculum, ${gradeLabel(params.grade)}).
 Generate ${count} fresh, useful, child-friendly English words or short everyday sentences for pronunciation practice in category: "${categoryText}".
@@ -890,17 +1043,30 @@ Return ONLY valid JSON:
 }`;
 
   const raw = await callGemini(params.apiKey, prompt, true, 'questions', params.signal);
-  const parsed = parseAiJson<{ items?: { en?: string; he?: string; phoneticHintHe?: string }[] }>(raw);
-  const excludeLower = new Set(allExclude.map((w) => w.toLowerCase().trim()));
-  const items: AiSpeakingItem[] = (parsed.items || [])
-    .filter((it) => it && it.en && it.he && !excludeLower.has(it.en.toLowerCase().trim()))
-    .map((it) => ({
-      en: String(it.en).trim(),
-      he: String(it.he).trim(),
+  const parsed = parseAiJson<{ items?: unknown }>(raw);
+  const excludeLower = new Set(allExclude.map((w) => w.toLowerCase()));
+  const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+  const seenEn = new Set<string>();
+
+  const items: AiSpeakingItem[] = [];
+  for (const rawIt of rawItems) {
+    if (!rawIt || typeof rawIt !== 'object') continue;
+    const it = rawIt as Record<string, unknown>;
+    const en = asCleanString(it.en);
+    const he = asCleanString(it.he);
+    if (!en || !he) continue;
+    const lowerEn = en.toLowerCase();
+    if (excludeLower.has(lowerEn) || seenEn.has(lowerEn)) continue;
+    seenEn.add(lowerEn);
+    const phoneticHintHe = asCleanString(it.phoneticHintHe) || undefined;
+    items.push({
+      en,
+      he,
       category: 'ai-fresh',
-      phoneticHintHe: it.phoneticHintHe ? String(it.phoneticHintHe).trim() : undefined,
+      phoneticHintHe,
       minGrade: Math.max(3, params.grade || 4),
-    }));
+    });
+  }
 
   if (items.length === 0) {
     throw new Error('לא הצלחנו ליצור מילים חדשות כרגע — נסו שוב.');
@@ -918,10 +1084,13 @@ export async function getExtraAiExplanation(params: {
     params.child.gender === 'male'
       ? `פנה אל ${params.child.name} בלשון זכר בלבד.`
       : `פני אל ${params.child.name} בלשון נקבה בלבד.`;
+  const safePromptHe = asCleanString(params.question.promptHe).slice(0, MAX_EXPLAIN_FIELD_CHARS);
+  const safeStimulus = asCleanString(params.question.stimulus).slice(0, MAX_EXPLAIN_FIELD_CHARS);
+  const safeAnswer = asCleanString(params.question.correctAnswer).slice(0, MAX_EXPLAIN_FIELD_CHARS);
   const prompt = `אתה מורה פרטי סבלני, חם ומעודד לתלמיד/ה ב${gradeLabel(params.child.grade)}. ${genderRule}
 הסבר בעברית פשוטה, ב-3 שורות קצרות וברורות, איך פותרים את השאלה הזו עם דוגמה קטנה מהחיים:
-שאלה: ${params.question.promptHe} ${params.question.stimulus || ''}
-תשובה נכונה: ${params.question.correctAnswer}
+שאלה: ${safePromptHe} ${safeStimulus}
+תשובה נכונה: ${safeAnswer}
 אל תשתמש בסימוני Markdown מורכבים.`;
 
   return callGemini(params.apiKey, prompt, false, 'explain', params.signal);

@@ -5,16 +5,58 @@ import type {
   CloudSyncConfig,
   DiagnosticState,
   ExamPlan,
+  ExamStudyDay,
   GradeLevel,
+  MockExamResult,
   ParentNoteGift,
   PracticeSessionLog,
+  QuestionDifficulty,
   Subject,
   TopicMastery,
+  TopicSessionResult,
   UserFeedbackReport,
 } from '../types';
 import { todayIso } from './hebrew';
 
 const STORAGE_KEY = 'or_ladaat_state_v1';
+export const CORRUPT_BACKUP_STORAGE_KEY = 'or_ladaat_state_corrupt_backup';
+const CLOUD_FETCH_TIMEOUT_MS = 12_000;
+const MAX_IMPORT_JSON_BYTES = 5 * 1024 * 1024;
+const MAX_SCREENSHOT_DATA_URL_LEN = 280 * 1024;
+const SAFE_SCREENSHOT_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.2.2';
+
+export interface StorageWarning {
+  code: 'quota-trimmed' | 'quota-exceeded' | 'corrupt-backup';
+  messageHe: string;
+  timestamp: number;
+}
+
+const storageWarningListeners = new Set<(warning: StorageWarning) => void>();
+let lastStorageWarning: StorageWarning | null = null;
+
+function emitStorageWarning(code: StorageWarning['code'], messageHe: string): void {
+  const warning: StorageWarning = { code, messageHe, timestamp: Date.now() };
+  lastStorageWarning = warning;
+  storageWarningListeners.forEach((fn) => {
+    try {
+      fn(warning);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function subscribeStorageWarning(listener: (warning: StorageWarning) => void): () => void {
+  storageWarningListeners.add(listener);
+  return () => {
+    storageWarningListeners.delete(listener);
+  };
+}
+
+export function getLastStorageWarning(): StorageWarning | null {
+  return lastStorageWarning;
+}
 
 export function createInitialDiagnostic(subject: Subject, startGrade: GradeLevel): DiagnosticState {
   return {
@@ -171,33 +213,100 @@ export function createInitialAppState(): AppState {
 }
 
 export function loadLocalState(): AppState {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialAppState();
     const parsed = JSON.parse(raw) as Partial<AppState>;
     const base = createInitialAppState();
     return mergeAppStates(base, parsed as AppState);
   } catch {
+    if (raw) {
+      try {
+        localStorage.setItem(CORRUPT_BACKUP_STORAGE_KEY, raw);
+      } catch {
+        // ignore backup quota errors
+      }
+      emitStorageWarning(
+        'corrupt-backup',
+        'נמצא קובץ מצב מקומי פגום — גיבוי נשמר במכשיר והאפליקציה אופסה למצב בטוח.'
+      );
+    }
     return createInitialAppState();
   }
 }
 
-export function saveLocalState(state: AppState): void {
+function stripFeedbackScreenshots(state: AppState): AppState {
+  if (!Array.isArray(state.feedbackReports) || state.feedbackReports.length === 0) return state;
+  return {
+    ...state,
+    feedbackReports: state.feedbackReports.map((rep) => ({ ...rep, screenshotDataUrl: undefined })),
+  };
+}
+
+function trimHeavyHistory(state: AppState): AppState {
+  const base = stripFeedbackScreenshots(state);
+  const trimProfile = (p: ChildProfile): ChildProfile => ({
+    ...p,
+    sessions: Array.isArray(p.sessions) ? p.sessions.slice(-80) : [],
+    savedPractice: p.savedPractice
+      ? {
+          ...p.savedPractice,
+          detailedAnswers: [],
+        }
+      : p.savedPractice,
+  });
+  const trimmedExams: Record<string, ExamPlan> = {};
+  for (const [id, ex] of Object.entries(base.exams || {})) {
+    trimmedExams[id] = {
+      ...ex,
+      mockResults: Array.isArray(ex.mockResults)
+        ? ex.mockResults.map((m) => ({ ...m, detailedAnswers: undefined }))
+        : [],
+    };
+  }
+  return {
+    ...base,
+    exams: trimmedExams,
+    profiles: {
+      eliav: trimProfile(base.profiles.eliav),
+      hodaya: trimProfile(base.profiles.hodaya),
+      tehila: trimProfile(base.profiles.tehila),
+    },
+  };
+}
+
+export function saveLocalState(state: AppState): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
+    // Fallback 1: omit large screenshot data URLs from feedbackReports first
     try {
-      const trimmed: AppState = {
-        ...state,
-        profiles: {
-          eliav: { ...state.profiles.eliav, sessions: state.profiles.eliav.sessions.slice(-100) },
-          hodaya: { ...state.profiles.hodaya, sessions: state.profiles.hodaya.sessions.slice(-100) },
-          tehila: { ...state.profiles.tehila, sessions: state.profiles.tehila.sessions.slice(-100) },
-        },
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+      const withoutScreenshots = stripFeedbackScreenshots(state);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(withoutScreenshots));
+      emitStorageWarning(
+        'quota-trimmed',
+        'האחסון המקומי כמעט מלא — צילומי המסך בדיווחים הוסרו כדי לשמור את ההתקדמות.'
+      );
+      return true;
     } catch {
-      // ignore
+      // Fallback 2: also trim detailedAnswers & older sessions
+      try {
+        const trimmed = trimHeavyHistory(state);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+        emitStorageWarning(
+          'quota-trimmed',
+          'האחסון המקומי מלא — היסטוריה מפורטת קוצצה כדי להמשיך לשמור את ההתקדמות.'
+        );
+        return true;
+      } catch {
+        emitStorageWarning(
+          'quota-exceeded',
+          'האחסון במכשיר מלא ולא ניתן לשמור שינויים מקומיים. מומלץ לייצא גיבוי או לפנות מקום.'
+        );
+        return false;
+      }
     }
   }
 }
@@ -231,6 +340,156 @@ function sanitizeDiagnostic(
     topicBreakdown:
       raw.topicBreakdown && typeof raw.topicBreakdown === 'object' ? { ...raw.topicBreakdown } : undefined,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+  };
+}
+
+const VALID_SUBJECTS: readonly Subject[] = ['math', 'geometry', 'english', 'hebrew'];
+const VALID_DIFFICULTIES: readonly QuestionDifficulty[] = ['basic', 'standard', 'challenge'];
+
+function isValidSubject(val: unknown): val is Subject {
+  return typeof val === 'string' && (VALID_SUBJECTS as readonly string[]).includes(val);
+}
+
+function toNonNegInt(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? Math.floor(val) : fallback;
+}
+
+export function sanitizeTopicMastery(
+  topicId: string,
+  raw: Partial<TopicMastery> | undefined
+): TopicMastery | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const cleanId = typeof raw.topicId === 'string' && raw.topicId.trim() ? raw.topicId.trim() : topicId;
+  if (!cleanId) return null;
+
+  const rawStars =
+    typeof raw.stars === 'number' && Number.isFinite(raw.stars)
+      ? Math.max(0, Math.min(3, Math.round(raw.stars)))
+      : 0;
+  const rawScore =
+    typeof raw.score === 'number' && Number.isFinite(raw.score)
+      ? Math.max(0, Math.min(100, Math.round(raw.score)))
+      : 0;
+
+  const masteredSubSkills = Array.isArray(raw.masteredSubSkills)
+    ? Array.from(
+        new Set(
+          raw.masteredSubSkills
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim())
+        )
+      )
+    : [];
+
+  const difficultyTier: QuestionDifficulty | undefined =
+    typeof raw.difficultyTier === 'string' &&
+    (VALID_DIFFICULTIES as readonly string[]).includes(raw.difficultyTier)
+      ? (raw.difficultyTier as QuestionDifficulty)
+      : undefined;
+
+  const cleanCorrect =
+    typeof raw.cleanCorrect === 'number' && Number.isFinite(raw.cleanCorrect) && raw.cleanCorrect >= 0
+      ? Math.floor(raw.cleanCorrect)
+      : undefined;
+
+  const hintedCorrect =
+    typeof raw.hintedCorrect === 'number' && Number.isFinite(raw.hintedCorrect) && raw.hintedCorrect >= 0
+      ? Math.floor(raw.hintedCorrect)
+      : undefined;
+
+  const needsReinforcement =
+    typeof raw.needsReinforcement === 'boolean' ? raw.needsReinforcement : undefined;
+
+  const result: TopicMastery = {
+    topicId: cleanId,
+    attempts: toNonNegInt(raw.attempts, 0),
+    correct: toNonNegInt(raw.correct, 0),
+    dontKnow: toNonNegInt(raw.dontKnow, 0),
+    score: rawScore,
+    stars: rawStars as 0 | 1 | 2 | 3,
+    masteredSubSkills,
+    updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
+  };
+
+  if (difficultyTier !== undefined) result.difficultyTier = difficultyTier;
+  if (needsReinforcement !== undefined) result.needsReinforcement = needsReinforcement;
+  if (cleanCorrect !== undefined) result.cleanCorrect = cleanCorrect;
+  if (hintedCorrect !== undefined) result.hintedCorrect = hintedCorrect;
+
+  return result;
+}
+
+export function sanitizeSavedPractice(
+  raw: Partial<NonNullable<ChildProfile['savedPractice']>> | null | undefined
+): ChildProfile['savedPractice'] {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.questions)) return undefined;
+  const questions = raw.questions.filter((q) => q && typeof q === 'object');
+  if (questions.length === 0) return undefined;
+
+  const modeType: NonNullable<ChildProfile['savedPractice']>['modeType'] =
+    raw.modeType === 'exam-practice' ||
+    raw.modeType === 'mock-exam' ||
+    raw.modeType === 'daily-challenge'
+      ? raw.modeType
+      : 'topic';
+
+  const topicResults: Record<string, TopicSessionResult> = {};
+  if (raw.topicResults && typeof raw.topicResults === 'object' && !Array.isArray(raw.topicResults)) {
+    for (const [tid, tr] of Object.entries(raw.topicResults)) {
+      if (!tr || typeof tr !== 'object') continue;
+      const entry: TopicSessionResult = {
+        correct: toNonNegInt(tr.correct, 0),
+        total: toNonNegInt(tr.total, 0),
+        dontKnow: toNonNegInt(tr.dontKnow, 0),
+        cleanSubSkills: Array.isArray(tr.cleanSubSkills)
+          ? Array.from(
+              new Set(
+                tr.cleanSubSkills
+                  .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+                  .map((s) => s.trim())
+              )
+            )
+          : [],
+      };
+      if (typeof tr.weightedCorrect === 'number' && Number.isFinite(tr.weightedCorrect) && tr.weightedCorrect >= 0) {
+        entry.weightedCorrect = tr.weightedCorrect;
+      }
+      if (typeof tr.cleanCorrect === 'number' && Number.isFinite(tr.cleanCorrect) && tr.cleanCorrect >= 0) {
+        entry.cleanCorrect = Math.floor(tr.cleanCorrect);
+      }
+      if (typeof tr.hintedCorrect === 'number' && Number.isFinite(tr.hintedCorrect) && tr.hintedCorrect >= 0) {
+        entry.hintedCorrect = Math.floor(tr.hintedCorrect);
+      }
+      topicResults[tid] = entry;
+    }
+  }
+
+  const rawStep = toNonNegInt(raw.stepIndex, 0);
+  const clampedStep = Math.max(0, Math.min(questions.length - 1, rawStep));
+
+  return {
+    subject: isValidSubject(raw.subject) ? raw.subject : 'math',
+    modeType,
+    topicId: typeof raw.topicId === 'string' ? raw.topicId : undefined,
+    examId: typeof raw.examId === 'string' ? raw.examId : undefined,
+    examDayIndex:
+      typeof raw.examDayIndex === 'number' && Number.isFinite(raw.examDayIndex)
+        ? Math.floor(raw.examDayIndex)
+        : undefined,
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'תרגול',
+    isJourney: typeof raw.isJourney === 'boolean' ? raw.isJourney : undefined,
+    questions,
+    stepIndex: clampedStep,
+    correctCount: toNonNegInt(raw.correctCount, 0),
+    dontKnowCount: toNonNegInt(raw.dontKnowCount, 0),
+    missedQuestions: Array.isArray(raw.missedQuestions)
+      ? raw.missedQuestions.filter((q) => q && typeof q === 'object')
+      : [],
+    detailedAnswers: Array.isArray(raw.detailedAnswers)
+      ? raw.detailedAnswers.filter((a) => a && typeof a === 'object')
+      : [],
+    topicResults,
+    savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : Date.now(),
   };
 }
 
@@ -279,10 +538,78 @@ function sanitizeExamPlan(raw: Partial<ExamPlan> | undefined): ExamPlan | null {
   };
 }
 
+function mergeExamPlan(localExam: ExamPlan, remoteExam: ExamPlan): ExamPlan {
+  const remoteNewer = (remoteExam.updatedAt || 0) > (localExam.updatedAt || 0);
+  const primary = remoteNewer ? remoteExam : localExam;
+  const secondary = remoteNewer ? localExam : remoteExam;
+
+  // Deep merge studyDays: OR on completed matched by dayIndex or dateIso
+  const secondaryByIndex = new Map<number, ExamStudyDay>();
+  const secondaryByDate = new Map<string, ExamStudyDay>();
+  for (const d of secondary.studyDays || []) {
+    secondaryByIndex.set(d.dayIndex, d);
+    if (d.dateIso) secondaryByDate.set(d.dateIso, d);
+  }
+  const seenDayIndices = new Set<number>();
+  const studyDays: ExamStudyDay[] = (primary.studyDays || []).map((d) => {
+    seenDayIndices.add(d.dayIndex);
+    const match = secondaryByIndex.get(d.dayIndex) || (d.dateIso ? secondaryByDate.get(d.dateIso) : undefined);
+    return match ? { ...d, completed: Boolean(d.completed || match.completed) } : d;
+  });
+  for (const d of secondary.studyDays || []) {
+    if (!seenDayIndices.has(d.dayIndex)) {
+      seenDayIndices.add(d.dayIndex);
+      studyDays.push(d);
+    }
+  }
+  studyDays.sort((a, b) => a.dayIndex - b.dayIndex);
+
+  // Union mockResults by id
+  const mockMap = new Map<string, MockExamResult>();
+  for (const m of secondary.mockResults || []) {
+    if (m?.id) mockMap.set(m.id, m);
+  }
+  for (const m of primary.mockResults || []) {
+    if (!m?.id) continue;
+    const prev = mockMap.get(m.id);
+    if (!prev) {
+      mockMap.set(m.id, m);
+    } else {
+      mockMap.set(m.id, {
+        ...prev,
+        ...m,
+        detailedAnswers:
+          m.detailedAnswers && m.detailedAnswers.length > 0 ? m.detailedAnswers : prev.detailedAnswers,
+      });
+    }
+  }
+  const mockResults = Array.from(mockMap.values()).sort((a, b) => (a.takenAt || 0) - (b.takenAt || 0));
+
+  return {
+    ...primary,
+    studyDays,
+    mockResults,
+    customAiQuestions:
+      primary.customAiQuestions && primary.customAiQuestions.length > 0
+        ? primary.customAiQuestions
+        : secondary.customAiQuestions,
+    createdAt: Math.min(localExam.createdAt || Date.now(), remoteExam.createdAt || Date.now()),
+    updatedAt: Math.max(localExam.updatedAt || 0, remoteExam.updatedAt || 0),
+  };
+}
+
 function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: ChildProfile): ChildProfile {
   if (!raw || typeof raw !== 'object') return fallback;
   const grade = typeof raw.grade === 'number' ? (raw.grade as GradeLevel) : fallback.grade;
   const rawDiag = raw.diagnostics || ({} as Partial<Record<Subject, DiagnosticState>>);
+  const cleanMastery: Record<string, TopicMastery> = {};
+  if (raw.mastery && typeof raw.mastery === 'object' && !Array.isArray(raw.mastery)) {
+    for (const [tid, tm] of Object.entries(raw.mastery)) {
+      const sanitized = sanitizeTopicMastery(tid, tm);
+      if (sanitized) cleanMastery[tid] = sanitized;
+    }
+  }
+
   return {
     ...fallback,
     ...raw,
@@ -314,10 +641,7 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
       speed: typeof raw.gameUpgrades?.speed === 'number' ? raw.gameUpgrades.speed : 0,
       multiplier: typeof raw.gameUpgrades?.multiplier === 'number' ? raw.gameUpgrades.multiplier : 0,
     },
-    savedPractice:
-      raw.savedPractice && typeof raw.savedPractice === 'object' && Array.isArray(raw.savedPractice.questions)
-        ? raw.savedPractice
-        : undefined,
+    savedPractice: sanitizeSavedPractice(raw.savedPractice),
     savedLesson:
       raw.savedLesson && typeof raw.savedLesson === 'object' && raw.savedLesson.topicId
         ? raw.savedLesson
@@ -337,7 +661,7 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
       english: sanitizeDiagnostic(rawDiag.english, 'english', grade),
       hebrew: sanitizeDiagnostic(rawDiag.hebrew, 'hebrew', grade),
     },
-    mastery: raw.mastery && typeof raw.mastery === 'object' ? { ...raw.mastery } : {},
+    mastery: cleanMastery,
     journeyStageIndex: {
       math: raw.journeyStageIndex?.math || 0,
       geometry: raw.journeyStageIndex?.geometry || 0,
@@ -351,8 +675,15 @@ function sanitizeProfile(raw: Partial<ChildProfile> | undefined, fallback: Child
   };
 }
 
-function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): UserFeedbackReport | null {
+export function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): UserFeedbackReport | null {
   if (!raw || typeof raw !== 'object' || !raw.id || !raw.message) return null;
+  const screenshotDataUrl =
+    typeof raw.screenshotDataUrl === 'string' &&
+    raw.screenshotDataUrl.length <= MAX_SCREENSHOT_DATA_URL_LEN &&
+    SAFE_SCREENSHOT_DATA_URL_RE.test(raw.screenshotDataUrl)
+      ? raw.screenshotDataUrl
+      : undefined;
+
   return {
     id: String(raw.id),
     childId: raw.childId || 'guest',
@@ -364,16 +695,13 @@ function sanitizeFeedbackReport(raw: Partial<UserFeedbackReport> | undefined): U
     topicId: raw.topicId,
     topicTitle: raw.topicTitle,
     questionSnapshot: raw.questionSnapshot,
-    screenshotDataUrl:
-      typeof raw.screenshotDataUrl === 'string' && raw.screenshotDataUrl.startsWith('data:image/')
-        ? raw.screenshotDataUrl
-        : undefined,
+    screenshotDataUrl,
     category:
       raw.category === 'question-unclear' || raw.category === 'audio-mic' || raw.category === 'idea'
         ? raw.category
         : 'bug',
     message: String(raw.message),
-    appVersion: raw.appVersion || '3.2.2',
+    appVersion: raw.appVersion || APP_VERSION,
     platform: raw.platform || 'Web',
     viewport: raw.viewport || '',
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
@@ -473,7 +801,7 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
   const deletedExamIds = mergeTombstones(local.deletedExamIds, remote.deletedExamIds);
   const deletedFeedbackIds = mergeTombstones(local.deletedFeedbackIds, remote.deletedFeedbackIds);
 
-  // Merge exams by id & updatedAt, honoring deletion tombstones!
+  // Deep-merge exams (studyDays OR on completed, mockResults union by id), honoring deletion tombstones!
   const mergedExams: Record<string, ExamPlan> = {};
   for (const [id, lExam] of Object.entries(local.exams || {})) {
     const clean = sanitizeExamPlan(lExam);
@@ -483,9 +811,7 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     const cleanR = sanitizeExamPlan(rExam);
     if (!cleanR) continue;
     const lExam = mergedExams[id];
-    if (!lExam || (cleanR.updatedAt || 0) > (lExam.updatedAt || 0)) {
-      mergedExams[id] = cleanR;
-    }
+    mergedExams[id] = lExam ? mergeExamPlan(lExam, cleanR) : cleanR;
   }
   for (const [id, delTs] of Object.entries(deletedExamIds)) {
     const ex = mergedExams[id];
@@ -503,7 +829,17 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
   const chosenBase = useRemoteSettings ? { ...lSet, ...rSet } : { ...rSet, ...lSet };
   const newerSide = useRemoteSettings ? rSet : lSet;
   const olderSide = useRemoteSettings ? lSet : rSet;
-  const resolveApiKey = (newerVal: string | undefined, olderVal: string | undefined): string => {
+
+  const preserveLocalSecrets = lSet.syncSecretsToCloud === false || rSet.syncSecretsToCloud === false;
+
+  const resolveApiKey = (
+    newerVal: string | undefined,
+    olderVal: string | undefined,
+    localVal: string | undefined
+  ): string => {
+    if (preserveLocalSecrets && localVal) {
+      return localVal;
+    }
     // If newer side has a newer timestamp and explicitly set '' (cleared), keep ''!
     // If timestamps are tied (e.g. fresh device with updatedAt=0 pairing to cloud), inherit non-empty key!
     if (Math.max(lUpdated, rUpdated) > 0 && lUpdated !== rUpdated && typeof newerVal === 'string') {
@@ -512,10 +848,24 @@ export function mergeAppStates(local: AppState, remote: AppState): AppState {
     return newerVal || olderVal || '';
   };
 
+  const resolveParentPin = (): string => {
+    if (preserveLocalSecrets && lSet.parentPin?.trim()) {
+      return lSet.parentPin;
+    }
+    if (newerSide.parentPin && newerSide.parentPin.trim()) return newerSide.parentPin;
+    if (olderSide.parentPin && olderSide.parentPin.trim()) return olderSide.parentPin;
+    return defaults.settings.parentPin;
+  };
+
   const mergedSettings = {
     ...chosenBase,
-    geminiApiKey: resolveApiKey(newerSide.geminiApiKey, olderSide.geminiApiKey),
-    externalTtsApiKey: resolveApiKey(newerSide.externalTtsApiKey, olderSide.externalTtsApiKey),
+    parentPin: resolveParentPin(),
+    geminiApiKey: resolveApiKey(newerSide.geminiApiKey, olderSide.geminiApiKey, lSet.geminiApiKey),
+    externalTtsApiKey: resolveApiKey(
+      newerSide.externalTtsApiKey,
+      olderSide.externalTtsApiKey,
+      lSet.externalTtsApiKey
+    ),
     voiceProfile: chosenBase.voiceProfile || defaults.settings.voiceProfile,
     externalTtsProvider: chosenBase.externalTtsProvider || 'builtin',
     sync:
@@ -554,27 +904,57 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     .sort((a, b) => a.timestamp - b.timestamp)
     .slice(-250);
 
-  // Merge topic mastery by newest timestamp or higher attempts
+  // Merge topic mastery: stars/score/difficultyTier/needsReinforcement follow newer updatedAt
+  // (never Math.max on stars!), while preserving v3+ fields if newer record came from an older device,
+  // unioning masteredSubSkills, and taking Math.max on monotonic counters.
   const mastery: Record<string, TopicMastery> = { ...(local.mastery || {}) };
   for (const [tid, rm] of Object.entries(remote.mastery || {})) {
     const lm = mastery[tid];
     if (!lm) {
       mastery[tid] = rm;
-    } else if ((rm.updatedAt || 0) > (lm.updatedAt || 0)) {
-      mastery[tid] = {
-        ...rm,
-        attempts: Math.max(lm.attempts, rm.attempts),
-        correct: Math.max(lm.correct, rm.correct),
-        stars: Math.max(lm.stars, rm.stars) as 0 | 1 | 2 | 3,
-      };
-    } else {
-      mastery[tid] = {
-        ...lm,
-        attempts: Math.max(lm.attempts, rm.attempts),
-        correct: Math.max(lm.correct, rm.correct),
-        stars: Math.max(lm.stars, rm.stars) as 0 | 1 | 2 | 3,
-      };
+      continue;
     }
+    const rTs = rm.updatedAt || 0;
+    const lTs = lm.updatedAt || 0;
+    const remotePrimary = rTs > lTs || (rTs === lTs && (rm.attempts || 0) > (lm.attempts || 0));
+    const primary = remotePrimary ? rm : lm;
+    const secondary = remotePrimary ? lm : rm;
+
+    const mergedSubSkills = Array.from(
+      new Set([...(lm.masteredSubSkills || []), ...(rm.masteredSubSkills || [])])
+    );
+
+    const hasCleanCorrect = lm.cleanCorrect !== undefined || rm.cleanCorrect !== undefined;
+    const hasHintedCorrect = lm.hintedCorrect !== undefined || rm.hintedCorrect !== undefined;
+
+    const mergedEntry: TopicMastery = {
+      topicId: primary.topicId || tid,
+      attempts: Math.max(lm.attempts || 0, rm.attempts || 0),
+      correct: Math.max(lm.correct || 0, rm.correct || 0),
+      dontKnow: Math.max(lm.dontKnow || 0, rm.dontKnow || 0),
+      score: primary.score,
+      stars: primary.stars,
+      masteredSubSkills: mergedSubSkills,
+      updatedAt: Math.max(lTs, rTs),
+    };
+
+    const difficultyTier = primary.difficultyTier ?? secondary.difficultyTier;
+    if (difficultyTier !== undefined) mergedEntry.difficultyTier = difficultyTier;
+
+    const needsReinforcement =
+      primary.needsReinforcement !== undefined
+        ? primary.needsReinforcement
+        : secondary.needsReinforcement;
+    if (needsReinforcement !== undefined) mergedEntry.needsReinforcement = needsReinforcement;
+
+    if (hasCleanCorrect) {
+      mergedEntry.cleanCorrect = Math.max(lm.cleanCorrect ?? 0, rm.cleanCorrect ?? 0);
+    }
+    if (hasHintedCorrect) {
+      mergedEntry.hintedCorrect = Math.max(lm.hintedCorrect ?? 0, rm.hintedCorrect ?? 0);
+    }
+
+    mastery[tid] = mergedEntry;
   }
 
   // Merge multiplication stats taking max attempts/correct
@@ -645,13 +1025,35 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
     return a >= b ? a : b;
   };
 
+  // Derive streakDays from the record with the newer lastActiveDateIso (only Math.max on equal date)
+  const lLastActive = local.lastActiveDateIso || null;
+  const rLastActive = remote.lastActiveDateIso || null;
+  const mergedLastActiveDateIso = pickLatestIso(lLastActive, rLastActive);
+  let mergedStreakDays: number;
+  if (lLastActive && rLastActive) {
+    if (rLastActive > lLastActive) {
+      mergedStreakDays = remote.streakDays || 0;
+    } else if (lLastActive > rLastActive) {
+      mergedStreakDays = local.streakDays || 0;
+    } else {
+      mergedStreakDays = Math.max(local.streakDays || 0, remote.streakDays || 0);
+    }
+  } else if (rLastActive && !lLastActive) {
+    mergedStreakDays = remote.streakDays || 0;
+  } else if (lLastActive && !rLastActive) {
+    mergedStreakDays = local.streakDays || 0;
+  } else {
+    mergedStreakDays = Math.max(local.streakDays || 0, remote.streakDays || 0);
+  }
+
   return {
     ...local,
     ...newer,
     xp: Math.max(local.xp || 0, remote.xp || 0),
     totalCoinsEarned: Math.max(local.totalCoinsEarned || 0, remote.totalCoinsEarned || 0),
     coins: newer.coins ?? local.coins,
-    streakDays: Math.max(local.streakDays || 0, remote.streakDays || 0),
+    lastActiveDateIso: mergedLastActiveDateIso,
+    streakDays: mergedStreakDays,
     todayDateIso: today,
     todayExercises: Math.max(localTodayEx, remoteTodayEx),
     todayMinutes: Math.max(localTodayMin, remoteTodayMin),
@@ -719,26 +1121,447 @@ function mergeProfile(localRaw: ChildProfile, remoteRaw: ChildProfile | undefine
   };
 }
 
-async function hashFamilyCode(code: string): Promise<string> {
-  const clean = (code || 'or-ladaat-family').trim().toLowerCase();
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const data = new TextEncoder().encode(`or-ladaat-v1:${clean}`);
-    const digest = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(digest))
+// ============================================================================
+// Pure-JS SHA-256, Parent PIN helpers, Safe JSON Export/Import & Cloud Crypto
+// ============================================================================
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+/** Deterministic FIPS 180-4 SHA-256 in pure JS (works identically on HTTP & HTTPS without crypto.subtle). */
+export function sha256Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+
+  const view = new DataView(padded.buffer);
+  const hiBits = Math.floor(bitLen / 0x100000000);
+  const loBits = bitLen >>> 0;
+  view.setUint32(paddedLen - 8, hiBits, false);
+  view.setUint32(paddedLen - 4, loBits, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+
+  const w = new Uint32Array(64);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((n) => n.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function generateSaltHex(byteCount = 8): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint8Array(byteCount);
+    crypto.getRandomValues(buf);
+    return Array.from(buf)
       .map((b) => b.toString(16).padStart(2, '0'))
-      .join('')
-      .slice(0, 32);
+      .join('');
   }
-  let h = 2166136261;
-  for (let i = 0; i < clean.length; i++) {
-    h ^= clean.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+  return sha256Hex(`${Date.now()}:${Math.random()}:${Math.random()}`).slice(0, byteCount * 2);
+}
+
+/** Hash a parent PIN into a salted `sha256:<salt>:<hash>` representation. */
+export function hashParentPin(pin: string): string {
+  const clean = (pin ?? '').trim();
+  const salt = generateSaltHex(8);
+  const digest = sha256Hex(`or-ladaat-pin-v1:${salt}:${clean}`);
+  return `sha256:${salt}:${digest}`;
+}
+
+/** Verify a user-entered PIN against either a hashed (`sha256:<salt>:<hash>`) or legacy plaintext stored PIN. */
+export function verifyParentPin(inputPin: string, storedPin: string): boolean {
+  const cleanInput = (inputPin ?? '').trim();
+  const cleanStored = (storedPin ?? '').trim();
+  if (!cleanStored) return false;
+
+  if (cleanStored.startsWith('sha256:')) {
+    const parts = cleanStored.split(':');
+    if (parts.length !== 3) return false;
+    const [, salt, expectedHash] = parts;
+    if (!salt || !expectedHash) return false;
+    const actualHash = sha256Hex(`or-ladaat-pin-v1:${salt}:${cleanInput}`);
+    return timingSafeEqualStr(actualHash, expectedHash);
   }
-  return `fam_${(h >>> 0).toString(16)}`;
+
+  return timingSafeEqualStr(cleanInput, cleanStored);
+}
+
+/** Returns true if the stored PIN is still the factory default `'1234'` (plaintext or hashed). */
+export function isDefaultParentPin(storedPin: string): boolean {
+  return verifyParentPin('1234', storedPin);
+}
+
+/** Export AppState JSON safely, stripping API keys, PIN, and sync secrets by default. */
+export function exportSafeAppStateJson(
+  state: AppState,
+  options?: { includeSecrets?: boolean }
+): string {
+  const includeSecrets = Boolean(options?.includeSecrets);
+  if (includeSecrets) {
+    return JSON.stringify(state, null, 2);
+  }
+  const safeCopy: AppState = {
+    ...state,
+    settings: {
+      ...state.settings,
+      parentPin: '',
+      geminiApiKey: '',
+      externalTtsApiKey: '',
+      sync: {
+        ...state.settings.sync,
+        familyCode: '',
+        supabaseAnonKey: '',
+      },
+    },
+  };
+  return JSON.stringify(safeCopy, null, 2);
+}
+
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripDangerousKeysDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripDangerousKeysDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(key)) continue;
+      out[key] = stripDangerousKeysDeep((value as Record<string, unknown>)[key]);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+/** Parse imported backup JSON with a 5MB size cap and prototype-pollution key stripping. */
+export function parseSafeImportedJson(
+  rawText: string
+): { ok: true; state: Partial<AppState> } | { ok: false; error: string } {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    return { ok: false, error: 'הקובץ ריק או לא תקין.' };
+  }
+  const byteSize = new TextEncoder().encode(rawText).byteLength;
+  if (byteSize > MAX_IMPORT_JSON_BYTES) {
+    return { ok: false, error: 'קובץ הגיבוי גדול מדי (מותר עד 5MB).' };
+  }
+  try {
+    const parsed = JSON.parse(rawText, (key, val) => (DANGEROUS_KEYS.has(key) ? undefined : val)) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'מבנה קובץ הגיבוי אינו תקין.' };
+    }
+    const clean = stripDangerousKeysDeep(parsed) as Partial<AppState>;
+    if (!clean.profiles && !clean.settings && !clean.exams) {
+      return { ok: false, error: 'הקובץ אינו נראה כגיבוי של אפליקציית אור לדעת.' };
+    }
+    return { ok: true, state: clean };
+  } catch {
+    return { ok: false, error: 'לא ניתן לפענח את קובץ ה-JSON (הקובץ פגום או לא תקין).' };
+  }
+}
+
+export interface CloudEncryptedSecrets {
+  v: 1;
+  alg: 'AES-GCM';
+  iv: string;
+  salt: string;
+  ct: string;
+}
+
+interface CloudSecretsPlain {
+  geminiApiKey?: string;
+  externalTtsApiKey?: string;
+  parentPin?: string;
+}
+
+type CloudWireAppState = AppState & {
+  encryptedSecrets?: CloudEncryptedSecrets;
+};
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function deriveCloudSecretsKey(familyCode: string, salt: Uint8Array): Promise<CryptoKey | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return null;
+  const cleanCode = (familyCode || 'or-ladaat-family').trim().toLowerCase();
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(`or-ladaat-secrets-v1:${cleanCode}`),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  const saltBuf = new Uint8Array(salt);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: saltBuf, iterations: 100_000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+export async function encryptCloudSecrets(
+  secrets: CloudSecretsPlain,
+  familyCode: string
+): Promise<CloudEncryptedSecrets | null> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle || typeof crypto.getRandomValues !== 'function') {
+      return null;
+    }
+    const salt = new Uint8Array(16);
+    const iv = new Uint8Array(12);
+    crypto.getRandomValues(salt);
+    crypto.getRandomValues(iv);
+    const key = await deriveCloudSecretsKey(familyCode, salt);
+    if (!key) return null;
+    const plainBytes = new TextEncoder().encode(JSON.stringify(secrets));
+    const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+    return {
+      v: 1,
+      alg: 'AES-GCM',
+      iv: bytesToBase64(iv),
+      salt: bytesToBase64(salt),
+      ct: bytesToBase64(new Uint8Array(ctBuf)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function decryptCloudSecrets(
+  envelope: CloudEncryptedSecrets | undefined,
+  familyCode: string
+): Promise<CloudSecretsPlain | null> {
+  try {
+    if (
+      !envelope ||
+      envelope.v !== 1 ||
+      envelope.alg !== 'AES-GCM' ||
+      typeof envelope.iv !== 'string' ||
+      typeof envelope.salt !== 'string' ||
+      typeof envelope.ct !== 'string'
+    ) {
+      return null;
+    }
+    if (typeof crypto === 'undefined' || !crypto.subtle) return null;
+    const salt = base64ToBytes(envelope.salt);
+    const iv = base64ToBytes(envelope.iv);
+    const ct = base64ToBytes(envelope.ct);
+    const key = await deriveCloudSecretsKey(familyCode, salt);
+    if (!key) return null;
+    const ivBuf = new Uint8Array(iv);
+    const ctBuf = new Uint8Array(ct);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBuf }, key, ctBuf);
+    const parsed = JSON.parse(new TextDecoder().decode(plainBuf)) as CloudSecretsPlain;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function prepareCloudPayload(state: AppState, familyCode: string): Promise<CloudWireAppState> {
+  if (state.settings.syncSecretsToCloud === false) {
+    return {
+      ...state,
+      settings: {
+        ...state.settings,
+        parentPin: '',
+        geminiApiKey: '',
+        externalTtsApiKey: '',
+      },
+    };
+  }
+
+  const secrets: CloudSecretsPlain = {
+    geminiApiKey: state.settings.geminiApiKey || '',
+    externalTtsApiKey: state.settings.externalTtsApiKey || '',
+    parentPin: state.settings.parentPin || '',
+  };
+  const hasAnySecret = Boolean(secrets.geminiApiKey || secrets.externalTtsApiKey || secrets.parentPin);
+  if (!hasAnySecret) return state;
+
+  const encrypted = await encryptCloudSecrets(secrets, familyCode);
+  if (!encrypted) {
+    // Fallback when crypto.subtle is unavailable (e.g. non-secure HTTP dev origin)
+    return state;
+  }
+
+  return {
+    ...state,
+    encryptedSecrets: encrypted,
+    settings: {
+      ...state.settings,
+      parentPin: '',
+      geminiApiKey: '',
+      externalTtsApiKey: '',
+    },
+  };
+}
+
+async function unpackCloudPayload(
+  wire: CloudWireAppState | null | undefined,
+  familyCode: string
+): Promise<AppState | null> {
+  if (!wire || typeof wire !== 'object') return null;
+  const { encryptedSecrets, ...rest } = wire;
+  const baseState = rest as AppState;
+  if (!encryptedSecrets) {
+    // Legacy plaintext cloud payload — 100% backward compatible!
+    return baseState;
+  }
+  const decrypted = await decryptCloudSecrets(encryptedSecrets, familyCode);
+  if (!decrypted || !baseState.settings) {
+    return baseState;
+  }
+  return {
+    ...baseState,
+    settings: {
+      ...baseState.settings,
+      geminiApiKey:
+        typeof decrypted.geminiApiKey === 'string'
+          ? decrypted.geminiApiKey
+          : baseState.settings.geminiApiKey,
+      externalTtsApiKey:
+        typeof decrypted.externalTtsApiKey === 'string'
+          ? decrypted.externalTtsApiKey
+          : baseState.settings.externalTtsApiKey,
+      parentPin:
+        typeof decrypted.parentPin === 'string' && decrypted.parentPin.trim()
+          ? decrypted.parentPin
+          : baseState.settings.parentPin,
+    },
+  };
+}
+
+export async function hashFamilyCode(code: string): Promise<string> {
+  const clean = (code || 'or-ladaat-family').trim().toLowerCase();
+  const payload = `or-ladaat-v1:${clean}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    try {
+      const data = new TextEncoder().encode(payload);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 32);
+    } catch {
+      // Fall through to deterministic pure-JS SHA-256
+    }
+  }
+  return sha256Hex(payload).slice(0, 32);
 }
 
 function normalizeFirebaseBase(url: string): string {
   return url.trim().replace(/\/+$/, '');
+}
+
+async function fetchCloudWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = CLOUD_FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error('הסנכרון לענן ארך זמן רב מדי (Timeout) — נסו שוב כשהרשת יציבה.');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
 }
 
 export async function syncWithCloud(
@@ -748,11 +1571,12 @@ export async function syncWithCloud(
   if (!cfg || cfg.provider === 'none') {
     return { ok: false, error: 'unconfigured' };
   }
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return { ok: false, error: 'offline' };
   }
 
   const familyHash = await hashFamilyCode(cfg.familyCode);
+  const maxAttempts = 3; // Initial attempt + up to 2 conflict retries
 
   try {
     if (cfg.provider === 'firebase-rtdb') {
@@ -761,28 +1585,52 @@ export async function syncWithCloud(
         return { ok: false, error: 'כתובת Firebase חייבת להתחיל ב-https://' };
       }
       const endpoint = `${base}/or_ladaat_families/${familyHash}.json`;
-      const getRes = await fetch(endpoint, { method: 'GET' });
-      if (!getRes.ok) {
-        return { ok: false, error: `שגיאת קריאה מ-Firebase (קוד ${getRes.status}) — בדקו את כללי הגישה (Rules)` };
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const getRes = await fetchCloudWithTimeout(endpoint, {
+          method: 'GET',
+          headers: { 'X-Firebase-ETag': 'true' },
+        });
+        if (!getRes.ok) {
+          return {
+            ok: false,
+            error: `שגיאת קריאה מ-Firebase (קוד ${getRes.status}) — בדקו את כללי הגישה (Rules)`,
+          };
+        }
+        const etag = getRes.headers.get('ETag') || getRes.headers.get('etag');
+        const rawRemote = (await getRes.json()) as CloudWireAppState | null;
+        const remoteData = await unpackCloudPayload(rawRemote, cfg.familyCode);
+        const merged = remoteData ? mergeAppStates(localState, remoteData) : localState;
+        const stamped: AppState = {
+          ...merged,
+          settings: {
+            ...merged.settings,
+            sync: { ...merged.settings.sync, lastSyncedAt: Date.now() },
+          },
+        };
+        const wirePayload = await prepareCloudPayload(stamped, cfg.familyCode);
+        const putHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (etag) {
+          putHeaders['If-Match'] = etag;
+        }
+        const putRes = await fetchCloudWithTimeout(endpoint, {
+          method: 'PUT',
+          headers: putHeaders,
+          body: JSON.stringify(wirePayload),
+        });
+        if (putRes.status === 412 && attempt < maxAttempts - 1) {
+          // Concurrent modification detected — re-fetch and re-merge cleanly
+          continue;
+        }
+        if (putRes.status === 412) {
+          return { ok: false, error: 'התנגשות סנכרון מול מכשיר אחר — נסו שוב בעוד רגע.' };
+        }
+        if (!putRes.ok) {
+          return { ok: false, error: `שגיאת שמירה ל-Firebase (קוד ${putRes.status})` };
+        }
+        return { ok: true, mergedState: stamped };
       }
-      const remoteData = (await getRes.json()) as AppState | null;
-      const merged = remoteData ? mergeAppStates(localState, remoteData) : localState;
-      const stamped: AppState = {
-        ...merged,
-        settings: {
-          ...merged.settings,
-          sync: { ...merged.settings.sync, lastSyncedAt: Date.now() },
-        },
-      };
-      const putRes = await fetch(endpoint, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(stamped),
-      });
-      if (!putRes.ok) {
-        return { ok: false, error: `שגיאת שמירה ל-Firebase (קוד ${putRes.status})` };
-      }
-      return { ok: true, mergedState: stamped };
+      return { ok: false, error: 'התנגשות סנכרון מול מכשיר אחר — נסו שוב בעוד רגע.' };
     }
 
     if (cfg.provider === 'supabase') {
@@ -796,36 +1644,82 @@ export async function syncWithCloud(
         Authorization: `Bearer ${key}`,
         'Content-Type': 'application/json',
       };
-      const getRes = await fetch(
-        `${base}/rest/v1/or_ladaat_sync?family_hash=eq.${encodeURIComponent(familyHash)}&select=payload`,
-        { headers }
-      );
-      if (!getRes.ok) {
-        return { ok: false, error: `שגיאת קריאה מ-Supabase (קוד ${getRes.status}) — ודאו שהטבלה or_ladaat_sync נוצרה` };
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const getRes = await fetchCloudWithTimeout(
+          `${base}/rest/v1/or_ladaat_sync?family_hash=eq.${encodeURIComponent(familyHash)}&select=payload,updated_at`,
+          { method: 'GET', headers }
+        );
+        if (!getRes.ok) {
+          return {
+            ok: false,
+            error: `שגיאת קריאה מ-Supabase (קוד ${getRes.status}) — ודאו שהטבלה or_ladaat_sync נוצרה`,
+          };
+        }
+        const rows = (await getRes.json()) as { payload?: CloudWireAppState; updated_at?: string | null }[];
+        const existingRow = rows?.[0] || null;
+        const prevUpdatedAt = existingRow?.updated_at || null;
+        const remoteData = await unpackCloudPayload(existingRow?.payload || null, cfg.familyCode);
+        const merged = remoteData ? mergeAppStates(localState, remoteData) : localState;
+        const stamped: AppState = {
+          ...merged,
+          settings: {
+            ...merged.settings,
+            sync: { ...merged.settings.sync, lastSyncedAt: Date.now() },
+          },
+        };
+        const wirePayload = await prepareCloudPayload(stamped, cfg.familyCode);
+        const nextUpdatedAt = new Date().toISOString();
+
+        if (existingRow && prevUpdatedAt) {
+          // Optimistic lock: only update row if updated_at has not changed since GET
+          const patchRes = await fetchCloudWithTimeout(
+            `${base}/rest/v1/or_ladaat_sync?family_hash=eq.${encodeURIComponent(familyHash)}&updated_at=eq.${encodeURIComponent(prevUpdatedAt)}`,
+            {
+              method: 'PATCH',
+              headers: { ...headers, Prefer: 'return=representation' },
+              body: JSON.stringify({
+                payload: wirePayload,
+                updated_at: nextUpdatedAt,
+              }),
+            }
+          );
+          if (!patchRes.ok) {
+            return { ok: false, error: `שגיאת שמירה ל-Supabase (קוד ${patchRes.status})` };
+          }
+          const updatedRows = (await patchRes.json()) as unknown[];
+          if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+            return { ok: true, mergedState: stamped };
+          }
+          // 0 rows matched => another device updated the row concurrently; retry with fresh GET+merge
+          if (attempt < maxAttempts - 1) continue;
+          return { ok: false, error: 'התנגשות סנכרון מול מכשיר אחר ב-Supabase — נסו שוב בעוד רגע.' };
+        }
+
+        // No existing row (or missing updated_at): insert without overwriting concurrent insert
+        const insertUrl = existingRow
+          ? `${base}/rest/v1/or_ladaat_sync?on_conflict=family_hash`
+          : `${base}/rest/v1/or_ladaat_sync`;
+        const preferHeader = existingRow ? 'resolution=merge-duplicates' : 'return=representation';
+        const upsertRes = await fetchCloudWithTimeout(insertUrl, {
+          method: 'POST',
+          headers: { ...headers, Prefer: preferHeader },
+          body: JSON.stringify({
+            family_hash: familyHash,
+            payload: wirePayload,
+            updated_at: nextUpdatedAt,
+          }),
+        });
+        if (upsertRes.status === 409 && attempt < maxAttempts - 1) {
+          // Another device created the row concurrently — re-fetch and merge cleanly
+          continue;
+        }
+        if (!upsertRes.ok) {
+          return { ok: false, error: `שגיאת שמירה ל-Supabase (קוד ${upsertRes.status})` };
+        }
+        return { ok: true, mergedState: stamped };
       }
-      const rows = (await getRes.json()) as { payload?: AppState }[];
-      const remoteData = rows?.[0]?.payload || null;
-      const merged = remoteData ? mergeAppStates(localState, remoteData) : localState;
-      const stamped: AppState = {
-        ...merged,
-        settings: {
-          ...merged.settings,
-          sync: { ...merged.settings.sync, lastSyncedAt: Date.now() },
-        },
-      };
-      const upsertRes = await fetch(`${base}/rest/v1/or_ladaat_sync?on_conflict=family_hash`, {
-        method: 'POST',
-        headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({
-          family_hash: familyHash,
-          payload: stamped,
-          updated_at: new Date().toISOString(),
-        }),
-      });
-      if (!upsertRes.ok) {
-        return { ok: false, error: `שגיאת שמירה ל-Supabase (קוד ${upsertRes.status})` };
-      }
-      return { ok: true, mergedState: stamped };
+      return { ok: false, error: 'התנגשות סנכרון מול מכשיר אחר ב-Supabase — נסו שוב בעוד רגע.' };
     }
 
     return { ok: false, error: 'ספק ענן לא מוכר' };

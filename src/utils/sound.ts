@@ -202,6 +202,8 @@ let speakingNow = false;
 const speakingListeners = new Set<(speaking: boolean) => void>();
 const pendingSpeechTimers: number[] = [];
 let activeWebFallbackAudio: HTMLAudioElement | null = null;
+let activeExternalTtsAbort: AbortController | null = null;
+const EXTERNAL_TTS_TIMEOUT_MS = 10_000;
 let cachedNativeVoices: { name: string; lang: string }[] = [];
 let cachedWebVoices: SpeechSynthesisVoice[] = [];
 let webVoicesListenerAttached = false;
@@ -594,6 +596,14 @@ export function playSound(
 
 export function stopSpeaking(): void {
   speechSeq++;
+  if (activeExternalTtsAbort) {
+    try {
+      activeExternalTtsAbort.abort();
+    } catch {
+      // ignore
+    }
+    activeExternalTtsAbort = null;
+  }
   clearPendingSpeechTimers();
   stopWebFallbackAudio();
   setSpeakingState(false);
@@ -1083,6 +1093,23 @@ async function playExternalNeuralTts(
   const apiKey = speechConfig.externalTtsApiKey.trim();
   if (!apiKey || mySeq !== speechSeq) return false;
 
+  if (activeExternalTtsAbort) {
+    try {
+      activeExternalTtsAbort.abort();
+    } catch {
+      // ignore
+    }
+    activeExternalTtsAbort = null;
+  }
+
+  const controller = new AbortController();
+  activeExternalTtsAbort = controller;
+  let timedOut = false;
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, EXTERNAL_TTS_TIMEOUT_MS);
+
   try {
     let audioSrc = '';
     let revokeUrl = false;
@@ -1099,25 +1126,26 @@ async function playExternalNeuralTts(
         'male-storyteller': 'en-GB-Neural2-B',
       };
       const voiceName = isHe ? profile.googleCloudHe : isGb ? gbVoiceMap[profile.id] : profile.googleCloudEn;
-      const resp = await fetch(
-        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            input: { text },
-            voice: {
-              languageCode: isHe ? 'he-IL' : isGb ? 'en-GB' : 'en-US',
-              name: voiceName,
-              ssmlGender: profile.gender === 'male' ? 'MALE' : 'FEMALE',
-            },
-            audioConfig: {
-              audioEncoding: 'MP3',
-              speakingRate: Math.max(0.6, Math.min(1.25, rate + 0.12)),
-            },
-          }),
-        }
-      );
+      const resp = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          input: { text },
+          voice: {
+            languageCode: isHe ? 'he-IL' : isGb ? 'en-GB' : 'en-US',
+            name: voiceName,
+            ssmlGender: profile.gender === 'male' ? 'MALE' : 'FEMALE',
+          },
+          audioConfig: {
+            audioEncoding: 'MP3',
+            speakingRate: Math.max(0.6, Math.min(1.25, rate + 0.12)),
+          },
+        }),
+      });
       if (!resp.ok || mySeq !== speechSeq) return false;
       const data = (await resp.json()) as { audioContent?: string };
       if (!data.audioContent) return false;
@@ -1129,6 +1157,7 @@ async function playExternalNeuralTts(
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
         },
+        signal: controller.signal,
         body: JSON.stringify({
           model: 'gpt-4o-mini-tts',
           voice: profile.openAiVoice,
@@ -1163,7 +1192,15 @@ async function playExternalNeuralTts(
       audio.play().catch(() => done(false));
     });
   } catch {
+    if (timedOut || mySeq !== speechSeq) {
+      setSpeakingState(false);
+    }
     return false;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    if (activeExternalTtsAbort === controller) {
+      activeExternalTtsAbort = null;
+    }
   }
 }
 

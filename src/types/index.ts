@@ -408,6 +408,8 @@ export interface AppSettings {
   /** Start Gregorian year of active Israeli school year (e.g. 2026 => Sep 1, 2026 – Jun 30, 2027) */
   schoolYearStartYear?: number;
   geminiApiKey: string;
+  /** Whether sensitive API keys / PIN are synced to cloud (encrypted with AES-GCM when available). */
+  syncSecretsToCloud?: boolean;
   sync: CloudSyncConfig;
   updatedAt: number;
 }
