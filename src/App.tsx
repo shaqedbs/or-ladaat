@@ -16,7 +16,7 @@ import {
   generateQuestionForTopic,
   recordDiagnosticAnswer,
 } from './engine/diagnostic';
-import { buildCustomVocabDrillQuestions } from './engine/examPrep';
+import { buildCustomVocabDrillQuestions, MOCK_EXAM_PASS_SCORE } from './engine/examPrep';
 import type {
   AppState,
   ChildId,
@@ -25,12 +25,16 @@ import type {
   ExamQuestionReviewItem,
   MockExamResult,
   Question,
+  QuestionDifficulty,
   QuestionReportSnapshot,
   ScreenReportContext,
   Subject,
   SyncStatus,
+  TopicMastery,
+  TopicSessionResult,
   UserFeedbackReport,
 } from './types';
+import { getQuestionFingerprint } from './utils/antiRepeat';
 import {
   installGlobalBackNavigation,
   registerBackHandler,
@@ -71,6 +75,265 @@ function updateStreak(child: ChildProfile): { streakDays: number; lastActiveDate
     return { streakDays: child.streakDays + 1, lastActiveDateIso: today };
   }
   return { streakDays: 1, lastActiveDateIso: today };
+}
+
+function getAdaptiveDifficultyForTopic(mastery?: TopicMastery): QuestionDifficulty {
+  if (!mastery || mastery.needsReinforcement || mastery.attempts < 3 || mastery.score < 60) {
+    return 'basic';
+  }
+  if (mastery.difficultyTier) {
+    return mastery.difficultyTier;
+  }
+  if (mastery.stars >= 2 && mastery.score >= 82 && mastery.attempts >= 5) {
+    return 'challenge';
+  }
+  return 'standard';
+}
+
+function calculateSessionRewards(params: {
+  modeType: ArenaMode['type'];
+  correct: number;
+  total: number;
+  dontKnow: number;
+}) {
+  const safeTotal = Math.max(1, params.total);
+  const pct = Math.round((params.correct / safeTotal) * 100);
+  const attemptedCount = Math.max(0, params.total - params.dontKnow);
+  const passedMockExam = params.modeType === 'mock-exam' && pct >= MOCK_EXAM_PASS_SCORE;
+
+  if (params.modeType === 'diagnostic') {
+    const diagParticipated =
+      attemptedCount > 0 && (params.correct >= 1 || attemptedCount >= Math.ceil(safeTotal * 0.4));
+    if (!diagParticipated) {
+      return {
+        meetsEffortThreshold: false,
+        coinsEarned: 0,
+        xpEarned: 0,
+        petXpGain: 0,
+        dailyGoalCredit: 0,
+        markDailyChallengeDone: false,
+        passedMockExam: false,
+      };
+    }
+    return {
+      meetsEffortThreshold: true,
+      coinsEarned: Math.max(10, params.correct * 5 + 10),
+      xpEarned: Math.max(15, params.correct * 10 + params.total * 3),
+      petXpGain: Math.max(8, params.correct * 3 + 5),
+      dailyGoalCredit: attemptedCount,
+      markDailyChallengeDone: false,
+      passedMockExam: false,
+    };
+  }
+
+  const meetsEffortThreshold =
+    attemptedCount > 0 &&
+    (safeTotal <= 7
+      ? params.correct >= 2 || (params.correct >= 1 && pct >= 30)
+      : params.correct >= 2 && pct >= 30);
+
+  if (!meetsEffortThreshold) {
+    return {
+      meetsEffortThreshold: false,
+      coinsEarned: 0,
+      xpEarned: params.correct > 0 ? params.correct * 3 : 0,
+      petXpGain: 0,
+      dailyGoalCredit: 0,
+      markDailyChallengeDone: false,
+      passedMockExam: false,
+    };
+  }
+
+  const baseCoins =
+    params.modeType === 'mock-exam' && !passedMockExam
+      ? Math.max(5, params.correct * 3)
+      : Math.max(10, params.correct * 5 + 10);
+  const coinsEarned = params.modeType === 'daily-challenge' ? baseCoins * 2 : baseCoins;
+  const xpEarned = Math.max(15, params.correct * 10 + params.total * 3);
+  const petXpGain = Math.max(8, params.correct * 3 + 5);
+  const dailyGoalCredit = Math.max(params.correct, attemptedCount);
+
+  return {
+    meetsEffortThreshold: true,
+    coinsEarned,
+    xpEarned,
+    petXpGain,
+    dailyGoalCredit,
+    markDailyChallengeDone: params.modeType === 'daily-challenge',
+    passedMockExam,
+  };
+}
+
+function shuffleArrayDifferent<T>(items: T[]): T[] {
+  const copy = [...items];
+  if (copy.length <= 1) return copy;
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  if (copy.every((v, i) => v === items[i])) {
+    [copy[0], copy[1]] = [copy[1], copy[0]];
+  }
+  return copy;
+}
+
+/**
+ * Prepare a retry question for missed-question review (R2-27):
+ * - Generator topics get a fresh isomorphic variation at adaptive difficulty (avoiding original fingerprint).
+ * - Static/AI/custom-vocab questions get reshuffled options/tiles and a fresh id so the child cannot memorize slot positions.
+ */
+function prepareRetryQuestion(
+  q: Question,
+  child: ChildProfile,
+  seen: Set<string>,
+  idx: number
+): Question {
+  const origFp = getQuestionFingerprint(q);
+  seen.add(origFp);
+  if (q.isAiGenerated || q.topicId === 'custom-exam-vocab') {
+    return {
+      ...q,
+      id: `${q.id}_retry_${Date.now().toString(36)}_${idx}`,
+      options: q.options ? shuffleArrayDifferent(q.options) : undefined,
+      tiles: q.tiles ? shuffleArrayDifferent(q.tiles) : undefined,
+    };
+  }
+  const diff = getAdaptiveDifficultyForTopic(child.mastery[q.topicId]);
+  const regenerated = generateQuestionForTopic(q.topicId, child.grade, q.subSkill, seen, diff);
+  if (getQuestionFingerprint(regenerated) === origFp) {
+    return {
+      ...regenerated,
+      id: `${regenerated.id}_retry_${Date.now().toString(36)}_${idx}`,
+      options: regenerated.options ? shuffleArrayDifferent(regenerated.options) : undefined,
+      tiles: regenerated.tiles ? shuffleArrayDifferent(regenerated.tiles) : undefined,
+    };
+  }
+  return regenerated;
+}
+
+/**
+ * Honest topic mastery updater (R2-07, R2-08, R2-18):
+ * - Never grants or locks stars from diagnostic runs.
+ * - Enforces real attempt minimums (1★ >=3, 2★ >=5, 3★ >=10 or >=8 with >=2 clean sub-skills).
+ * - Discounts hint-assisted answers (0.5 for hint 1, 0.25 for hint 2) and requires high clean rate for 3★.
+ * - Allows stars to drop and sets needsReinforcement=true when performance drops meaningfully.
+ * - Tracks masteredSubSkills and advances difficultyTier (basic -> standard -> challenge).
+ */
+function computeUpdatedTopicMastery(
+  existing: TopicMastery | undefined,
+  tid: string,
+  res: TopicSessionResult,
+  modeType: ArenaMode['type'],
+  now = Date.now()
+): TopicMastery {
+  const prev: TopicMastery = existing || {
+    topicId: tid,
+    attempts: 0,
+    correct: 0,
+    dontKnow: 0,
+    score: 0,
+    stars: 0,
+    updatedAt: 0,
+  };
+
+  if (modeType === 'diagnostic') {
+    const diagPct = res.total > 0 ? Math.round((res.correct / res.total) * 100) : prev.score;
+    const dropSignal = prev.stars >= 2 && res.total > 0 && diagPct < 50;
+    return {
+      ...prev,
+      needsReinforcement: dropSignal ? true : prev.needsReinforcement,
+      difficultyTier: prev.difficultyTier || (diagPct < 60 ? 'basic' : 'standard'),
+      updatedAt: now,
+    };
+  }
+
+  const weightedCorrect = res.weightedCorrect ?? res.correct;
+  const cleanCorrect = res.cleanCorrect ?? res.correct;
+  const hintedCorrect = res.hintedCorrect ?? Math.max(0, res.correct - cleanCorrect);
+  const sessionWeightedPct = Math.round((weightedCorrect / Math.max(1, res.total)) * 100);
+
+  const attempts = prev.attempts + res.total;
+  const correct = prev.correct + res.correct;
+  const dontKnow = prev.dontKnow + res.dontKnow;
+  const prevCleanCorrect = prev.cleanCorrect ?? prev.correct;
+  const prevHintedCorrect = prev.hintedCorrect ?? 0;
+  const cleanCorrectTotal = prevCleanCorrect + cleanCorrect;
+  const hintedCorrectTotal = prevHintedCorrect + hintedCorrect;
+
+  const sessionWeight = Math.min(0.6, Math.max(0.2, res.total / 8));
+  const blendedScore =
+    prev.attempts === 0
+      ? sessionWeightedPct
+      : Math.max(
+          0,
+          Math.min(100, Math.round(prev.score * (1 - sessionWeight) + sessionWeightedPct * sessionWeight))
+        );
+
+  const subSkillSet = new Set(prev.masteredSubSkills || []);
+  for (const sk of res.cleanSubSkills || []) {
+    if (sk) subSkillSet.add(sk);
+  }
+  const masteredSubSkills = Array.from(subSkillSet);
+
+  const cumulativeCleanRate = cleanCorrectTotal / Math.max(1, attempts);
+  const sessionCleanShare = res.correct > 0 ? cleanCorrect / res.correct : 0;
+
+  let earnedStars: 0 | 1 | 2 | 3 = 0;
+  const qualifiesForThree =
+    (attempts >= 10 || (attempts >= 8 && masteredSubSkills.length >= 2)) &&
+    blendedScore >= 88 &&
+    cumulativeCleanRate >= 0.8 &&
+    (hintedCorrect === 0 || sessionCleanShare >= 0.75);
+
+  if (qualifiesForThree) {
+    earnedStars = 3;
+  } else if (attempts >= 5 && blendedScore >= 75 && cumulativeCleanRate >= 0.5) {
+    earnedStars = 2;
+  } else if (attempts >= 3 && blendedScore >= 50) {
+    earnedStars = 1;
+  }
+
+  let finalStars: 0 | 1 | 2 | 3 = earnedStars;
+  let needsReinforcement = false;
+
+  if (earnedStars >= prev.stars) {
+    finalStars = earnedStars;
+    needsReinforcement = blendedScore < 70 || (res.total >= 3 && sessionWeightedPct < 60);
+  } else if (prev.stars >= 2 && blendedScore < 65) {
+    finalStars = Math.max(0, Math.min(prev.stars - 1, earnedStars)) as 0 | 1 | 2 | 3;
+    needsReinforcement = true;
+  } else if (prev.stars === 3 && blendedScore < 75) {
+    finalStars = 2;
+    needsReinforcement = true;
+  } else if (prev.stars === 1 && blendedScore < 45) {
+    finalStars = 0;
+    needsReinforcement = true;
+  } else {
+    finalStars = prev.stars;
+    needsReinforcement = blendedScore < 75;
+  }
+
+  let difficultyTier: QuestionDifficulty = 'standard';
+  if (needsReinforcement || attempts < 3 || blendedScore < 65) {
+    difficultyTier = 'basic';
+  } else if (finalStars === 3 || (finalStars >= 2 && blendedScore >= 82 && cumulativeCleanRate >= 0.75)) {
+    difficultyTier = 'challenge';
+  }
+
+  return {
+    topicId: tid,
+    attempts,
+    correct,
+    dontKnow,
+    score: blendedScore,
+    stars: finalStars,
+    masteredSubSkills,
+    difficultyTier,
+    needsReinforcement,
+    cleanCorrect: cleanCorrectTotal,
+    hintedCorrect: hintedCorrectTotal,
+    updatedAt: now,
+  };
 }
 
 export const App: React.FC = () => {
@@ -456,49 +719,46 @@ export const App: React.FC = () => {
     durationSec: number;
     missedQuestions: Question[];
     detailedAnswers: ExamQuestionReviewItem[];
-    topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
+    topicResults: Record<string, TopicSessionResult>;
   }) => {
     if (!activeChildId) return;
-    const baseCoins = Math.max(10, summary.correct * 5 + 10);
-    const coinsEarned = summary.modeType === 'daily-challenge' ? baseCoins * 2 : baseCoins;
-    const xpEarned = Math.max(15, summary.correct * 10 + summary.total * 3);
-    const petXpGain = Math.max(8, summary.correct * 3 + 5);
+    const rewards = calculateSessionRewards({
+      modeType: summary.modeType,
+      correct: summary.correct,
+      total: summary.total,
+      dontKnow: summary.dontKnow,
+    });
+    const { coinsEarned, xpEarned, petXpGain, dailyGoalCredit, meetsEffortThreshold, markDailyChallengeDone } = rewards;
+    const mockScorePct = Math.round((summary.correct / Math.max(1, summary.total)) * 100);
+    const passedMockExam = summary.modeType === 'mock-exam' && mockScorePct >= MOCK_EXAM_PASS_SCORE;
     const today = todayIso();
+    const now = Date.now();
 
     updateState((prev) => {
       const child = prev.profiles[activeChildId];
-      const streak = updateStreak(child);
-      const nextTodayEx = (child.todayDateIso === today ? child.todayExercises : 0) + summary.total;
+      const streak = meetsEffortThreshold
+        ? updateStreak(child)
+        : { streakDays: child.streakDays, lastActiveDateIso: child.lastActiveDateIso };
+      const nextTodayEx = (child.todayDateIso === today ? child.todayExercises : 0) + dailyGoalCredit;
       const nextTodayMin =
-        (child.todayDateIso === today ? child.todayMinutes : 0) + Math.max(1, Math.round(summary.durationSec / 60));
+        (child.todayDateIso === today ? child.todayMinutes : 0) +
+        (meetsEffortThreshold ? Math.max(1, Math.round(summary.durationSec / 60)) : 0);
 
       const nextMastery = { ...child.mastery };
       const badges = new Set(child.badges);
-      if (summary.dontKnow > 0) badges.add('badge-brave-ask');
-      if (streak.streakDays >= 3) badges.add('badge-streak-3');
-      if (streak.streakDays >= 7) badges.add('badge-streak-7');
-      if (summary.modeType === 'mock-exam') badges.add('badge-exam-ready');
+      if (summary.dontKnow > 0 && (summary.modeType === 'diagnostic' || meetsEffortThreshold)) {
+        badges.add('badge-brave-ask');
+      }
+      if (meetsEffortThreshold && streak.streakDays >= 3) badges.add('badge-streak-3');
+      if (meetsEffortThreshold && streak.streakDays >= 7) badges.add('badge-streak-7');
+      // R2-08 / R2-20: Award badge-exam-ready ONLY when mock exam score >= MOCK_EXAM_PASS_SCORE (75)
+      if (passedMockExam) badges.add('badge-exam-ready');
 
       for (const [tid, res] of Object.entries(summary.topicResults)) {
-        const cur = nextMastery[tid] || {
-          topicId: tid,
-          attempts: 0,
-          correct: 0,
-          dontKnow: 0,
-          score: 0,
-          stars: 0 as 0 | 1 | 2 | 3,
-          updatedAt: 0,
-        };
-        const attempts = cur.attempts + res.total;
-        const correct = cur.correct + res.correct;
-        const dontKnow = cur.dontKnow + res.dontKnow;
-        const sessionPct = Math.round((res.correct / Math.max(1, res.total)) * 100);
-        const blendedScore =
-          cur.attempts === 0 ? sessionPct : Math.round(cur.score * 0.4 + sessionPct * 0.6);
-        const stars: 0 | 1 | 2 | 3 =
-          blendedScore >= 85 ? 3 : blendedScore >= 65 ? 2 : blendedScore >= 40 ? 1 : cur.stars;
+        const updatedMastery = computeUpdatedTopicMastery(nextMastery[tid], tid, res, summary.modeType, now);
+        nextMastery[tid] = updatedMastery;
 
-        if (stars === 3) {
+        if (summary.modeType !== 'diagnostic' && updatedMastery.stars === 3) {
           badges.add(
             summary.subject === 'math'
               ? 'badge-math-star'
@@ -509,23 +769,16 @@ export const App: React.FC = () => {
                   : 'badge-heb-reader'
           );
         }
-        nextMastery[tid] = {
-          topicId: tid,
-          attempts,
-          correct,
-          dontKnow,
-          score: blendedScore,
-          stars: Math.max(cur.stars, stars) as 0 | 1 | 2 | 3,
-          updatedAt: Date.now(),
-        };
       }
 
       const nextPet = child.pet
-        ? {
-            ...child.pet,
-            xp: child.pet.xp + petXpGain,
-            happiness: Math.min(100, child.pet.happiness + 6),
-          }
+        ? petXpGain > 0
+          ? {
+              ...child.pet,
+              xp: child.pet.xp + petXpGain,
+              happiness: Math.min(100, child.pet.happiness + 6),
+            }
+          : child.pet
         : undefined;
       if (nextPet && nextPet.xp >= 40) badges.add('badge-pet-evolve');
 
@@ -541,14 +794,13 @@ export const App: React.FC = () => {
         todayMinutes: nextTodayMin,
         pet: nextPet,
         savedPractice: null,
-        dailyChallengeDoneDate:
-          summary.modeType === 'daily-challenge' ? today : child.dailyChallengeDoneDate || null,
+        dailyChallengeDoneDate: markDailyChallengeDone ? today : child.dailyChallengeDoneDate || null,
         badges: Array.from(badges),
         mastery: nextMastery,
         sessions: [
           ...child.sessions,
           {
-            id: `ses_${Date.now().toString(36)}`,
+            id: `ses_${now.toString(36)}`,
             subject: summary.subject,
             mode: (summary.modeType === 'topic'
               ? 'topic'
@@ -571,30 +823,36 @@ export const App: React.FC = () => {
             dontKnow: summary.dontKnow,
             coinsEarned,
             durationSec: summary.durationSec,
-            timestamp: Date.now(),
+            timestamp: now,
           },
         ].slice(-200),
-        updatedAt: Date.now(),
+        updatedAt: now,
       };
 
       let nextExams = prev.exams;
       if (summary.examId && prev.exams[summary.examId]) {
         const exam = prev.exams[summary.examId];
         const activeDay = screen.name === 'arena' ? screen.activeExamDay : undefined;
-        const updatedDays = exam.studyDays.map((d) =>
-          (activeDay && d.dayIndex === activeDay) ||
-          (summary.modeType === 'mock-exam' && d.activityType === 'mock-exam')
-            ? { ...d, completed: true }
-            : d
-        );
+        // R2-20: Do NOT mark the mock-exam study day completed when score < MOCK_EXAM_PASS_SCORE
+        const updatedDays = exam.studyDays.map((d) => {
+          if (summary.modeType === 'mock-exam') {
+            const isTargetMockDay =
+              (activeDay !== undefined && d.dayIndex === activeDay) || d.activityType === 'mock-exam';
+            return isTargetMockDay && passedMockExam ? { ...d, completed: true } : d;
+          }
+          if (activeDay !== undefined && d.dayIndex === activeDay && meetsEffortThreshold) {
+            return { ...d, completed: true };
+          }
+          return d;
+        });
         const nextMockResults: MockExamResult[] =
           summary.modeType === 'mock-exam'
             ? [
                 ...exam.mockResults,
                 {
-                  id: `mock_${Date.now().toString(36)}`,
-                  takenAt: Date.now(),
-                  scorePercent: Math.round((summary.correct / Math.max(1, summary.total)) * 100),
+                  id: `mock_${now.toString(36)}`,
+                  takenAt: now,
+                  scorePercent: mockScorePct,
                   totalQuestions: summary.total,
                   correctCount: summary.correct,
                   missedTopicIds: Array.from(new Set(summary.missedQuestions.map((q) => q.topicId))),
@@ -610,7 +868,7 @@ export const App: React.FC = () => {
             ...exam,
             studyDays: updatedDays,
             mockResults: nextMockResults,
-            updatedAt: Date.now(),
+            updatedAt: now,
           },
         };
       }
@@ -777,10 +1035,7 @@ export const App: React.FC = () => {
         onActiveQuestionChange={setActiveQuestionSnap}
         onRetryMissed={(missed) => {
           const seen = new Set<string>();
-          const fresh = missed.map((q) => {
-            if (q.isAiGenerated || q.topicId === 'custom-exam-vocab') return q;
-            return generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen);
-          });
+          const fresh = missed.map((q, idx) => prepareRetryQuestion(q, activeChild, seen, idx));
           setScreen({
             name: 'arena',
             returnTo: screen.returnTo,
@@ -850,9 +1105,9 @@ export const App: React.FC = () => {
               } else if (aiQs.length > 0 && i < aiQs.length && list.length === 0) {
                 qs.push(aiQs[i]);
               } else if (list.length > 0) {
-                qs.push(
-                  generateQuestionForTopic(list[topicCursor++ % list.length], activeChild.grade, undefined, seen)
-                );
+                const targetTopicId = list[topicCursor++ % list.length];
+                const adaptiveDiff = getAdaptiveDifficultyForTopic(activeChild.mastery[targetTopicId]);
+                qs.push(generateQuestionForTopic(targetTopicId, activeChild.grade, undefined, seen, adaptiveDiff));
               }
             }
           }
@@ -904,10 +1159,7 @@ export const App: React.FC = () => {
         }}
         onRetryMissed={(exam, missed) => {
           const seen = new Set<string>();
-          const fresh = missed.map((q) => {
-            if (q.isAiGenerated || q.topicId === 'custom-exam-vocab') return q;
-            return generateQuestionForTopic(q.topicId, activeChild.grade, q.subSkill, seen);
-          });
+          const fresh = missed.map((q, idx) => prepareRetryQuestion(q, activeChild, seen, idx));
           setScreen({
             name: 'arena',
             returnTo: 'exam',

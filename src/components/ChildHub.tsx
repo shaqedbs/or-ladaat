@@ -31,8 +31,8 @@ import { getPetStage } from '../data/shopItems';
 import {
   buildDailyChallengeQuestions,
   DIAGNOSTIC_VERSION,
-  getDefaultJourneyTopics,
   getDiagnosticTotalForSubject,
+  getDynamicJourneyTopicIds,
   getReviewTopicsForChild,
 } from '../engine/diagnostic';
 import { generateAdaptiveAiQuestions } from '../engine/gemini';
@@ -177,17 +177,26 @@ export const ChildHub: React.FC<ChildHubProps> = ({
   const riddleAlreadyDone = child.dailyRiddleDoneDate === today;
   const challengeAlreadyDone = child.dailyChallengeDoneDate === today;
 
-  const diagRecommended = Array.isArray(diag?.recommendedTopicIds) ? diag.recommendedTopicIds : [];
   const masteryMap = child.mastery || {};
 
+  const dynamicJourneyIds = getDynamicJourneyTopicIds(child, effectiveSubject);
+  const reinforcementJourneyIds = dynamicJourneyIds.filter((tid) => masteryMap[tid]?.needsReinforcement);
   const journeyTopicIds =
-    diag?.status === 'completed' && diagRecommended.length > 0
-      ? diagRecommended
-      : getDefaultJourneyTopics(effectiveSubject, child.grade);
+    reinforcementJourneyIds.length > 0
+      ? [
+          ...reinforcementJourneyIds,
+          ...dynamicJourneyIds.filter((tid) => !masteryMap[tid]?.needsReinforcement),
+        ]
+      : dynamicJourneyIds;
 
-  const masteredJourneyCount = journeyTopicIds.filter((tid) => (masteryMap[tid]?.stars || 0) >= 2).length;
+  const masteredJourneyCount = journeyTopicIds.filter((tid) => {
+    const m = masteryMap[tid];
+    return (m?.stars || 0) >= 2 && !m?.needsReinforcement;
+  }).length;
   const allJourneyMastered = journeyTopicIds.length > 0 && masteredJourneyCount >= journeyTopicIds.length;
-  const reviewTopicIds = getReviewTopicsForChild(child, effectiveSubject);
+  const reviewTopicIds = Array.from(
+    new Set([...reinforcementJourneyIds, ...getReviewTopicsForChild(child, effectiveSubject)])
+  ).slice(0, 4);
 
   const subjectExams = exams.filter((e) => e.childId === child.id && e.subject === effectiveSubject);
   const upcomingExam = subjectExams
@@ -804,7 +813,8 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   if (!topic) return null;
                   const m = masteryMap[tid];
                   const stars = m?.stars || 0;
-                  const isCompleted = stars >= 2;
+                  const needsReinforcement = Boolean(m?.needsReinforcement);
+                  const isCompleted = stars >= 2 && !needsReinforcement;
                   return (
                     <div
                       key={tid}
@@ -814,6 +824,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     >
                       <div className="stage-top">
                         <span className="stage-num-badge">{idx + 1}</span>
+                        {needsReinforcement && (
+                          <span className="reinforce-pill">
+                            🔄 {g(child, 'חֲזוֹר לְרַעֲנוּן', 'חִזְרִי לְרַעֲנוּן')}
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="kinder-corner-speak inline"
@@ -1539,8 +1554,12 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                     if (!topic) return null;
                     const m = child.mastery[tid];
                     const stars = m?.stars || 0;
-                    const isNext = idx === 0 || (child.mastery[journeyTopicIds[idx - 1]]?.stars || 0) >= 1;
-                    const isCompleted = stars >= 2;
+                    const needsReinforcement = Boolean(m?.needsReinforcement);
+                    const isNext =
+                      idx === 0 ||
+                      needsReinforcement ||
+                      (child.mastery[journeyTopicIds[idx - 1]]?.stars || 0) >= 1;
+                    const isCompleted = stars >= 2 && !needsReinforcement;
                     return (
                       <div
                         key={tid}
@@ -1551,7 +1570,14 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                         <div className="stage-num-badge">שלב {idx + 1}</div>
                         <div className="stage-top">
                           <span className="stage-emoji">{topic.icon}</span>
-                          <span className="grade-pill">{gradeLabel(topic.grade)}</span>
+                          <div className="topic-badges">
+                            <span className="grade-pill">{gradeLabel(topic.grade)}</span>
+                            {needsReinforcement && (
+                              <span className="reinforce-pill">
+                                🔄 {g(child, 'חזור לרענון קצר', 'חזרי לרענון קצר')}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <h3>{topic.title}</h3>
                         <p>{topic.shortDesc}</p>
@@ -1580,7 +1606,10 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                               </>
                             ) : (
                               <>
-                                <Play size={15} /> {g(child, 'התחל שלב', 'התחילי שלב')}
+                                <Play size={15} />{' '}
+                                {needsReinforcement
+                                  ? g(child, 'רענן עכשיו', 'רענני עכשיו')
+                                  : g(child, 'התחל שלב', 'התחילי שלב')}
                               </>
                             )}
                           </button>
@@ -1632,6 +1661,7 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                   {filteredTopics.map((topic) => {
                     const m = child.mastery[topic.id];
                     const stars = m?.stars || 0;
+                    const needsReinforcement = Boolean(m?.needsReinforcement);
                     return (
                       <div key={topic.id} className="topic-card">
                         <div className="topic-card-top">
@@ -1639,6 +1669,11 @@ export const ChildHub: React.FC<ChildHubProps> = ({
                           <div className="topic-badges">
                             <span className="grade-pill">{gradeLabel(topic.grade)}</span>
                             <span className="strand-pill">{topic.strandLabel}</span>
+                            {needsReinforcement && (
+                              <span className="reinforce-pill">
+                                🔄 {g(child, 'חזור לרענון קצר', 'חזרי לרענון קצר')}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <h3>{topic.title}</h3>

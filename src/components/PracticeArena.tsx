@@ -23,9 +23,20 @@ import {
   getDiagnosticTotalForSubject,
   getNextDiagnosticQuestion,
 } from '../engine/diagnostic';
+import { MOCK_EXAM_PASS_SCORE } from '../engine/examPrep';
 import { getExtraAiExplanation } from '../engine/gemini';
 import { getAlternativeExplanations, sanitizeHintNoSpoiler } from '../engine/teacherExplainer';
-import type { ChildProfile, CustomVocabWord, Question, QuestionReportSnapshot, Subject } from '../types';
+import type {
+  ChildProfile,
+  CustomVocabWord,
+  ExamQuestionReviewItem,
+  Question,
+  QuestionDifficulty,
+  QuestionReportSnapshot,
+  Subject,
+  TopicMastery,
+  TopicSessionResult,
+} from '../types';
 import { getQuestionFingerprint } from '../utils/antiRepeat';
 import { registerBackHandler } from '../utils/backNavigation';
 import {
@@ -56,6 +67,167 @@ import { MathDiagram } from './MathDiagram';
 import { Scratchpad } from './Scratchpad';
 import { StopSpeechButton } from './StopSpeechControl';
 import { SummaryModal } from './SummaryModal';
+
+const NUMERIC_UNIT_PREFIX_RE = /^(?:₪\s*)+/;
+const NUMERIC_UNIT_SUFFIX_RE =
+  /(?:\s*(?:°\s*[cf]|°|%|₪|סמ["״]ר|סמ["״]ק|ס["״]מ|ק["״]מ|מ["״]ר|מ["״]ל|ק["״]ג|ש["״]ח|מ['׳]|מעלות|מעלה|מטרים|מטר|אחוזים|אחוז|שקלים|שקל|דקות|דקה|שעות|שעה|גרם|ליטר|cm²|cm³|cm|m²|m³|km|kg|ml))+$/i;
+
+/** Choose adaptive practice difficulty tier based on real topic mastery (R2-18) */
+function getAdaptiveDifficultyForTopic(mastery?: TopicMastery): QuestionDifficulty {
+  if (!mastery || mastery.needsReinforcement || mastery.attempts < 3 || mastery.score < 60) {
+    return 'basic';
+  }
+  if (mastery.difficultyTier) {
+    return mastery.difficultyTier;
+  }
+  if (mastery.stars >= 2 && mastery.score >= 82 && mastery.attempts >= 5) {
+    return 'challenge';
+  }
+  return 'standard';
+}
+
+/** Normalize numeric-input strings by trimming common Hebrew/math measurement units without affecting negatives (R2-29) */
+function normalizeNumericInputText(val: string): string {
+  const base = stripNikud(val)
+    .trim()
+    .toLowerCase()
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .replace(/,/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[.?!]$/g, '')
+    .trim();
+  return base.replace(NUMERIC_UNIT_PREFIX_RE, '').replace(NUMERIC_UNIT_SUFFIX_RE, '').trim();
+}
+
+/** Pure answer checker for PracticeArena (R2-29) */
+function isAnswerCorrect(
+  userAnswer: string,
+  question: Pick<Question, 'kind' | 'correctAnswer' | 'acceptedAnswers'>
+): boolean {
+  const normalizeAns = (val: string) =>
+    stripNikud(val)
+      .trim()
+      .toLowerCase()
+      .replace(/[\u2212\u2013]/g, '-')
+      .replace(/,/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/[.?!]$/g, '')
+      .trim();
+
+  const cleanUser = normalizeAns(userAnswer);
+  const cleanCorrect = normalizeAns(question.correctAnswer);
+  if (!cleanUser) return false;
+
+  const rawValidList = [question.correctAnswer, ...(question.acceptedAnswers || [])];
+  const validList = rawValidList.map(normalizeAns);
+  if (validList.includes(cleanUser)) return true;
+
+  if (question.kind === 'numeric-input') {
+    const normUserNumStr = normalizeNumericInputText(userAnswer);
+    if (!normUserNumStr) return false;
+    const numU = Number(normUserNumStr);
+    if (!Number.isFinite(numU)) return false;
+    return rawValidList.some((acc) => {
+      const normAccStr = normalizeNumericInputText(acc);
+      if (!normAccStr) return false;
+      const numC = Number(normAccStr);
+      return Number.isFinite(numC) && Math.abs(numU - numC) < 1e-6;
+    });
+  }
+
+  // Numeric equality for other question kinds (guarded against empty string -> 0!)
+  if (cleanCorrect !== '') {
+    const numU = Number(cleanUser);
+    const numC = Number(cleanCorrect);
+    if (!Number.isNaN(numU) && !Number.isNaN(numC) && Math.abs(numU - numC) < 1e-6) return true;
+  }
+  return false;
+}
+
+interface SessionRewardsResult {
+  meetsEffortThreshold: boolean;
+  coinsEarned: number;
+  xpEarned: number;
+  petXpGain: number;
+  dailyGoalCredit: number;
+  markDailyChallengeDone: boolean;
+  passedMockExam: boolean;
+}
+
+/** Honest session reward calculator blocking coins/XP/daily-goal credit on 0% or all "I don't know" (R2-08, R2-20) */
+function calculateSessionRewards(params: {
+  modeType: ArenaMode['type'];
+  correct: number;
+  total: number;
+  dontKnow: number;
+}): SessionRewardsResult {
+  const safeTotal = Math.max(1, params.total);
+  const pct = Math.round((params.correct / safeTotal) * 100);
+  const attemptedCount = Math.max(0, params.total - params.dontKnow);
+  const passedMockExam = params.modeType === 'mock-exam' && pct >= MOCK_EXAM_PASS_SCORE;
+
+  if (params.modeType === 'diagnostic') {
+    const diagParticipated =
+      attemptedCount > 0 && (params.correct >= 1 || attemptedCount >= Math.ceil(safeTotal * 0.4));
+    if (!diagParticipated) {
+      return {
+        meetsEffortThreshold: false,
+        coinsEarned: 0,
+        xpEarned: 0,
+        petXpGain: 0,
+        dailyGoalCredit: 0,
+        markDailyChallengeDone: false,
+        passedMockExam: false,
+      };
+    }
+    return {
+      meetsEffortThreshold: true,
+      coinsEarned: Math.max(10, params.correct * 5 + 10),
+      xpEarned: Math.max(15, params.correct * 10 + params.total * 3),
+      petXpGain: Math.max(8, params.correct * 3 + 5),
+      dailyGoalCredit: attemptedCount,
+      markDailyChallengeDone: false,
+      passedMockExam: false,
+    };
+  }
+
+  const meetsEffortThreshold =
+    attemptedCount > 0 &&
+    (safeTotal <= 7
+      ? params.correct >= 2 || (params.correct >= 1 && pct >= 30)
+      : params.correct >= 2 && pct >= 30);
+
+  if (!meetsEffortThreshold) {
+    return {
+      meetsEffortThreshold: false,
+      coinsEarned: 0,
+      xpEarned: params.correct > 0 ? params.correct * 3 : 0,
+      petXpGain: 0,
+      dailyGoalCredit: 0,
+      markDailyChallengeDone: false,
+      passedMockExam: false,
+    };
+  }
+
+  const baseCoins =
+    params.modeType === 'mock-exam' && !passedMockExam
+      ? Math.max(5, params.correct * 3)
+      : Math.max(10, params.correct * 5 + 10);
+  const coinsEarned = params.modeType === 'daily-challenge' ? baseCoins * 2 : baseCoins;
+  const xpEarned = Math.max(15, params.correct * 10 + params.total * 3);
+  const petXpGain = Math.max(8, params.correct * 3 + 5);
+  const dailyGoalCredit = Math.max(params.correct, attemptedCount);
+
+  return {
+    meetsEffortThreshold: true,
+    coinsEarned,
+    xpEarned,
+    petXpGain,
+    dailyGoalCredit,
+    markDailyChallengeDone: params.modeType === 'daily-challenge',
+    passedMockExam,
+  };
+}
 
 /**
  * Prevents English TTS from ever spoiling the missing answer before the child responds:
@@ -161,8 +333,8 @@ interface PracticeArenaProps {
     dontKnow: number;
     durationSec: number;
     missedQuestions: Question[];
-    detailedAnswers: import('../types').ExamQuestionReviewItem[];
-    topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
+    detailedAnswers: ExamQuestionReviewItem[];
+    topicResults: Record<string, TopicSessionResult>;
   }) => void;
   onRetryMissed?: (missed: Question[]) => void;
   onActiveQuestionChange?: (snapshot: QuestionReportSnapshot | undefined) => void;
@@ -193,6 +365,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const isMathOrGeo = mode.subject === 'math' || mode.subject === 'geometry';
   const diagTotal = getDiagnosticTotalForSubject(mode.subject, child.grade);
   const resumeState = mode.type !== 'diagnostic' ? mode.resume : undefined;
+  const topicAdaptiveDifficulty: QuestionDifficulty =
+    mode.type === 'topic' ? getAdaptiveDifficultyForTopic(child.mastery[mode.topicId]) : 'standard';
   const targetTotal = isDiagnostic
     ? diagTotal
     : mode.type === 'topic'
@@ -210,7 +384,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       return getNextDiagnosticQuestion(child.diagnostics[mode.subject], child);
     }
     if (mode.type === 'topic') {
-      return generateQuestionForTopic(mode.topicId, child.grade);
+      return generateQuestionForTopic(mode.topicId, child.grade, undefined, undefined, topicAdaptiveDifficulty);
     }
     return mode.questions[0] || generateQuestionForTopic('math-order-ops-4', child.grade);
   });
@@ -235,6 +409,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const [outcome, setOutcome] = useState<'correct' | 'wrong' | 'dont-know' | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState('');
   const [chosenOption, setChosenOption] = useState<string | null>(null);
+  const [mockSavedNotice, setMockSavedNotice] = useState('');
 
   // Speaking mic state (real PC / Android mic level + live status + playback!)
   const [isListeningMic, setIsListeningMic] = useState(false);
@@ -246,6 +421,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   const stopMicRef = useRef<((abort?: boolean) => void) | null>(null);
   const micAudioUrlRef = useRef<string | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  const mockNoticeTimerRef = useRef<number | null>(null);
   const aiExplainAbortRef = useRef<AbortController | null>(null);
 
   // Optional AI explanation
@@ -269,12 +445,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         : 0
   );
   const [missedQuestions, setMissedQuestions] = useState<Question[]>(() => resumeState?.missedQuestions || []);
-  const [detailedAnswers, setDetailedAnswers] = useState<import('../types').ExamQuestionReviewItem[]>(
+  const [detailedAnswers, setDetailedAnswers] = useState<ExamQuestionReviewItem[]>(
     () => resumeState?.detailedAnswers || []
   );
-  const [topicResults, setTopicResults] = useState<
-    Record<string, { correct: number; total: number; dontKnow: number }>
-  >(() => resumeState?.topicResults || {});
+  const [topicResults, setTopicResults] = useState<Record<string, TopicSessionResult>>(
+    () => resumeState?.topicResults || {}
+  );
   const [isReinforcementStep, setIsReinforcementStep] = useState(false);
 
   const replaceMicAudioUrl = (nextUrl: string | null) => {
@@ -297,6 +473,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       if (feedbackTimerRef.current !== null) {
         window.clearTimeout(feedbackTimerRef.current);
         feedbackTimerRef.current = null;
+      }
+      if (mockNoticeTimerRef.current !== null) {
+        window.clearTimeout(mockNoticeTimerRef.current);
+        mockNoticeTimerRef.current = null;
       }
       aiExplainAbortRef.current?.abort();
       stopMicRef.current?.(true);
@@ -370,28 +550,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     setAiExplain('');
   };
 
-  const normalizeAns = (val: string) =>
-    stripNikud(val)
-      .trim()
-      .toLowerCase()
-      .replace(/,/g, '')
-      .replace(/\s+/g, ' ')
-      .replace(/[.?!]$/g, '');
-
-  const checkAnswerValue = (userAnswer: string): boolean => {
-    const cleanUser = normalizeAns(userAnswer);
-    const cleanCorrect = normalizeAns(question.correctAnswer);
-    if (!cleanUser) return false;
-    const validList = [question.correctAnswer, ...(question.acceptedAnswers || [])].map(normalizeAns);
-    if (validList.includes(cleanUser)) return true;
-    // Numeric equality (guarded against empty string -> 0!)
-    if (cleanCorrect !== '') {
-      const numU = Number(cleanUser);
-      const numC = Number(cleanCorrect);
-      if (!Number.isNaN(numU) && !Number.isNaN(numC) && Math.abs(numU - numC) < 1e-6) return true;
-    }
-    return false;
-  };
+  const checkAnswerValue = (userAnswer: string): boolean => isAnswerCorrect(userAnswer, question);
 
   const scheduleFeedbackSpeech = (text: string, delayMs: number) => {
     if (feedbackTimerRef.current !== null) {
@@ -403,7 +562,162 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     }, delayMs);
   };
 
+  const finishSession = (override?: {
+    correct: number;
+    dontKnow: number;
+    missedQuestions: Question[];
+    detailedAnswers: ExamQuestionReviewItem[];
+    topicResults: Record<string, TopicSessionResult>;
+  }) => {
+    if (mockNoticeTimerRef.current !== null) {
+      window.clearTimeout(mockNoticeTimerRef.current);
+      mockNoticeTimerRef.current = null;
+    }
+    setMockSavedNotice('');
+
+    const finalCorrect = override ? override.correct : correctCount;
+    const finalDontKnow = override ? override.dontKnow : dontKnowCount;
+    const finalMissed = override ? override.missedQuestions : missedQuestions;
+    const finalDetailed = override ? override.detailedAnswers : detailedAnswers;
+    const finalTopicResults = override ? override.topicResults : topicResults;
+
+    const rewards = calculateSessionRewards({
+      modeType: mode.type,
+      correct: finalCorrect,
+      total: targetTotal,
+      dontKnow: finalDontKnow,
+    });
+
+    if (isMockExam) {
+      playSound(rewards.passedMockExam ? 'celebrate' : 'click', soundEnabled);
+    } else if (rewards.meetsEffortThreshold) {
+      playSound('celebrate', soundEnabled);
+      if (isHebrewKinder && soundEnabled) {
+        speakHebrew(`כל הכבוד ${child.name}! סיימת בהצלחה וזכית בכוכבים ובמטבעות!`);
+      }
+    } else {
+      playSound('gentle-try', soundEnabled);
+      if (isHebrewKinder && soundEnabled) {
+        speakHebrew(`אל דאגה ${child.name}, בואי נלמד יחד את הנושא וננסה שוב!`);
+      }
+    }
+
+    setPhase('finished');
+    const durationSec = Math.max(15, Math.round((Date.now() - startedAtRef.current) / 1000));
+    onSessionComplete({
+      subject: mode.subject,
+      modeType: mode.type,
+      topicId: mode.type === 'topic' ? mode.topicId : undefined,
+      examId: mode.type === 'exam-practice' || mode.type === 'mock-exam' ? mode.examId : undefined,
+      correct: finalCorrect,
+      total: targetTotal,
+      dontKnow: finalDontKnow,
+      durationSec,
+      missedQuestions: finalMissed,
+      detailedAnswers: finalDetailed,
+      topicResults: finalTopicResults,
+    });
+  };
+
   const recordOutcome = (res: 'correct' | 'wrong' | 'dont-know', answerText?: string) => {
+    if (phase !== 'answering') return;
+
+    const effectiveHintLevel = isDiagnostic || isMockExam ? 0 : hintLevel;
+    const usedHint = effectiveHintLevel > 0;
+    const gaveUp = res === 'dont-know';
+    const answerWeight =
+      res !== 'correct' ? 0 : effectiveHintLevel === 0 ? 1 : effectiveHintLevel === 1 ? 0.5 : 0.25;
+
+    let nextCorrectCount = correctCount;
+    let nextDontKnowCount = dontKnowCount;
+    let nextMissedQuestions = missedQuestions;
+    let nextDetailedAnswers = detailedAnswers;
+    let nextTopicResults = topicResults;
+
+    if (!isReinforcementStep) {
+      if (isDiagnostic) {
+        onDiagnosticAnswer(mode.subject, question, res);
+      }
+      if (res === 'correct') nextCorrectCount = correctCount + 1;
+      if (res === 'dont-know') nextDontKnowCount = dontKnowCount + 1;
+      if (res !== 'correct') nextMissedQuestions = [...missedQuestions, question];
+
+      const reviewItem: ExamQuestionReviewItem = {
+        question,
+        questionNumber: stepIndex + 1,
+        userAnswer: answerText || (res === 'dont-know' ? g(child, 'לא יודע', 'לא יודעת') : ''),
+        outcome: res,
+        usedHint,
+        hintLevel: effectiveHintLevel,
+        subSkill: question.subSkill,
+        difficulty: question.difficulty,
+        gaveUp,
+      };
+      nextDetailedAnswers = [...detailedAnswers, reviewItem];
+
+      const cur = topicResults[question.topicId] || {
+        correct: 0,
+        total: 0,
+        dontKnow: 0,
+        weightedCorrect: 0,
+        cleanCorrect: 0,
+        hintedCorrect: 0,
+        cleanSubSkills: [],
+      };
+      const prevCleanSkills = cur.cleanSubSkills || [];
+      const nextCleanSkills =
+        res === 'correct' && !usedHint && question.subSkill && !prevCleanSkills.includes(question.subSkill)
+          ? [...prevCleanSkills, question.subSkill]
+          : prevCleanSkills;
+
+      nextTopicResults = {
+        ...topicResults,
+        [question.topicId]: {
+          correct: cur.correct + (res === 'correct' ? 1 : 0),
+          total: cur.total + 1,
+          dontKnow: cur.dontKnow + (res === 'dont-know' ? 1 : 0),
+          weightedCorrect: Number(((cur.weightedCorrect ?? cur.correct) + answerWeight).toFixed(4)),
+          cleanCorrect: (cur.cleanCorrect ?? cur.correct) + (res === 'correct' && !usedHint ? 1 : 0),
+          hintedCorrect: (cur.hintedCorrect ?? 0) + (res === 'correct' && usedHint ? 1 : 0),
+          cleanSubSkills: nextCleanSkills,
+        },
+      };
+
+      setCorrectCount(nextCorrectCount);
+      setDontKnowCount(nextDontKnowCount);
+      setMissedQuestions(nextMissedQuestions);
+      setDetailedAnswers(nextDetailedAnswers);
+      setTopicResults(nextTopicResults);
+    }
+
+    // R2-09: Real Mock Exam — NEVER reveal answers, correctness sounds, steps, or AI mid-exam!
+    if (isMockExam) {
+      playSound('click', soundEnabled);
+      stopSpeaking();
+      const nextIdx = stepIndex + 1;
+      if (nextIdx >= targetTotal) {
+        finishSession({
+          correct: nextCorrectCount,
+          dontKnow: nextDontKnowCount,
+          missedQuestions: nextMissedQuestions,
+          detailedAnswers: nextDetailedAnswers,
+          topicResults: nextTopicResults,
+        });
+        return;
+      }
+      setMockSavedNotice(`התשובה לשאלה ${stepIndex + 1} נשמרה ✓`);
+      if (mockNoticeTimerRef.current !== null) {
+        window.clearTimeout(mockNoticeTimerRef.current);
+      }
+      mockNoticeTimerRef.current = window.setTimeout(() => {
+        mockNoticeTimerRef.current = null;
+        setMockSavedNotice('');
+      }, 1300);
+      setStepIndex(nextIdx);
+      resetForNextQuestion(mode.questions[nextIdx]);
+      return;
+    }
+
     setOutcome(res);
     setChosenOption(answerText ?? null);
 
@@ -434,36 +748,6 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       }
     }
     setFeedbackMsg(msg);
-
-    if (!isReinforcementStep) {
-      if (isDiagnostic) {
-        onDiagnosticAnswer(mode.subject, question, res);
-      }
-      if (res === 'correct') setCorrectCount((c) => c + 1);
-      if (res === 'dont-know') setDontKnowCount((d) => d + 1);
-      if (res !== 'correct') setMissedQuestions((m) => [...m, question]);
-      setDetailedAnswers((prev) => [
-        ...prev,
-        {
-          question,
-          userAnswer: answerText || (res === 'dont-know' ? g(child, 'לא יודע', 'לא יודעת') : ''),
-          outcome: res,
-        },
-      ]);
-
-      setTopicResults((prev) => {
-        const cur = prev[question.topicId] || { correct: 0, total: 0, dontKnow: 0 };
-        return {
-          ...prev,
-          [question.topicId]: {
-            correct: cur.correct + (res === 'correct' ? 1 : 0),
-            total: cur.total + 1,
-            dontKnow: cur.dontKnow + (res === 'dont-know' ? 1 : 0),
-          },
-        };
-      });
-    }
-
     setPhase('feedback');
   };
 
@@ -520,6 +804,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     question.topicId !== 'custom-exam-vocab' || Boolean(customVocabWords && customVocabWords.length > 0);
 
   const handlePracticeSimilar = () => {
+    const similarDifficulty: QuestionDifficulty =
+      question.difficulty === 'challenge' ? 'standard' : 'basic';
     const similar =
       question.topicId === 'custom-exam-vocab' && customVocabWords && customVocabWords.length > 0
         ? generateCustomVocabQuestion(customVocabWords, child.grade, ENGLISH_VOCAB_LIST)
@@ -527,32 +813,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             question.topicId,
             child.grade,
             question.subSkill,
-            seenFingerprintsRef.current
+            seenFingerprintsRef.current,
+            similarDifficulty
           );
     setIsReinforcementStep(true);
     resetForNextQuestion(similar);
-  };
-
-  const finishSession = () => {
-    playSound('celebrate', soundEnabled);
-    if (isHebrewKinder && soundEnabled) {
-      speakHebrew(`כל הכבוד ${child.name}! סיימת בהצלחה וזכית בכוכבים ובמטבעות!`);
-    }
-    setPhase('finished');
-    const durationSec = Math.max(15, Math.round((Date.now() - startedAtRef.current) / 1000));
-    onSessionComplete({
-      subject: mode.subject,
-      modeType: mode.type,
-      topicId: mode.type === 'topic' ? mode.topicId : undefined,
-      examId: mode.type === 'exam-practice' || mode.type === 'mock-exam' ? mode.examId : undefined,
-      correct: correctCount,
-      total: targetTotal,
-      dontKnow: dontKnowCount,
-      durationSec,
-      missedQuestions,
-      detailedAnswers,
-      topicResults,
-    });
   };
 
   const handleNext = () => {
@@ -575,7 +840,13 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     } else if (mode.type === 'topic') {
       const nextQ =
         resumeState?.questions[nextIdx] ||
-        generateQuestionForTopic(mode.topicId, child.grade, undefined, seenFingerprintsRef.current);
+        generateQuestionForTopic(
+          mode.topicId,
+          child.grade,
+          undefined,
+          seenFingerprintsRef.current,
+          topicAdaptiveDifficulty
+        );
       resetForNextQuestion(nextQ);
     } else {
       resetForNextQuestion(mode.questions[nextIdx]);
@@ -583,7 +854,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   };
 
   const handleAskAi = async () => {
-    if (!geminiApiKey || loadingAi) return;
+    if (!geminiApiKey || loadingAi || isMockExam) return;
     aiExplainAbortRef.current?.abort();
     const ctrl = new AbortController();
     aiExplainAbortRef.current = ctrl;
@@ -631,7 +902,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           ? Array.from({ length: targetTotal }, (_, idx) =>
               idx === stepIndex && !isReinforcementStep
                 ? question
-                : resumeState?.questions[idx] || generateQuestionForTopic(mode.topicId, child.grade)
+                : resumeState?.questions[idx] ||
+                  generateQuestionForTopic(
+                    mode.topicId,
+                    child.grade,
+                    undefined,
+                    seenFingerprintsRef.current,
+                    topicAdaptiveDifficulty
+                  )
             )
           : mode.questions;
       onSaveProgressAndExit({
@@ -675,8 +953,15 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     const diagNow = child.diagnostics[mode.subject];
     const wrongReviewItems = detailedAnswers.filter((item) => item.outcome !== 'correct');
     const topicBreakdownEntries = Object.entries(diagNow?.topicBreakdown || {});
-    const baseCoins = Math.max(10, correctCount * 5 + 10);
-    const displayedCoins = mode.type === 'daily-challenge' ? baseCoins * 2 : baseCoins;
+    const sessionRewards = calculateSessionRewards({
+      modeType: mode.type,
+      correct: correctCount,
+      total: targetTotal,
+      dontKnow: dontKnowCount,
+    });
+    const displayedCoins = sessionRewards.coinsEarned;
+    const finishedTopic =
+      mode.type === 'topic' ? getTopicById(mode.topicId) : currentTopic || undefined;
 
     return (
       <div className="arena-page">
@@ -687,21 +972,35 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           <div />
         </div>
         <div className={`celebration-card ${isMockExam && wrongReviewItems.length > 0 ? 'wide-report' : ''}`}>
-          <div className="celebration-icon">{isDiagnostic ? '🧭' : pct >= 85 ? '🏆' : pct >= 65 ? '🌟' : '💪'}</div>
+          <div className="celebration-icon">
+            {isDiagnostic
+              ? '🧭'
+              : isMockExam
+                ? sessionRewards.passedMockExam
+                  ? pct >= 90
+                    ? '🏆'
+                    : '🌟'
+                  : '📝'
+                : !sessionRewards.meetsEffortThreshold
+                  ? '📚'
+                  : pct >= 85
+                    ? '🏆'
+                    : pct >= 65
+                      ? '🌟'
+                      : '💪'}
+          </div>
           <h1>
             {isDiagnostic
               ? `כל הכבוד ${child.name}! סיימת את מבחן המיפוי!`
               : isMockExam
-                ? g(
-                    child,
-                    `סיימת את המבחן ${child.name} — הציון שלך: ${pct} / 100!`,
-                    `סיימת את המבחן ${child.name} — הציון שלך: ${pct} / 100!`
-                  )
-                : g(
-                    child,
-                    `איזה אלוף ${child.name}! סיימת את האימון!`,
-                    `איזו אלופה ${child.name}! סיימת את האימון!`
-                  )}
+                ? `סיימת את המבחן ${child.name} — הציון שלך: ${pct} / 100!`
+                : !sessionRewards.meetsEffortThreshold
+                  ? `אל דאגה ${child.name}! ממשיכים ללמוד צעד אחר צעד`
+                  : g(
+                      child,
+                      `איזה אלוף ${child.name}! סיימת את האימון!`,
+                      `איזו אלופה ${child.name}! סיימת את האימון!`
+                    )}
           </h1>
 
           {isDiagnostic ? (
@@ -752,14 +1051,41 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               </div>
               <div className="session-stat">
                 <span>מטבעות שהרווחת</span>
-                <strong>🪙 +{displayedCoins}</strong>
+                <strong>🪙 {displayedCoins > 0 ? `+${displayedCoins}` : '0'}</strong>
               </div>
               {dontKnowCount > 0 && (
                 <div className="session-stat">
                   <span>{g(child, 'אומץ לומר "לא יודע"', 'אומץ לומר "לא יודעת"')}</span>
-                  <strong>💡 {dontKnowCount} (למידה אמיתית!)</strong>
+                  <strong>💡 {dontKnowCount}</strong>
                 </div>
               )}
+            </div>
+          )}
+
+          {!isDiagnostic && !isMockExam && !sessionRewards.meetsEffortThreshold && (
+            <div className="info-banner" style={{ marginTop: 12 }}>
+              🎓{' '}
+              {g(
+                child,
+                'כדי לצבור מטבעות, כוכבים ולהתקדם ביעד היומי צריך לפתור לפחות חלק מהשאלות בעצמך. בוא נעבור יחד על שיעור מודרך קצר בנושא וננסה שוב!',
+                'כדי לצבור מטבעות, כוכבים ולהתקדם ביעד היומי צריך לפתור לפחות חלק מהשאלות בעצמך. בואי נעבור יחד על שיעור מודרך קצר בנושא וננסה שוב!'
+              )}
+            </div>
+          )}
+
+          {isMockExam && (
+            <div className="info-banner" style={{ marginTop: 12 }}>
+              {sessionRewards.passedMockExam
+                ? g(
+                    child,
+                    `🏆 כל הכבוד ${child.name}! עברת את סף המעבר (${MOCK_EXAM_PASS_SCORE}+) וזכית בתג מוכנות למבחן!`,
+                    `🏆 כל הכבוד ${child.name}! עברת את סף המעבר (${MOCK_EXAM_PASS_SCORE}+) וזכית בתג מוכנות למבחן!`
+                  )
+                : g(
+                    child,
+                    `📝 סף המעבר במבחן הדמה הוא ${MOCK_EXAM_PASS_SCORE}. עבור על התחקור למטה, תרגל את השאלות שפספסת ונסה שוב כדי להשלים את המבחן!`,
+                    `📝 סף המעבר במבחן הדמה הוא ${MOCK_EXAM_PASS_SCORE}. עברי על התחקור למטה, תרגלי את השאלות שפספסת ונסי שוב כדי להשלים את המבחן!`
+                  )}
             </div>
           )}
 
@@ -775,58 +1101,77 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 )}
               </p>
               <div className="exam-review-list">
-                {wrongReviewItems.map((item, idx) => (
-                  <div key={`${item.question.id}-${idx}`} className="exam-review-item">
-                    <div className="exam-review-q">
-                      <span className="exam-review-num">שאלה {idx + 1}</span>
-                      <strong>
-                        <BidiMathText text={resolveGenderedHebrew(item.question.promptHe, child)} separateEquations={false} />
-                      </strong>
-                      {item.question.stimulus && (
-                        <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
-                          {item.question.stimulusDir === 'rtl' ? (
-                            <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, child)} />
-                          ) : (
-                            item.question.stimulus
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="exam-review-compare">
-                      <div className="review-ans wrong">
-                        <span>❌ מה ענית:</span>
-                        <strong dir="auto">
-                          {item.outcome === 'dont-know'
-                            ? g(child, 'בחרתי "לא יודע"', 'בחרתי "לא יודעת"')
-                            : item.userAnswer || '—'}
+                {wrongReviewItems.map((item, idx) => {
+                  const isItemMath = item.question.subject === 'math' || item.question.subject === 'geometry';
+                  return (
+                    <div key={`${item.question.id}-${idx}`} className="exam-review-item">
+                      <div className="exam-review-q">
+                        <span className="exam-review-num">שאלה {item.questionNumber ?? idx + 1}</span>
+                        <strong>
+                          <BidiMathText text={resolveGenderedHebrew(item.question.promptHe, child)} separateEquations={false} />
                         </strong>
+                        {item.question.stimulus && (
+                          <div className="exam-review-stim" dir={item.question.stimulusDir || 'ltr'}>
+                            {item.question.stimulusDir === 'rtl' ? (
+                              <BidiMathText text={resolveGenderedHebrew(item.question.stimulus, child)} />
+                            ) : isItemMath ? (
+                              <BidiMathText text={item.question.stimulus} separateEquations={false} />
+                            ) : (
+                              item.question.stimulus
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <div className="review-ans correct">
-                        <span>✅ התשובה הנכונה:</span>
-                        <strong dir="auto">{item.question.correctAnswer}</strong>
-                      </div>
-                    </div>
-                    <div className="exam-review-steps">
-                      <strong>💡 מה היה צריך לעשות ומה הדרך הנכונה לפתרון:</strong>
-                      <ol>
-                        {(item.question.explanationSteps || []).map((st, sIdx) => (
-                          <li key={sIdx}>
-                            <BidiMathText text={resolveGenderedHebrew(st, child)} />
-                          </li>
-                        ))}
-                      </ol>
-                      {item.question.hints?.[0] && (
-                        <div className="exam-review-tip">
-                          ✨ טיפ לזכור לפעם הבאה:{' '}
-                          <BidiMathText
-                            text={sanitizeHintNoSpoiler(item.question.hints[0], item.question.correctAnswer, child)}
-                            separateEquations={false}
-                          />
+                      <div className="exam-review-compare">
+                        <div className="review-ans wrong">
+                          <span>❌ מה ענית:</span>
+                          <strong dir="auto">
+                            {item.outcome === 'dont-know' ? (
+                              g(child, 'בחרתי "לא יודע"', 'בחרתי "לא יודעת"')
+                            ) : item.userAnswer ? (
+                              isItemMath ? (
+                                <BidiMathText text={item.userAnswer} separateEquations={false} />
+                              ) : (
+                                item.userAnswer
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </strong>
                         </div>
-                      )}
+                        <div className="review-ans correct">
+                          <span>✅ התשובה הנכונה:</span>
+                          <strong dir="auto">
+                            {isItemMath ? (
+                              <BidiMathText text={item.question.correctAnswer} separateEquations={false} />
+                            ) : (
+                              item.question.correctAnswer
+                            )}
+                          </strong>
+                        </div>
+                      </div>
+                      <div className="exam-review-steps">
+                        <strong>💡 מה היה צריך לעשות ומה הדרך הנכונה לפתרון:</strong>
+                        <ol>
+                          {(item.question.explanationSteps || []).map((st, sIdx) => (
+                            <li key={sIdx}>
+                              <BidiMathText text={resolveGenderedHebrew(st, child)} />
+                            </li>
+                          ))}
+                        </ol>
+                        {item.question.hints?.[0] && (
+                          <div className="exam-review-tip">
+                            ✨ טיפ לזכור לפעם הבאה:{' '}
+                            <BidiMathText
+                              text={sanitizeHintNoSpoiler(item.question.hints[0], item.question.correctAnswer, child)}
+                              separateEquations={false}
+                            />
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -843,6 +1188,16 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           )}
 
           <div className="celebration-actions">
+            {!isDiagnostic && !isMockExam && !sessionRewards.meetsEffortThreshold && finishedTopic && (
+              <button
+                type="button"
+                className="btn btn-accent btn-lg"
+                onClick={() => setShowLesson(true)}
+              >
+                <GraduationCap size={18} />{' '}
+                {g(child, 'פתח שיעור מודרך בנושא', 'פתחי שיעור מודרך בנושא')}
+              </button>
+            )}
             {missedQuestions.length > 0 && onRetryMissed && !isDiagnostic && !isHebrewKinder && (
               <button
                 type="button"
@@ -862,6 +1217,18 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </button>
           </div>
         </div>
+        {showLesson && finishedTopic && (
+          <GuidedLessonModal
+            child={child}
+            initialSubject={finishedTopic.subject}
+            initialTopic={finishedTopic}
+            englishAccent={englishAccent}
+            soundEnabled={soundEnabled}
+            ctaLabel="חזרה לתוצאות ←"
+            onClose={() => setShowLesson(false)}
+            onStartTopicPractice={() => setShowLesson(false)}
+          />
+        )}
       </div>
     );
   }
@@ -943,6 +1310,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               </span>
             )}
             {isReinforcementStep && <span className="reinforce-pill">🔄 שאלת חיזוק</span>}
+            {isMockExam && mockSavedNotice && (
+              <span className="grade-pill" role="status" aria-live="polite">
+                {mockSavedNotice}
+              </span>
+            )}
           </div>
 
           {/* Reading Comprehension Passage */}
@@ -1061,9 +1433,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </div>
           )}
 
-          {/* Prompt (Strict RTL Hebrew prose + LTR isolated math expressions!) */}
+          {/* Prompt (Strict RTL Hebrew prose + LTR isolated math expressions, including Kindergarten math!) */}
           <h2 className={`question-prompt ${isHebrewKinder ? 'kinder-prompt-sub' : ''}`}>
-            {isMathOrGeo && !isHebrewKinder ? (
+            {isMathOrGeo ? (
               <BidiMathText text={resolveGenderedHebrew(question.promptHe, child)} separateEquations={false} />
             ) : (
               resolveGenderedHebrew(question.promptHe, child)
@@ -1408,8 +1780,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             </div>
           )}
 
-          {/* FEEDBACK & STEP-BY-STEP VISUAL EXPLANATION */}
-          {phase === 'feedback' && (
+          {/* FEEDBACK & STEP-BY-STEP VISUAL EXPLANATION (never shown mid-exam in mock-exam mode) */}
+          {phase === 'feedback' && !isMockExam && (
             <div className={`feedback-panel ${outcome === 'correct' ? 'is-ok' : 'is-learn'}`}>
               <div className="feedback-headline">
                 <span className="feedback-emoji">
@@ -1563,7 +1935,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   </button>
                 )}
 
-                {outcome !== 'correct' && !isDiagnostic && geminiApiKey && !aiExplain && !isHebrewKinder && (
+                {outcome !== 'correct' && !isDiagnostic && !isMockExam && geminiApiKey && !aiExplain && !isHebrewKinder && (
                   <button
                     type="button"
                     className="btn btn-soft btn-sm"
@@ -1601,6 +1973,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           initialTopic={currentTopic}
           englishAccent={englishAccent}
           soundEnabled={soundEnabled}
+          ctaLabel="חזרה לתרגול ←"
           onClose={() => setShowLesson(false)}
           onStartTopicPractice={() => {
             setShowLesson(false);

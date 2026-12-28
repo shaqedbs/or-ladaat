@@ -119,7 +119,31 @@ export interface TopicMastery {
   /** 0..100 mastery score */
   score: number;
   stars: 0 | 1 | 2 | 3;
+  /** Distinct sub-skills solved cleanly without hints */
+  masteredSubSkills?: string[];
+  /** Adaptive difficulty tier progressed by real mastery */
+  difficultyTier?: QuestionDifficulty;
+  /** Flagged when recent performance drops below prior mastery */
+  needsReinforcement?: boolean;
+  /** Cumulative correct answers solved without hints */
+  cleanCorrect?: number;
+  /** Cumulative correct answers solved with hints */
+  hintedCorrect?: number;
   updatedAt: number;
+}
+
+export interface TopicSessionResult {
+  correct: number;
+  total: number;
+  dontKnow: number;
+  /** Hint-weighted correct sum (1.0 clean, 0.5 hint 1, 0.25 hint 2) */
+  weightedCorrect?: number;
+  /** Unassisted correct count in this session */
+  cleanCorrect?: number;
+  /** Assisted (hinted) correct count in this session */
+  hintedCorrect?: number;
+  /** Distinct sub-skills solved cleanly without hints in this session */
+  cleanSubSkills?: string[];
 }
 
 export interface DiagnosticAnswerRecord {
@@ -160,7 +184,16 @@ export interface ExamQuestionReviewItem {
   question: Question;
   userAnswer: string;
   outcome: 'correct' | 'wrong' | 'dont-know';
+  /** Original 1-based question number within the exam/session */
+  questionNumber?: number;
+  usedHint?: boolean;
+  hintLevel?: number;
+  subSkill?: string;
+  difficulty?: QuestionDifficulty;
+  gaveUp?: boolean;
 }
+
+export type QuestionResult = ExamQuestionReviewItem;
 
 export interface MockExamResult {
   id: string;
@@ -306,7 +339,7 @@ export interface ChildProfile {
     dontKnowCount: number;
     missedQuestions: Question[];
     detailedAnswers: ExamQuestionReviewItem[];
-    topicResults: Record<string, { correct: number; total: number; dontKnow: number }>;
+    topicResults: Record<string, TopicSessionResult>;
     savedAt: number;
   } | null;
   /** Saved guided lesson progress so child can pause ("שמור וצא") and resume exact step! */

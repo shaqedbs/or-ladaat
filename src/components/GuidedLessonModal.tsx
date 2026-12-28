@@ -55,6 +55,8 @@ interface GuidedLessonModalProps {
     step: 'intro' | 'rules' | 'example' | 'warmup';
     ruleIdx: number;
   }) => void;
+  /** Optional override for the final CTA button label (e.g. when opened inside PracticeArena) */
+  ctaLabel?: string;
   /** Launches focused practice immediately after the child finishes learning the topic! */
   onStartTopicPractice: (topic: CurriculumTopic) => void;
 }
@@ -71,6 +73,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
   soundEnabled,
   onClose,
   onSaveAndExit,
+  ctaLabel,
   onStartTopicPractice,
 }) => {
   const isKindergarten = child.grade === 0;
@@ -343,7 +346,7 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
     if (!isKindergarten || !soundEnabled || !activeTopic || step !== 'warmup' || !warmupQ) return;
     if (warmupStatus === 'try-again' && warmupQ.hints[0]) {
       const timer = window.setTimeout(() => {
-        speakHebrew(resolveGenderedHebrew(warmupQ.hints[0], child), false);
+        speakHebrew(sanitizeHintNoSpoiler(warmupQ.hints[0], warmupQ.correctAnswer, child), false);
       }, 220);
       return () => window.clearTimeout(timer);
     }
@@ -1182,7 +1185,9 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                           <button
                             type="button"
                             className="btn btn-soft btn-xs"
-                            onClick={() => speakHebrew(resolveGenderedHebrew(warmupQ.hints[0], child), false)}
+                            onClick={() =>
+                              speakHebrew(sanitizeHintNoSpoiler(warmupQ.hints[0], warmupQ.correctAnswer, child), false)
+                            }
                             aria-label="הקרא רמז"
                           >
                             <Volume2 size={14} /> הקרא רמז
@@ -1277,11 +1282,12 @@ export const GuidedLessonModal: React.FC<GuidedLessonModalProps> = ({
                     }}
                   >
                     <Play size={18} />{' '}
-                    {g(
-                      child,
-                      `מעולה! בוא נתרגל עכשיו את מה שלמדתי (${practiceCount} תרגילים) ←`,
-                      `מעולה! בואי נתרגל עכשיו את מה שלמדתי (${practiceCount} תרגילים) ←`
-                    )}
+                    {ctaLabel ||
+                      g(
+                        child,
+                        `מעולה! בוא נתרגל עכשיו את מה שלמדתי (${practiceCount} תרגילים) ←`,
+                        `מעולה! בואי נתרגל עכשיו את מה שלמדתי (${practiceCount} תרגילים) ←`
+                      )}
                   </button>
                 </div>
               </div>
