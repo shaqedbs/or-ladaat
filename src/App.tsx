@@ -76,7 +76,7 @@ const UpdateModal = lazy(() =>
   import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
 );
 
-const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.2.2';
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.3.0';
 
 const ScreenLoadingFallback: React.FC = () => (
   <div className="subpage-wrap" role="status" aria-live="polite">

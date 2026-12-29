@@ -24,7 +24,7 @@ const CLOUD_FETCH_TIMEOUT_MS = 12_000;
 const MAX_IMPORT_JSON_BYTES = 5 * 1024 * 1024;
 const MAX_SCREENSHOT_DATA_URL_LEN = 280 * 1024;
 const SAFE_SCREENSHOT_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
-const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.2.2';
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.3.0';
 
 export interface StorageWarning {
   code: 'quota-trimmed' | 'quota-exceeded' | 'corrupt-backup';
