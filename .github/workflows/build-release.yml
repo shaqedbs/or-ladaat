@@ -9,7 +9,20 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    name: Verify Quality Gate (lint + build + tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
   build-windows-exe:
+    needs: [verify]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +37,7 @@ jobs:
           path: release/*.exe
 
   build-android-apk:
+    needs: [verify]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

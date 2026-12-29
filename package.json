@@ -9,6 +9,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "verify": "npm run lint && npm run build && npm run test:run && node --check electron/main.cjs && node --check public/sw.js",
     "preview": "vite preview",
     "electron:dev": "electron .",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
@@ -68,6 +71,7 @@
     "electron-builder": "^26.0.12",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }
